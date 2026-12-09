@@ -639,7 +639,10 @@ namespace DaggerfallWorkshop
             WoodsLargeData.WoodsLarge = WoodsLargeData.GetTextureMatrix();
             WorldMaps.WorldMap = WorldMaps.LoadWorldMap();
             WorldMaps.mapDict = WorldMaps.EnumerateMaps();
-            BasicRoadsTexturing pathsData = new BasicRoadsTexturing(false, false, "", false);
+
+            // Use Basic Roads texturing once the world maps are loaded
+            if (!(DaggerfallUnity.Instance.TerrainTexturing is BasicRoadsTexturing))
+                DaggerfallUnity.Instance.TerrainTexturing = new BasicRoadsTexturing(false, false, "", false);
         }
 
         // Fully init central terrain so player can be dropped into world as soon as possible
