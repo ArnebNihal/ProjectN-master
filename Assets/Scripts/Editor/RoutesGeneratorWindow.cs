@@ -42,7 +42,7 @@ namespace MapEditor
         public int xCoord, yCoord, xTile, yTile;
 
         // routeGenerationOrder set the order in which trails are generated
-        public static int[] routeGenerationOrder = { 0, 1, 2, 6, 8, 5, 3, 11, 12, 9, 4, 7, 10};
+        public static int[] routeGenerationOrder = { 0, 1, 2, 6, 8, 5, 3, 11, 12, 9, 4, 7, 10 };
         public Roadsign signData;
 
         public class Roadsign
@@ -89,7 +89,7 @@ namespace MapEditor
 
         void Awake()
         {
-            
+
         }
 
         void OnGUI()
@@ -127,7 +127,7 @@ namespace MapEditor
             // }
             List<DFPosition> routedLocSurroundings = SetLocSurroundings(out routedLocations);
             long[] pathData = ConvertToArray(GetTextureMatrix(xTile, yTile, "trail"));
-            
+
             List<RoutedLocation> routedLocationsComplete = new List<RoutedLocation>();
             (byte, byte, byte, byte)[,] trailMap = new (byte, byte, byte, byte)[MapsFile.TileDim * 3, MapsFile.TileDim * 3];
             trailMap = LoadExistingTrails(pathData);
@@ -262,7 +262,7 @@ namespace MapEditor
 
                     swapLoc.locDistance.Sort((a, b) => a.Item2.CompareTo(b.Item2));
                     // for (int sld = 0; sld < swapLoc.locDistance.Count; sld++)
-                        // Debug.Log("swapLoc.locDistance[" + sld + "].Item1: " + swapLoc.locDistance[sld].Item1);
+                    // Debug.Log("swapLoc.locDistance[" + sld + "].Item1: " + swapLoc.locDistance[sld].Item1);
                     swapList.Add(swapLoc);
                     // Debug.Log("swapList[0].locDistance[0].Item1: " + swapList[0].locDistance[0].Item1);
                 }
@@ -340,7 +340,7 @@ namespace MapEditor
 
             routedLocationsComplete = routedLocCompSwap;
             string[][] roadpostData = new string[8][];
-            
+
             string trailDataPath = Path.Combine(MapEditor.arena2Path, "Maps", "TrailData", "trailData_" + xTile + "_" + yTile + ".json");
             var json = JsonConvert.SerializeObject(routedLocationsComplete, new JsonSerializerSettings { ReferenceLoopHandling = ReferenceLoopHandling.Ignore });
             File.WriteAllText(trailDataPath, json);
@@ -350,7 +350,7 @@ namespace MapEditor
             foreach (RoutedLocation locToRoute1 in routedLocationsComplete)
             {
                 string strtName, arrvName = string.Empty;
-                
+
                 strtName = locToRoute1.name;
                 int strtNameIndex = signData.locNames.FindIndex(x => x.Equals(strtName));
 
@@ -364,14 +364,14 @@ namespace MapEditor
                     DFPosition arrivalDestination = MapsFile.GetPixelFromPixelID(destination.Item1);
 
                     int tileIndex = Worldmaps.GetTileIndex(destination.Item1);
-                    
+
                     // Debug.Log("destination.Item1: " + destination.Item1 + ", tileIndex: " + tileIndex);
                     arrvName = (Worldmaps.GetLocation(Worldmaps.GetTileIndex(destination.Item1), Worldmaps.mapDict[destination.Item1].MapIndex)).Name;
                     int arrvNameIndex = -1;
                     if (!signData.locNames.Contains(arrvName))
                         signData.locNames.Add(arrvName);
 
-                    arrvNameIndex = signData.locNames.FindIndex(y => y.Equals(arrvName));                    
+                    arrvNameIndex = signData.locNames.FindIndex(y => y.Equals(arrvName));
 
                     CalculateDirectionAndDiff(currentPosition, arrivalDestination, out xDirection, out yDirection, out xDiff, out yDiff);
 
@@ -617,9 +617,9 @@ namespace MapEditor
                             }
 
                             pixel -= (crossroadIndex * FUNCINDEX);
-                            byte road = (byte)(pixel % DIRTINDEX);
-                            byte dirt = (byte)((pixel % TRACKINDEX) / DIRTINDEX);
-                            byte track = (byte)(pixel / TRACKINDEX);
+                            byte road = LongToTrail(pixel, TrailTypes.Road);
+                            byte dirt = LongToTrail(pixel, TrailTypes.DirtRoad);
+                            byte track = LongToTrail(pixel, TrailTypes.Track);
                             byte crossroad = (byte)(road | dirt | track);
                             // roadsignKey += crossroadIndex * Math.Pow(10, 8);
 
@@ -691,7 +691,7 @@ namespace MapEditor
             Texture2D grayscaleImage = new Texture2D(map.GetLength(0), map.GetLength(1));
             Color32[] grayscaleMap = new Color32[map.GetLength(0) * map.GetLength(1)];
             byte[] grayscaleBuffer = new byte[map.GetLength(0) * map.GetLength(1) * 4];
-            
+
             for (int x = 0; x < map.GetLength(0); x++)
             {
                 for (int y = 0; y < map.GetLength(1); y++)
@@ -699,21 +699,23 @@ namespace MapEditor
                     int offset = (((map.GetLength(1) - y - 1) * map.GetLength(0)) + x);
                     long value = map[x, y];
                     byte green = 0;
-                    byte red = 0; 
+                    byte red = 0;
                     byte blue = 0;
                     byte alpha = 0;
 
-                    if (value == 0)
+                    if (value <= 0)
                     {
+                        value = 0;
                         green = red = blue = 0;
                         alpha = byte.MaxValue;
                     }
                     else
                     {
-                        alpha = (byte)(value / FUNCINDEX);
-                        green = (byte)((value % FUNCINDEX) / TRACKINDEX);
-                        blue = (byte)((value % TRACKINDEX) / DIRTINDEX);
-                        red = (byte)(value % DIRTINDEX);
+                        Debug.Log("value: " + value + ", alpha: " + LongToTrail(value, TrailTypes.None) + ", green: " + LongToTrail(value, TrailTypes.Track) + ", blue: " + LongToTrail(value, TrailTypes.DirtRoad) + ", red: " + (LongToTrail(value, TrailTypes.Road) >= (byte)0 ? LongToTrail(value, TrailTypes.Road) : (byte)0).ToString());
+                        alpha = LongToTrail(value, TrailTypes.None);
+                        green = LongToTrail(value, TrailTypes.Track);
+                        blue = LongToTrail(value, TrailTypes.DirtRoad);
+                        red = LongToTrail(value, TrailTypes.Road) >= (byte)0 ? LongToTrail(value, TrailTypes.Road) : (byte)0;
                     }
                     grayscaleMap[offset] = new Color32(red, green, blue, alpha);
                 }
@@ -794,7 +796,9 @@ namespace MapEditor
                 {
                     int offset = (((imageToTranslate.height - y - 1) * imageToTranslate.width) + x);
                     long intValue = grayscaleMap[offset].r + grayscaleMap[offset].b * DIRTINDEX + grayscaleMap[offset].g * TRACKINDEX + grayscaleMap[offset].a * FUNCINDEX;
-                    matrix[x, y] = intValue;                    
+                    if (intValue < 0)
+                        Debug.Log("Assigning value -1 in GetTextureMatrix!");
+                    matrix[x, y] = intValue;
                 }
             }
         }
@@ -895,7 +899,7 @@ namespace MapEditor
             return resultingRoadsign;
         }
 
-        protected static string[][] CorrectRoadsignWalled(string[][]startingRoadsign)
+        protected static string[][] CorrectRoadsignWalled(string[][] startingRoadsign)
         {
             string[][] resultingRoadsign = new string[8][];
 
@@ -917,12 +921,12 @@ namespace MapEditor
                 // Worldmaps.HasLocation(xRel + (trailTile.Item1 * MapsFile.TileDim), yRel + (trailTile.Item2 * MapsFile.TileDim), out MapSummary locSummary);
                 // location = Worldmaps.GetLocation(locSummary.RegionIndex, locSummary.MapIndex);
             }
-                return new DFPosition();
+            return new DFPosition();
 
             bool[] freeRoom = new bool[8];
             DFPosition resultingPos = new DFPosition();
 
-            
+
             for (int i = 0; i < 8; i++)
             {
                 if (crossroad % 2 != 0)
@@ -970,7 +974,7 @@ namespace MapEditor
         {
             (byte, byte, byte, byte)[,] subTile = new (byte, byte, byte, byte)[MapsFile.TileDim, MapsFile.TileDim];
             int X, Y;
-            
+
             for (int y = 0; y < MapsFile.TileDim; y++)
             {
                 for (int x = 0; x < MapsFile.TileDim; x++)
@@ -997,7 +1001,7 @@ namespace MapEditor
                     xCorrection = (i % (MapsFile.TileDim * 3));
                     yCorrection = (i / (MapsFile.TileDim * 3));
 
-                    existingTrails[xCorrection, yCorrection] = ((byte)(pathData[i] % DIRTINDEX), (byte)((pathData[i] % TRACKINDEX) / DIRTINDEX), (byte)((pathData[i] % FUNCINDEX) / TRACKINDEX), (byte)(pathData[i] / FUNCINDEX));
+                    existingTrails[xCorrection, yCorrection] = (LongToTrail(pathData[i], TrailTypes.Road), LongToTrail(pathData[i], TrailTypes.DirtRoad), LongToTrail(pathData[i], TrailTypes.Track), LongToTrail(pathData[i], TrailTypes.None));
                 }
             }
             return existingTrails;
@@ -1105,7 +1109,7 @@ namespace MapEditor
                         Worldmaps.HasLocation(xRel + (trailTile.Item1 * MapsFile.TileDim), yRel + (trailTile.Item2 * MapsFile.TileDim), out MapSummary locSummary);
                         location = Worldmaps.GetLocation(locSummary.RegionIndex, locSummary.MapIndex);
                     }
-                    
+
                     bool loadedBuffer = false;
                     byte[,] buffer = GetLargeHeightmapPixel(heightmapTile, xRel, yRel);
                     long[,] tileBuffer = new long[5, 5];
@@ -1130,6 +1134,8 @@ namespace MapEditor
 
                     for (int bufferCount = 0; bufferCount < 25; bufferCount++)
                     {
+                        if (tileBuffer[bufferCount % 5, bufferCount / 5] < 0)
+                            Debug.Log("Assigning value -1 in GenerateTile!");
                         tile[bufferCount % 5 + xRel * 5, bufferCount / 5 + yRel * 5] = tileBuffer[bufferCount % 5, bufferCount / 5];
                     }
                 }
@@ -1172,7 +1178,7 @@ namespace MapEditor
                         TrailTypes trailType = TrailTypes.None;
                         List<byte> corresponding1, corresponding2, corresponding3;
 
-                        if ((xBorder > 0 && xBorder < 4) && yBorder == 0 && y - 1 >= 0)
+                        if (xBorder > 0 && xBorder < 4 && yBorder == 0 && y - 1 >= 0)
                         {
                             if (road.Contains(N) || dirt.Contains(N) || track.Contains(N))
                             {
@@ -1632,7 +1638,7 @@ namespace MapEditor
                                 {
                                     if (corresponding2.Contains(W))
                                     {
-                                        otherTrail = GetByte(tile[x , y + 1], trailType);
+                                        otherTrail = GetByte(tile[x, y + 1], trailType);
                                         if (!corresponding1.Contains(W) && !otherTrail.Contains(E))
                                         {
                                             tile[x, y] = AddByte(tile[x, y], SE, trailType, E);
@@ -1766,6 +1772,8 @@ namespace MapEditor
                         {
                             int crssIndex = ((y % 5) * 5 + (x % 5)) + 1;
                             Debug.Log("tile[" + x + ", " + y + "] is crossroad with a value of " + tile[x, y] + "; adding " + crssIndex + " * FUNCINDEX to it");
+                            if ((tile[x, y] % (FUNCINDEX)) + (crssIndex * FUNCINDEX) < 0)
+                                Debug.Log("Assigning value -1 in RefineTileBorder!");
                             tile[x, y] = (tile[x, y] % (FUNCINDEX)) + (crssIndex * FUNCINDEX);
                         }
                     }
@@ -1786,20 +1794,21 @@ namespace MapEditor
             switch (trailType)
             {
                 case TrailTypes.Road:
-                    trail %= DIRTINDEX;
+                    trail = LongToTrail(trail, TrailTypes.Road);
                     break;
                 case TrailTypes.DirtRoad:
-                    trail = ((trail % TRACKINDEX) / DIRTINDEX);
+                    trail = LongToTrail(trail, TrailTypes.DirtRoad);
                     break;
                 case TrailTypes.Track:
-                    trail /= TRACKINDEX;
+                    trail = LongToTrail(trail, TrailTypes.Track);
                     break;
                 default:
                     Debug.Log("GetByte = wrong TrailTypes passed to this function");
                     break;
             }
 
-            do{
+            do
+            {
                 factor = (byte)Math.Pow(baseValue, pow);
 
                 if (trail >= factor)
@@ -1812,7 +1821,7 @@ namespace MapEditor
             }
             while (pow >= 0 && trail > 0);
 
-            return result;            
+            return result;
         }
 
         protected long AddByte(long trail, byte trailToAdd, TrailTypes trailType, byte trailToRemove = 0)
@@ -1848,7 +1857,7 @@ namespace MapEditor
                     Debug.Log("AddByte = wrong TrailTypes passed to this function");
                     break;
             }
-            return trail;            
+            return trail;
         }
 
         protected long AddByte(long trail, byte trailToAdd1, byte trailToAdd2, TrailTypes trailType, byte trailToRemove = 0)
@@ -1887,7 +1896,7 @@ namespace MapEditor
                     trail += trailToAdd2 * TRACKINDEX;
                     break;
             }
-            return trail;            
+            return trail;
         }
 
         protected byte[,] GetLargeHeightmapPixel(byte[,] tile, int x, int y)
@@ -1929,14 +1938,15 @@ namespace MapEditor
             // else trailType *= 64;
 
             // Here we set enter/exit sectors based on cardinals
-            do{
+            do
+            {
                 byte factor = (byte)Math.Pow(baseValue, pow);
 
                 if (trailAsset >= factor)
                 {
                     trailAsset -= factor;
 
-                    // Debug.Log("factor: " + factor);
+                    Debug.Log("trailAsset: " + trailAsset + ", factor: " + factor);
 
                     switch (factor)
                     {
@@ -2020,7 +2030,21 @@ namespace MapEditor
                     }
                 }
                 else
-                    tileExit.Insert(1, (2, 2));
+                {
+                    List<(int, int)> exitRef = new List<(int, int)>();
+                    exitRef = tileExit;
+                    int exitNumb = tileExit.Count();
+                    int counter = 1;
+                    for (int ext = 0; ext < exitNumb; ext++)
+                    {
+                        (int, int) UwExt = GetUnwalledLocEntrance(location, exitRef[ext]);
+                        if (!tileExit.Contains(UwExt) && !UwExt.Equals((-1, -1)))
+                        {
+                            tileExit.Insert((counter), UwExt);
+                            counter++;
+                        }
+                    }
+                }
             }
 
             bool getToJunction = false;
@@ -2043,7 +2067,7 @@ namespace MapEditor
             for (int browse = 0; browse < tileExit.Count - 1; browse++)
             {
                 trail = new List<(int, int)>();
-                
+
                 (int, int) start = tileExit[browse];
                 (int, int) arrival = tileExit[browse + 1];
 
@@ -2061,7 +2085,7 @@ namespace MapEditor
                     byte startingHeight = 0;
                     int heightDiff = 0;
                     gotToDestination = false;
-                    
+
                     List<(int, int)> stepToRemove = new List<(int, int)>();
                     List<(int, int)> movementChoice = ProbeDirections(start, xDirection, yDirection, buffer);
 
@@ -2135,7 +2159,8 @@ namespace MapEditor
                             Debug.Log("movementChoice[movementSelected[randomSelection]]: " + movementChoice[movementSelected[randomSelection]]);
                             trail.Add(movementChoice[movementSelected[randomSelection]]);
                         }
-                        else{
+                        else
+                        {
                             randomSelection = UnityEngine.Random.Range(0, movementChoice.Count - 1);
                             Debug.Log("movementChoice[randomSelection]: " + movementChoice[randomSelection]);
                             trail.Add(movementChoice[randomSelection]);
@@ -2148,7 +2173,8 @@ namespace MapEditor
                         }
                         else start = movementChoice[randomSelection];
                     }
-                    else{
+                    else
+                    {
                         Debug.Log("No way to go!");
                         break;
                     }
@@ -2160,6 +2186,16 @@ namespace MapEditor
             return resultingBuffer;
         }
 
+        protected (int, int) GetUnwalledLocEntrance(DFLocation location, (int, int) exitRef)
+        {
+            Debug.Log("exitRef: " + exitRef.Item1 + ", " + exitRef.Item2);
+            byte width = location.Exterior.ExteriorData.Width;
+            byte height = location.Exterior.ExteriorData.Height;
+            int ext = ConvertExitToDirection(exitRef);
+
+            return GetBestApproachingPoint(width, height, ext);
+        }
+
         protected (int, int) GetWalledLocEntrance(DFLocation location, (int, int) exitRef)
         {
             Debug.Log("exitRef: " + exitRef.Item1 + ", " + exitRef.Item2);
@@ -2168,6 +2204,286 @@ namespace MapEditor
             int ext = ConvertExitToDirection(exitRef);
 
             return GetGatePosition(location.Exterior.ExteriorData.BlockNames, width, height, ext);
+        }
+
+        /// <summary>
+        /// Get where to put a waypoint to make approaching to the UW location more natural for trail aligning
+        /// </summary>
+        protected (int, int) GetBestApproachingPoint(byte width, byte height, int ext)
+        {
+            int randomness = UnityEngine.Random.Range(0, 2);
+            switch (width)
+            {
+                case 1:
+                    switch (height)
+                    {
+                        case 1:
+                            switch (ext)
+                            {
+                                case SW:
+                                    return randomness == 0 ? (1, 2) : (2, 3);
+                                case S:
+                                    return (2, 3);
+                                case SE:
+                                    return randomness == 0 ? (2, 3) : (3, 2);
+                                case E:
+                                    return (3, 2);
+                                case NE:
+                                    return randomness == 0 ? (3, 2) : (2, 1);
+                                case N:
+                                    return (2, 1);
+                                case NW:
+                                    return randomness == 0 ? (2, 1) : (1, 2);
+                                case W:
+                                    return (1, 2);
+                            }
+                            break;
+                        case 3:
+                        case 2:
+                            switch (ext)
+                            {
+                                case SW:
+                                    return (1, 3);
+                                case S:
+                                    return (2, 3);
+                                case SE:
+                                    return (3, 3);
+                                case E:
+                                    return (3, 2);
+                                case NE:
+                                    return (3, 1);
+                                case N:
+                                    return (2, 1);
+                                case NW:
+                                    return (1, 1);
+                                case W:
+                                    return (1, 2);
+                            }
+                            break;
+                    }
+                    break;
+                case 2:
+                    switch (height)
+                    {
+                        case 1:
+                        case 2:
+                        case 3:
+                            switch (ext)
+                            {
+                                case SW:
+                                    return (1, 3);
+                                case S:
+                                    return (2, 3);
+                                case SE:
+                                    return (3, 3);
+                                case E:
+                                    return (3, 2);
+                                case NE:
+                                    return (3, 1);
+                                case N:
+                                    return (2, 1);
+                                case NW:
+                                    return (1, 1);
+                                case W:
+                                    return (1, 2);
+                            }
+                            break;
+                    }
+                    break;
+                case 3:
+                    switch (height)
+                    {
+                        case 1:
+                        case 2:
+                        case 3:
+                            switch (ext)
+                            {
+                                case SW:
+                                    return (1, 3);
+                                case S:
+                                    return (2, 3);
+                                case SE:
+                                    return (3, 3);
+                                case E:
+                                    return (3, 2);
+                                case NE:
+                                    return (3, 1);
+                                case N:
+                                    return (2, 1);
+                                case NW:
+                                    return (1, 1);
+                                case W:
+                                    return (1, 2);
+                            }
+                            break;
+                        case 4:
+                            switch (ext)
+                            {
+                                case SW:
+                                    return (1, 3);
+                                case S:
+                                    return (2, 4);
+                                case SE:
+                                    return (3, 3);
+                                case E:
+                                    return (3, 2);
+                                case NE:
+                                    return (3, 1);
+                                case N:
+                                    return (2, 0);
+                                case NW:
+                                    return (1, 1);
+                                case W:
+                                    return (1, 2);
+                            }
+                            break;
+                    }
+                    break;
+                case 4:
+                    switch (height)
+                    {
+                        case 2:
+                        case 3:
+                            switch (ext)
+                            {
+                                case SW:
+                                    return (1, 3);
+                                case S:
+                                    return (2, 3);
+                                case SE:
+                                    return (3, 3);
+                                case E:
+                                    return (4, 2);
+                                case NE:
+                                    return (3, 1);
+                                case N:
+                                    return (2, 1);
+                                case NW:
+                                    return (1, 1);
+                                case W:
+                                    return (0, 2);
+                            }
+                            break;
+                        case 4:
+                            switch (ext)
+                            {
+                                case SW:
+                                    return randomness == 0 ? (1, 4) : (0, 3);
+                                case S:
+                                    return (2, 4);
+                                case SE:
+                                    return randomness == 0 ? (3, 4) : (4, 3);
+                                case E:
+                                    return (4, 2);
+                                case NE:
+                                    return randomness == 0 ? (4, 1) : (3, 0);
+                                case N:
+                                    return (2, 0);
+                                case NW:
+                                    return randomness == 0 ? (1, 0) : (0, 1);
+                                case W:
+                                    return (0, 2);
+                            }
+                            break;
+                        case 5:
+                        case 6:
+                            switch (ext)
+                            {
+                                case SW:
+                                    return (1, 4);
+                                case S:
+                                    return (2, 4);
+                                case SE:
+                                    return (3, 4);
+                                case E:
+                                    return (4, 2);
+                                case NE:
+                                    return (3, 0);
+                                case N:
+                                    return (2, 0);
+                                case NW:
+                                    return (1, 0);
+                                case W:
+                                    return (0, 2);
+                            }
+                            break;
+                    }
+                    break;
+                case 5:
+                    switch (height)
+                    {
+                        case 4:
+                            switch (ext)
+                            {
+                                case SW:
+                                    return (0, 3);
+                                case S:
+                                    return (2, 4);
+                                case SE:
+                                    return (4, 3);
+                                case E:
+                                    return (4, 2);
+                                case NE:
+                                    return (4, 1);
+                                case N:
+                                    return (2, 0);
+                                case NW:
+                                    return (0, 1);
+                                case W:
+                                    return (0, 2);
+                            }
+                            break;
+                        case 5:
+                            switch (ext)
+                            {
+                                case SW:
+                                    return randomness == 0 ? (1, 4) : (0, 3);
+                                case S:
+                                    return (2, 4);
+                                case SE:
+                                    return randomness == 0 ? (4, 3) : (3, 4);
+                                case E:
+                                    return (4, 2);
+                                case NE:
+                                    return randomness == 0 ? (3, 0) : (4, 1);
+                                case N:
+                                    return (2, 0);
+                                case NW:
+                                    return randomness == 0 ? (0, 1) : (1, 0);
+                                case W:
+                                    return (0, 2);
+                            }
+                            break;
+                    }
+                    break;
+                case 6:
+                    switch (height)
+                    {
+                        case 4:
+                            switch (ext)
+                            {
+                                case SW:
+                                    return (0, 3);
+                                case S:
+                                    return (2, 4);
+                                case SE:
+                                    return (4, 3);
+                                case E:
+                                    return (4, 2);
+                                case NE:
+                                    return (4, 1);
+                                case N:
+                                    return (2, 0);
+                                case NW:
+                                    return (0, 1);
+                                case W:
+                                    return (0, 2);
+                            }
+                            break;
+                    }
+                    break;
+            }
+            return (-1, -1);
         }
 
         /// <summary>
@@ -2184,11 +2500,11 @@ namespace MapEditor
                         case 6:
                             switch (gateIndex)
                             {
-                                case 1:  return (1, 4); // 154
-                                case 2:  return (2, 4); // 174
-                                case 3:  return (3, 4); // 189
-                                case 5:  return (0, 3); // 254
-                                case 9:  return (4, 3); // 255
+                                case 1: return (1, 4); // 154
+                                case 2: return (2, 4); // 174
+                                case 3: return (3, 4); // 189
+                                case 5: return (0, 3); // 254
+                                case 9: return (4, 3); // 255
                                 case 10:                // 100
                                 case 15: return (0, 2); // 99
                                 case 14:                // 98
@@ -2205,9 +2521,9 @@ namespace MapEditor
                         case 7:
                             switch (gateIndex)
                             {
-                                case 1:  return (1, 4); // 156
-                                case 2:  return (2, 4); // 175
-                                case 3:  return (3, 4); // 191
+                                case 1: return (1, 4); // 156
+                                case 2: return (2, 4); // 175
+                                case 3: return (3, 4); // 191
                                 case 5:                 // 244
                                 case 10: return (0, 3); // 246
                                 case 9:                 // 245
@@ -2235,11 +2551,11 @@ namespace MapEditor
                         case 5:
                             switch (gateIndex)
                             {
-                                case 1:  return (1, 4); // 94
+                                case 1: return (1, 4); // 94
                                 case 2:                 // 93
-                                case 3:  return (2, 4); // 92
-                                case 4:  return (3, 4); // 91
-                                case 6:  return (0, 3); // 128
+                                case 3: return (2, 4); // 92
+                                case 4: return (3, 4); // 91
+                                case 6: return (0, 3); // 128
                                 case 11: return (4, 3); // 221
                                 case 12: return (0, 2); // 109
                                 case 17: return (4, 2); // 212
@@ -2256,11 +2572,11 @@ namespace MapEditor
                         case 6:
                             switch (gateIndex)
                             {
-                                case 1:  return (1, 4); // 150
+                                case 1: return (1, 4); // 150
                                 case 2:                 // 168
-                                case 3:  return (2, 4); // 169
-                                case 4:  return (3, 4); // 186
-                                case 6:  return (0, 3); // 126
+                                case 3: return (2, 4); // 169
+                                case 4: return (3, 4); // 186
+                                case 6: return (0, 3); // 126
                                 case 11: return (4, 3); // 219
                                 case 12:                // 107
                                 case 18: return (0, 2); // 108
@@ -2279,10 +2595,10 @@ namespace MapEditor
                         case 7:
                             switch (gateIndex)
                             {
-                                case 1:  return (1, 4); // 151
+                                case 1: return (1, 4); // 151
                                 case 2:                 // 170
-                                case 3:  return (2, 4); // 171
-                                case 4:  return (3, 4); // 187
+                                case 3: return (2, 4); // 171
+                                case 4: return (3, 4); // 187
                                 case 6:                 // 127
                                 case 12: return (0, 3); // 128
                                 case 11:                // 220
@@ -2304,11 +2620,11 @@ namespace MapEditor
                         case 8:
                             switch (gateIndex)
                             {
-                                case 1:  return (1, 4); // 152
+                                case 1: return (1, 4); // 152
                                 case 2:                 // 172
-                                case 3:  return (2, 4); // 173
-                                case 4:  return (3, 4); // 188
-                                case 6:  return (0, 4); // 135
+                                case 3: return (2, 4); // 173
+                                case 4: return (3, 4); // 188
+                                case 6: return (0, 4); // 135
                                 case 12: return (0, 3); // 126
                                 case 11:                // 228
                                 case 17: return (4, 3); // 219
@@ -2339,11 +2655,11 @@ namespace MapEditor
                             switch (gateIndex)
                             {
                                 case 1:                 // 234
-                                case 2:  return (1, 4); // 235
-                                case 3:  return (2, 4); // 236
+                                case 2: return (1, 4); // 235
+                                case 3: return (2, 4); // 236
                                 case 4:                 // 237
-                                case 5:  return (3, 4); // 238
-                                case 7:  return (0, 3); // 131
+                                case 5: return (3, 4); // 238
+                                case 7: return (0, 3); // 131
                                 case 13: return (4, 3); // 224
                                 case 14: return (0, 2); // 112
                                 case 20: return (4, 2); // 215
@@ -2362,11 +2678,11 @@ namespace MapEditor
                             switch (gateIndex)
                             {
                                 case 1:                 // 153
-                                case 2:  return (1, 4); // 154
-                                case 3:  return (2, 4); // 174
+                                case 2: return (1, 4); // 154
+                                case 3: return (2, 4); // 174
                                 case 4:                 // 189
-                                case 5:  return (3, 4); // 190
-                                case 7:  return (0, 3); // 129
+                                case 5: return (3, 4); // 190
+                                case 7: return (0, 3); // 129
                                 case 13: return (4, 3); // 222
                                 case 14:                // 110
                                 case 21: return (0, 2); // 111
@@ -2387,10 +2703,10 @@ namespace MapEditor
                             switch (gateIndex)
                             {
                                 case 1:                 // 155
-                                case 2:  return (1, 4); // 156
-                                case 3:  return (2, 4); // 175
+                                case 2: return (1, 4); // 156
+                                case 3: return (2, 4); // 175
                                 case 4:                 // 191
-                                case 5:  return (3, 4); // 192
+                                case 5: return (3, 4); // 192
                                 case 7:                 // 130
                                 case 14: return (0, 3); // 131
                                 case 13:                // 223
@@ -2414,11 +2730,11 @@ namespace MapEditor
                             switch (gateIndex)
                             {
                                 case 1:                 // 157
-                                case 2:  return (1, 4); // 158
-                                case 3:  return (2, 4); // 176
+                                case 2: return (1, 4); // 158
+                                case 3: return (2, 4); // 176
                                 case 4:                 // 193
-                                case 5:  return (3, 4); // 194
-                                case 7:  return (0, 4); // 136
+                                case 5: return (3, 4); // 194
+                                case 7: return (0, 4); // 136
                                 case 14: return (0, 3); // 129
                                 case 13:                // 229
                                 case 20: return (4, 3); // 222
@@ -2449,13 +2765,13 @@ namespace MapEditor
                         case 6:
                             switch (gateIndex)
                             {
-                                case 1:  return (0, 4); // 137
-                                case 2:  return (1, 4); // 150
+                                case 1: return (0, 4); // 137
+                                case 2: return (1, 4); // 150
                                 case 3:                 // 168
-                                case 4:  return (2, 4); // 169
+                                case 4: return (2, 4); // 169
                                 case 5:                 // 186
-                                case 6:  return (3, 4); // 230
-                                case 8:  return (0, 3); // 132
+                                case 6: return (3, 4); // 230
+                                case 8: return (0, 3); // 132
                                 case 15: return (4, 3); // 225
                                 case 16:                // 115
                                 case 24: return (0, 2); // 120
@@ -2476,12 +2792,12 @@ namespace MapEditor
                         case 7:
                             switch (gateIndex)
                             {
-                                case 1:  return (0, 4); // 138
-                                case 2:  return (1, 4); // 151
+                                case 1: return (0, 4); // 138
+                                case 2: return (1, 4); // 151
                                 case 3:                 // 170
-                                case 4:  return (2, 4); // 171
+                                case 4: return (2, 4); // 171
                                 case 5:                 // 187
-                                case 6:  return (3, 4); // 231
+                                case 6: return (3, 4); // 231
                                 case 8:                 // 133
                                 case 16: return (0, 3); // 134
                                 case 15:                // 226
@@ -2506,12 +2822,12 @@ namespace MapEditor
                             switch (gateIndex)
                             {
                                 case 1:                 // 139
-                                case 8:  return (0, 4); // 140
-                                case 2:  return (1, 4); // 152
+                                case 8: return (0, 4); // 140
+                                case 2: return (1, 4); // 152
                                 case 3:                 // 172
-                                case 4:  return (2, 4); // 173
+                                case 4: return (2, 4); // 173
                                 case 5:                 // 188
-                                case 6:  return (3, 4); // 232                                
+                                case 6: return (3, 4); // 232                                
                                 case 16: return (0, 3); // 132
                                 case 15:                // 233
                                 case 23: return (4, 3); // 223
@@ -2557,22 +2873,22 @@ namespace MapEditor
             {
                 case N:
                     for (int a = (blocks.Length - width); a < blocks.Length; a++)
-                        if (blocks[a].Equals("WALLAA08.RMB") || blocks[a].Equals("WALLAA20.RMB"))
+                        if (blocks[a].StartsWith("WAL"))
                             return a;
                     break;
                 case S:
                     for (int a = 0; a < width; a++)
-                        if (blocks[a].Equals("WALLAA10.RMB") || blocks[a].Equals("WALLAA22.RMB"))
+                        if (blocks[a].StartsWith("WAL"))
                             return a;
                     break;
                 case W:
                     for (int a = width; a < (blocks.Length - width); a += width)
-                        if (blocks[a].Equals("WALLAA11.RMB") || blocks[a].Equals("WALLAA23.RMB"))
+                        if (blocks[a].StartsWith("WAL"))
                             return a;
                     break;
                 case E:
                     for (int a = (width + width - 1); a < (blocks.Length - width); a += width)
-                        if (blocks[a].Equals("WALLAA09.RMB") || blocks[a].Equals("WALLAA21.RMB"))
+                        if (blocks[a].StartsWith("WAL"))
                             return a;
                     break;
 
@@ -2580,20 +2896,20 @@ namespace MapEditor
                     counter = 0;
                     for (b = (blocks.Length - width); b < blocks.Length; b++)
                     {
-                        if (blocks[b].Equals("WALLAA08.RMB") || blocks[b].Equals("WALLAA20.RMB"))
+                        if (blocks[b].StartsWith("WAL"))
                         {
                             n = counter;
                             gateIndex1 = b;
-                        }                            
+                        }
                         counter++;
-                    }                        
+                    }
                     for (c = 0; c <= (blocks.Length - width); c += width)
                     {
-                        if (blocks[c].Equals("WALLAA11.RMB") || blocks[c].Equals("WALLAA23.RMB"))
+                        if (blocks[b].StartsWith("WAL"))
                         {
                             w = counter;
                             gateIndex2 = c;
-                        }                            
+                        }
                         counter++;
                     }
                     if (n < (height - w)) return gateIndex1;
@@ -2606,20 +2922,20 @@ namespace MapEditor
                     counter = 0;
                     for (b = (blocks.Length - width); b < blocks.Length; b++)
                     {
-                        if (blocks[b].Equals("WALLAA08.RMB") || blocks[b].Equals("WALLAA20.RMB"))
+                        if (blocks[b].StartsWith("WAL"))
                         {
                             n = counter;
                             gateIndex1 = b;
-                        }                            
+                        }
                         counter++;
-                    }                        
+                    }
                     for (c = (width - 1); c < blocks.Length; c += width)
                     {
-                        if (blocks[c].Equals("WALLAA09.RMB") || blocks[c].Equals("WALLAA21.RMB"))
+                        if (blocks[c].StartsWith("WAL"))
                         {
                             e = counter;
                             gateIndex2 = c;
-                        }                            
+                        }
                         counter++;
                     }
                     if (n > e) return gateIndex1;
@@ -2632,20 +2948,20 @@ namespace MapEditor
                     counter = 0;
                     for (b = 0; b < width; b++)
                     {
-                        if (blocks[b].Equals("WALLAA10.RMB") || blocks[b].Equals("WALLAA22.RMB"))
+                        if (blocks[b].StartsWith("WAL"))
                         {
                             s = counter;
                             gateIndex1 = b;
-                        }                            
+                        }
                         counter++;
-                    }                        
+                    }
                     for (c = 0; c <= (blocks.Length - width); c += width)
                     {
-                        if (blocks[c].Equals("WALLAA11.RMB") || blocks[c].Equals("WALLAA23.RMB"))
+                        if (blocks[c].StartsWith("WAL"))
                         {
                             w = counter;
                             gateIndex2 = c;
-                        }                            
+                        }
                         counter++;
                     }
                     if (s < w) return gateIndex1;
@@ -2658,20 +2974,20 @@ namespace MapEditor
                     counter = 0;
                     for (b = 0; b < width; b++)
                     {
-                        if (blocks[b].Equals("WALLAA10.RMB") || blocks[b].Equals("WALLAA22.RMB"))
+                        if (blocks[b].StartsWith("WAL"))
                         {
                             s = counter;
                             gateIndex1 = b;
-                        }                            
+                        }
                         counter++;
-                    }                        
+                    }
                     for (c = (width + width - 1); c < (blocks.Length - width); c += width)
                     {
-                        if (blocks[c].Equals("WALLAA09.RMB") || blocks[c].Equals("WALLAA21.RMB"))
+                        if (blocks[c].StartsWith("WAL"))
                         {
                             e = counter;
                             gateIndex2 = c;
-                        }                            
+                        }
                         counter++;
                     }
                     if (s > (height - e)) return gateIndex1;
@@ -2689,9 +3005,9 @@ namespace MapEditor
 
         protected int ConvertExitToDirection((int, int) exitRef)
         {
-            if (exitRef.Equals((0, 0))) return NW;            
-            if (exitRef.Equals((4, 0))) return NE;            
-            if (exitRef.Equals((0, 4))) return SW;            
+            if (exitRef.Equals((0, 0))) return NW;
+            if (exitRef.Equals((4, 0))) return NE;
+            if (exitRef.Equals((0, 4))) return SW;
             if (exitRef.Equals((4, 4))) return SE;
 
             if (exitRef.Item2 == 0) return N;
@@ -2760,9 +3076,9 @@ namespace MapEditor
                     byte trackWiP = 0;
                     bool hasTrack = false;
 
-                    roadWiP = (byte)(baseBuffer[trail.Item1, trail.Item2] % DIRTINDEX);
-                    dirtWiP = (byte)((baseBuffer[trail.Item1, trail.Item2] % TRACKINDEX) / DIRTINDEX);
-                    trackWiP = (byte)((baseBuffer[trail.Item1, trail.Item2] % FUNCINDEX) / TRACKINDEX);
+                    roadWiP = LongToTrail(baseBuffer[trail.Item1, trail.Item2], TrailTypes.Road);
+                    dirtWiP = LongToTrail(baseBuffer[trail.Item1, trail.Item2], TrailTypes.DirtRoad);
+                    trackWiP = LongToTrail(baseBuffer[trail.Item1, trail.Item2], TrailTypes.Track);
 
                     if (trackWiP > 0)
                     {
@@ -2848,20 +3164,1041 @@ namespace MapEditor
             return baseBuffer;
         }
 
-        protected int GetTrailIndex(long trail, (int, int) position, DFLocation location)
+        protected long GetTrailIndex(long trail, (int, int) position, DFLocation location)
         {
             int width = location.Exterior.ExteriorData.Width;
             int height = location.Exterior.ExteriorData.Height;
 
-            byte crossroad = (byte)(trail / FUNCINDEX);
-            byte track = (byte)((trail % FUNCINDEX) / TRACKINDEX);
-            byte dirt = (byte)((trail % TRACKINDEX) / DIRTINDEX);
-            byte road = (byte)(trail % DIRTINDEX);
+            byte crossroad = LongToTrail(trail, TrailTypes.None);
+            byte track = LongToTrail(trail, TrailTypes.Track);
+            byte dirt = LongToTrail(trail, TrailTypes.DirtRoad);
+            byte road = LongToTrail(trail, TrailTypes.Road);
             Debug.Log("GetTrailIndex = trail: " + trail + ", crossroad: " + crossroad + ", track: " + track + ", dirt: " + dirt + ", road: " + road);
             int variant = 0;
 
-            // TODO!!!
-            return -1;
+            List<int> tracks = new List<int>();
+            if (track > 0)
+                tracks = GetIndexesFromByte((byte)track);
+
+            List<int> dirtRoads = new List<int>();
+            if (dirt > 0)
+                dirtRoads = GetIndexesFromByte((byte)dirt);
+
+            List<int> roads = new List<int>();
+            if (road > 0)
+                roads = GetIndexesFromByte((byte)road);
+
+            List<int> compositeShape = GetIndexesFromByte((byte)(track | dirt | road));
+
+            // Indexes for trails entering unwalled locations are given on the basis of where the trail(s) comes from;
+            // If trails come from N, S, E or W and width/height of where the trails come is odd, 
+            // there's no need of special indexes (since the trail will naturally align with a block trail);
+            // when given, indexes of unwalled locations are generic and simply give a "shape", that will later
+            // need to be aligned based on which 5x5 tile and/or locSize everything is placed.
+            switch (position.Item1)
+            {
+                case 0:
+                    switch (position.Item2)
+                    {
+                        case 1:
+                            if (width == 4 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 2, 3 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 62;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 5 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 2, 3 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 65;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 5 && height == 5)
+                            {
+                                RemoveTrails(new List<int> { 2, 3, 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 68;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 6 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 2, 3, 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 67;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            break;
+                        case 2:
+                            if (width == 4 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 2, 3, 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 62;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 5)
+                            {
+                                RemoveTrails(new List<int> { 2, 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 6)
+                            {
+                                RemoveTrails(new List<int> { 2, 3, 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 66;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 5 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 2, 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 65;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 5 && height == 5)
+                            {
+                                RemoveTrails(new List<int> { 2, 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 6 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 2, 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 67;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            break;
+                        case 3:
+                            if (width == 4 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 3, 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 62;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 5 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 3, 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 65;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 5 && height == 5)
+                            {
+                                RemoveTrails(new List<int> { 2, 3, 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 68;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 6 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 2, 3, 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 67;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            break;
+                    }
+                    break;
+                case 1:
+                    switch (position.Item2)
+                    {
+                        case 0:
+                            if (width == 4 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 1, 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 62;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 5)
+                            {
+                                RemoveTrails(new List<int> { 1, 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 64;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 6)
+                            {
+                                RemoveTrails(new List<int> { 0, 1, 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 66;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 5 && height == 5)
+                            {
+                                RemoveTrails(new List<int> { 0, 1, 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 68;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            break;
+                        case 1:
+                            if (width == 2 && height == 2)
+                            {
+                                RemoveTrails(new List<int> { 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 54;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 2 && height == 3)
+                            {
+                                variant = 56;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 2 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 2, 3 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 61;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 1)
+                            {
+                                RemoveTrails(new List<int> { 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 59;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 2)
+                            {
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 3)
+                            {
+                                RemoveTrails(new List<int> { 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 57;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 3, 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 2)
+                            {
+                                RemoveTrails(new List<int> { 1, 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 60;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 3)
+                            {
+                                RemoveTrails(new List<int> { 0, 1 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 0, 4, 5, 6, 7 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 62;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            break;
+                        case 2:
+                            if (width == 1 && height == 3)
+                            {
+                                RemoveTrails(new List<int> { 2, 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 2 && height == 1)
+                            {
+                                RemoveTrails(new List<int> { 2, 4 }, ref roads, ref dirtRoads, ref tracks);
+                                // Shouldn't need any particular trail placement, since it naturally is at the location's west, already aligned
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 2 && height == 2)
+                            {
+                                RemoveTrails(new List<int> { 2, 3, 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 54;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 2 && height == 3)
+                            {
+                                RemoveTrails(new List<int> { 2, 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 2 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 2, 3, 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 61;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 2)
+                            {
+                                RemoveTrails(new List<int> { 2, 3, 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 55;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 3)
+                            {
+                                RemoveTrails(new List<int> { 2, 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 2, 3, 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 63;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 2)
+                            {
+                                RemoveTrails(new List<int> { 0, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 3)
+                            {
+                                RemoveTrails(new List<int> { 0, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 5)
+                            {
+                                RemoveTrails(new List<int> { 0, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 6)
+                            {
+                                RemoveTrails(new List<int> { 0, 6, 7 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 66;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            break;
+                        case 3:
+                            if (width == 1 && height == 3)
+                            {
+                                RemoveTrails(new List<int> { 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 59;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 2 && height == 2)
+                            {
+                                RemoveTrails(new List<int> { 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 54;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 2 && height == 3)
+                            {
+                                variant = 56;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 2 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 3, 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 61;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 1)
+                            {
+                                RemoveTrails(new List<int> { 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 59;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 2)
+                            {
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 3)
+                            {
+                                RemoveTrails(new List<int> { 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 57;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 2, 3 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 2)
+                            {
+                                RemoveTrails(new List<int> { 4, 5 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 60;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 3)
+                            {
+                                RemoveTrails(new List<int> { 5, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 0, 1, 2, 6, 7 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 62;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            break;
+                        case 4:
+                            if (width == 4 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 4, 5 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 62;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 5)
+                            {
+                                RemoveTrails(new List<int> { 4, 5 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 64;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 6)
+                            {
+                                RemoveTrails(new List<int> { 4, 5, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 66;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 5 && height == 5)
+                            {
+                                RemoveTrails(new List<int> { 4, 5, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 68;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            break;
+                    }
+                    break;
+                case 2:
+                    switch (position.Item2)
+                    {
+                        case 0:
+                            if (width == 4 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 0, 1, 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 62;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 5)
+                            {
+                                RemoveTrails(new List<int> { 0, 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 64;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 6)
+                            {
+                                RemoveTrails(new List<int> { 0, 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 66;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 5 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 0, 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 5 && height == 5)
+                            {
+                                RemoveTrails(new List<int> { 0, 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 6 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 0, 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 67;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            break;
+                        case 1:
+                            if (width == 1 && height == 2)
+                            {
+                                RemoveTrails(new List<int> { 0, 2 }, ref roads, ref dirtRoads, ref tracks);
+                                // Shouldn't need any particular trail placement, since it naturally is at the location's west, already aligned
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 1 && height == 3)
+                            {
+                                RemoveTrails(new List<int> { 0, 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 2 && height == 2)
+                            {
+                                RemoveTrails(new List<int> { 0, 1, 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 54;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 2 && height == 3)
+                            {
+                                RemoveTrails(new List<int> { 0, 1, 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 56;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 2 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 4, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 1)
+                            {
+                                RemoveTrails(new List<int> { 0, 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 2)
+                            {
+                                RemoveTrails(new List<int> { 0, 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 3)
+                            {
+                                RemoveTrails(new List<int> { 0, 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 4, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 2)
+                            {
+                                RemoveTrails(new List<int> { 0, 1, 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 60;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 3)
+                            {
+                                RemoveTrails(new List<int> { 0, 1, 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 58;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 5 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 4, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 6 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 4, 5, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            break;
+                        case 2:
+                            if (width == 1 && height == 1)
+                            {
+                                // Removing every eventual diagonal present
+                                RemoveTrails(new List<int> { 0, 2, 4, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 51;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 1 && height == 2)
+                            {
+                                RemoveTrails(new List<int> { 1, 5 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 53;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 1 && height == 3)
+                            {
+                                RemoveTrails(new List<int> { 0, 2, 4, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 2 && height == 1)
+                            {
+                                RemoveTrails(new List<int> { 1, 5 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 52;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 1)
+                            {
+                                RemoveTrails(new List<int> { 0, 2, 4, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            break;
+                        case 3:
+                            if (width == 1 && height == 2)
+                            {
+                                RemoveTrails(new List<int> { 4, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                // Shouldn't need any particular trail placement, since it naturally is at the location's west, already aligned
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 1 && height == 3)
+                            {
+                                RemoveTrails(new List<int> { 4, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 2 && height == 2)
+                            {
+                                RemoveTrails(new List<int> { 4, 5, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 54;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 2 && height == 3)
+                            {
+                                RemoveTrails(new List<int> { 4, 5, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 56;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 2 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 0, 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 1)
+                            {
+                                RemoveTrails(new List<int> { 4, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 2)
+                            {
+                                RemoveTrails(new List<int> { 4, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 3)
+                            {
+                                RemoveTrails(new List<int> { 4, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 0, 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 2)
+                            {
+                                RemoveTrails(new List<int> { 4, 5, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 60;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 3)
+                            {
+                                RemoveTrails(new List<int> { 4, 5, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 58;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 5 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 0, 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 6 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 0, 1, 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            break;
+                        case 4:
+                            if (width == 4 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 4, 5, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 62;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 5)
+                            {
+                                RemoveTrails(new List<int> { 4, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 64;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 6)
+                            {
+                                RemoveTrails(new List<int> { 4, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 66;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 5 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 4, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 5 && height == 5)
+                            {
+                                RemoveTrails(new List<int> { 4, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 6 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 4, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 67;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            break;
+                    }
+                    break;
+                case 3:
+                    switch (position.Item2)
+                    {
+                        case 0:
+                            if (width == 4 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 0, 1 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 62;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 5)
+                            {
+                                RemoveTrails(new List<int> { 0, 1 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 64;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 6)
+                            {
+                                RemoveTrails(new List<int> { 0, 1, 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 66;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 5 && height == 5)
+                            {
+                                RemoveTrails(new List<int> { 0, 1, 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 68;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            break;
+                        case 1:
+                            if (width == 2 && height == 2)
+                            {
+                                RemoveTrails(new List<int> { 0 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 54;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 2 && height == 3)
+                            {
+                                variant = 56;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 2 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 0, 7 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 61;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 1)
+                            {
+                                RemoveTrails(new List<int> { 0 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 59;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 2)
+                            {
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 3)
+                            {
+                                RemoveTrails(new List<int> { 0 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 57;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 6, 7 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 2)
+                            {
+                                RemoveTrails(new List<int> { 0, 1 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 60;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 3)
+                            {
+                                RemoveTrails(new List<int> { 1, 2 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 2, 3, 4, 5, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 62;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            break;
+                        case 2:
+                            if (width == 1 && height == 3)
+                            {
+                                RemoveTrails(new List<int> { 0, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 2 && height == 1)
+                            {
+                                RemoveTrails(new List<int> { 0, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                // Shouldn't need any particular trail placement, since it naturally is at the location's west, already aligned
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 2 && height == 2)
+                            {
+                                RemoveTrails(new List<int> { 0, 6, 7 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 54;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 2 && height == 3)
+                            {
+                                RemoveTrails(new List<int> { 0, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 2 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 0, 6, 7 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 61;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 1)
+                            {
+                                RemoveTrails(new List<int> { 0, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 2)
+                            {
+                                RemoveTrails(new List<int> { 0, 6, 7 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 55;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 3)
+                            {
+                                RemoveTrails(new List<int> { 0, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 0, 6, 7 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 63;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 2)
+                            {
+                                RemoveTrails(new List<int> { 2, 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 3)
+                            {
+                                RemoveTrails(new List<int> { 2, 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 5)
+                            {
+                                RemoveTrails(new List<int> { 2, 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 6)
+                            {
+                                RemoveTrails(new List<int> { 2, 3, 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            break;
+                        case 3:
+                            if (width == 1 && height == 3)
+                            {
+                                RemoveTrails(new List<int> { 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 59;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 2 && height == 2)
+                            {
+                                RemoveTrails(new List<int> { 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 54;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 2 && height == 3)
+                            {
+                                variant = 56;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 2 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 6, 7 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 61;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 1)
+                            {
+                                RemoveTrails(new List<int> { 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 59;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 2)
+                            {
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 3)
+                            {
+                                RemoveTrails(new List<int> { 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 57;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 3 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 0, 7 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 2)
+                            {
+                                RemoveTrails(new List<int> { 5, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 60;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 3)
+                            {
+                                RemoveTrails(new List<int> { 4, 5 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 0, 1, 2, 3, 4 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 62;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            break;
+                        case 4:
+                            if (width == 4 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 5, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 62;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 5)
+                            {
+                                RemoveTrails(new List<int> { 5, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 64;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 6)
+                            {
+                                RemoveTrails(new List<int> { 4, 5, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 66;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 5 && height == 5)
+                            {
+                                RemoveTrails(new List<int> { 4, 5, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 68;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            break;
+                    }
+                    break;
+                case 4:
+                    switch (position.Item2)
+                    {
+                        case 1:
+                            if (width == 4 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 0, 7 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 62;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 5 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 0, 7 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 65;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 5 && height == 5)
+                            {
+                                RemoveTrails(new List<int> { 0, 6, 7 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 68;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 6 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 0, 6, 7 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 67;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            break;
+                        case 2:
+                            if (width == 4 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 0, 6, 7 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 62;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 5)
+                            {
+                                RemoveTrails(new List<int> { 0, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 4 && height == 6)
+                            {
+                                RemoveTrails(new List<int> { 0, 6, 7 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 66;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 5 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 0, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 65;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 5 && height == 5)
+                            {
+                                RemoveTrails(new List<int> { 0, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 0;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 6 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 0, 6 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 67;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            break;
+                        case 3:
+                            if (width == 4 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 6, 7 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 62;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 5 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 6, 7 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 65;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 5 && height == 5)
+                            {
+                                RemoveTrails(new List<int> { 0, 6, 7 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 68;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            if (width == 6 && height == 4)
+                            {
+                                RemoveTrails(new List<int> { 0, 6, 7 }, ref roads, ref dirtRoads, ref tracks);
+                                variant = 67;
+                                return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
+                            }
+                            break;
+                    }
+                    break;
+            }
+
+            // Debug.Log("GetTrailIndex: wrong position " + position.Item1 + "x" + position.Item2 + " settlement.");
+            return trail;
+        }
+
+        protected void RemoveTrails(List<int> trailsToRemove, ref List<int> roads, ref List<int> dirtRoads, ref List<int> tracks)
+        {
+            foreach (int trail in trailsToRemove)
+            {
+                roads.Remove(trail);
+                dirtRoads.Remove(trail);
+                tracks.Remove(trail);
+            }
         }
 
         protected long GetWalledIndex(long trail, (int, int) position, DFLocation location)
@@ -2869,10 +4206,10 @@ namespace MapEditor
             int width = location.Exterior.ExteriorData.Width;
             int height = location.Exterior.ExteriorData.Height;
 
-            byte crossroad = (byte)(trail / FUNCINDEX);
-            byte track = (byte)((trail % FUNCINDEX) / TRACKINDEX);
-            byte dirt = (byte)((trail % TRACKINDEX) / DIRTINDEX);
-            byte road = (byte)(trail % DIRTINDEX);
+            byte crossroad = LongToTrail(trail, TrailTypes.None);
+            byte track = LongToTrail(trail, TrailTypes.Track);
+            byte dirt = LongToTrail(trail, TrailTypes.DirtRoad);
+            byte road = LongToTrail(trail, TrailTypes.Road);
             Debug.Log("GetWalledIndex = trail: " + trail + ", crossroad: " + crossroad + ", track: " + track + ", dirt: " + dirt + ", road: " + road);
             int variant = 0;
             int gate = -1;
@@ -3047,7 +4384,7 @@ namespace MapEditor
                                     variant = 118;
                                     return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
                                 }
-                                if (gate  == 35)
+                                if (gate == 35)
                                 {
                                     roads.Remove(2);
                                     roads.Remove(3);
@@ -4592,7 +5929,7 @@ namespace MapEditor
                                     roads.Remove(2);
                                     variant = 198;
                                     return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
-                                }                                
+                                }
                             }
                             if (width == 8 && height == 8)
                             {
@@ -5078,7 +6415,7 @@ namespace MapEditor
                             }
                             break;
                         case 2:
-                            if ( width == 5 && height == 6)
+                            if (width == 5 && height == 6)
                             {
                                 gate = GetWallGate(location.Exterior.ExteriorData.BlockNames, (byte)width, (byte)height, E);
                                 if (gate == 14)
@@ -5098,7 +6435,7 @@ namespace MapEditor
                                     return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
                                 }
                             }
-                            if ( width == 5 && height == 7)
+                            if (width == 5 && height == 7)
                             {
                                 gate = GetWallGate(location.Exterior.ExteriorData.BlockNames, (byte)width, (byte)height, E);
                                 if (gate == 19)
@@ -5110,7 +6447,7 @@ namespace MapEditor
                                     return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
                                 }
                             }
-                            if ( width == 6 && height == 5)
+                            if (width == 6 && height == 5)
                             {
                                 gate = GetWallGate(location.Exterior.ExteriorData.BlockNames, (byte)width, (byte)height, E);
                                 if (gate == 17)
@@ -5122,7 +6459,7 @@ namespace MapEditor
                                     return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
                                 }
                             }
-                            if ( width == 6 && height == 6)
+                            if (width == 6 && height == 6)
                             {
                                 gate = GetWallGate(location.Exterior.ExteriorData.BlockNames, (byte)width, (byte)height, E);
                                 if (gate == 17)
@@ -5142,7 +6479,7 @@ namespace MapEditor
                                     return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
                                 }
                             }
-                            if ( width == 6 && height == 7)
+                            if (width == 6 && height == 7)
                             {
                                 gate = GetWallGate(location.Exterior.ExteriorData.BlockNames, (byte)width, (byte)height, E);
                                 if (gate == 23)
@@ -5154,7 +6491,7 @@ namespace MapEditor
                                     return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
                                 }
                             }
-                            if ( width == 6 && height == 8)
+                            if (width == 6 && height == 8)
                             {
                                 gate = GetWallGate(location.Exterior.ExteriorData.BlockNames, (byte)width, (byte)height, E);
                                 if (gate == 23)
@@ -5174,7 +6511,7 @@ namespace MapEditor
                                     return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
                                 }
                             }
-                            if ( width == 7 && height == 5)
+                            if (width == 7 && height == 5)
                             {
                                 gate = GetWallGate(location.Exterior.ExteriorData.BlockNames, (byte)width, (byte)height, E);
                                 if (gate == 20)
@@ -5186,7 +6523,7 @@ namespace MapEditor
                                     return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
                                 }
                             }
-                            if ( width == 7 && height == 6)
+                            if (width == 7 && height == 6)
                             {
                                 gate = GetWallGate(location.Exterior.ExteriorData.BlockNames, (byte)width, (byte)height, E);
                                 if (gate == 20)
@@ -5206,7 +6543,7 @@ namespace MapEditor
                                     return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
                                 }
                             }
-                            if ( width == 7 && height == 7)
+                            if (width == 7 && height == 7)
                             {
                                 gate = GetWallGate(location.Exterior.ExteriorData.BlockNames, (byte)width, (byte)height, E);
                                 if (gate == 27)
@@ -5218,7 +6555,7 @@ namespace MapEditor
                                     return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
                                 }
                             }
-                            if ( width == 7 && height == 8)
+                            if (width == 7 && height == 8)
                             {
                                 gate = GetWallGate(location.Exterior.ExteriorData.BlockNames, (byte)width, (byte)height, E);
                                 if (gate == 27)
@@ -5238,7 +6575,7 @@ namespace MapEditor
                                     return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
                                 }
                             }
-                            if ( width == 8 && height == 6)
+                            if (width == 8 && height == 6)
                             {
                                 gate = GetWallGate(location.Exterior.ExteriorData.BlockNames, (byte)width, (byte)height, E);
                                 if (gate == 23)
@@ -5258,7 +6595,7 @@ namespace MapEditor
                                     return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
                                 }
                             }
-                            if ( width == 8 && height == 7)
+                            if (width == 8 && height == 7)
                             {
                                 gate = GetWallGate(location.Exterior.ExteriorData.BlockNames, (byte)width, (byte)height, E);
                                 if (gate == 31)
@@ -5270,7 +6607,7 @@ namespace MapEditor
                                     return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
                                 }
                             }
-                            if ( width == 8 && height == 8)
+                            if (width == 8 && height == 8)
                             {
                                 gate = GetWallGate(location.Exterior.ExteriorData.BlockNames, (byte)width, (byte)height, E);
                                 if (gate == 31)
@@ -5292,7 +6629,7 @@ namespace MapEditor
                             }
                             break;
                         case 3:
-                            if ( width == 5 && height == 6)
+                            if (width == 5 && height == 6)
                             {
                                 gate = GetWallGate(location.Exterior.ExteriorData.BlockNames, (byte)width, (byte)height, E);
                                 if (gate == 9)
@@ -5304,7 +6641,7 @@ namespace MapEditor
                                     return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
                                 }
                             }
-                            if ( width == 5 && height == 7)
+                            if (width == 5 && height == 7)
                             {
                                 gate = GetWallGate(location.Exterior.ExteriorData.BlockNames, (byte)width, (byte)height, E);
                                 if (gate == 9)
@@ -5324,7 +6661,7 @@ namespace MapEditor
                                     return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
                                 }
                             }
-                            if ( width == 6 && height == 5)
+                            if (width == 6 && height == 5)
                             {
                                 gate = GetWallGate(location.Exterior.ExteriorData.BlockNames, (byte)width, (byte)height, E);
                                 if (gate == 11)
@@ -5336,7 +6673,7 @@ namespace MapEditor
                                     return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
                                 }
                             }
-                            if ( width == 6 && height == 6)
+                            if (width == 6 && height == 6)
                             {
                                 gate = GetWallGate(location.Exterior.ExteriorData.BlockNames, (byte)width, (byte)height, E);
                                 if (gate == 11)
@@ -5348,7 +6685,7 @@ namespace MapEditor
                                     return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
                                 }
                             }
-                            if ( width == 6 && height == 7)
+                            if (width == 6 && height == 7)
                             {
                                 gate = GetWallGate(location.Exterior.ExteriorData.BlockNames, (byte)width, (byte)height, E);
                                 if (gate == 11)
@@ -5368,7 +6705,7 @@ namespace MapEditor
                                     return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
                                 }
                             }
-                            if ( width == 6 && height == 8)
+                            if (width == 6 && height == 8)
                             {
                                 gate = GetWallGate(location.Exterior.ExteriorData.BlockNames, (byte)width, (byte)height, E);
                                 if (gate == 11)
@@ -5388,7 +6725,7 @@ namespace MapEditor
                                     return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
                                 }
                             }
-                            if ( width == 7 && height == 5)
+                            if (width == 7 && height == 5)
                             {
                                 gate = GetWallGate(location.Exterior.ExteriorData.BlockNames, (byte)width, (byte)height, E);
                                 if (gate == 13)
@@ -5400,7 +6737,7 @@ namespace MapEditor
                                     return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
                                 }
                             }
-                            if ( width == 7 && height == 6)
+                            if (width == 7 && height == 6)
                             {
                                 gate = GetWallGate(location.Exterior.ExteriorData.BlockNames, (byte)width, (byte)height, E);
                                 if (gate == 13)
@@ -5412,7 +6749,7 @@ namespace MapEditor
                                     return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
                                 }
                             }
-                            if ( width == 7 && height == 7)
+                            if (width == 7 && height == 7)
                             {
                                 gate = GetWallGate(location.Exterior.ExteriorData.BlockNames, (byte)width, (byte)height, E);
                                 if (gate == 13)
@@ -5432,7 +6769,7 @@ namespace MapEditor
                                     return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
                                 }
                             }
-                            if ( width == 7 && height == 8)
+                            if (width == 7 && height == 8)
                             {
                                 gate = GetWallGate(location.Exterior.ExteriorData.BlockNames, (byte)width, (byte)height, E);
                                 if (gate == 13)
@@ -5452,7 +6789,7 @@ namespace MapEditor
                                     return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
                                 }
                             }
-                            if ( width == 8 && height == 6)
+                            if (width == 8 && height == 6)
                             {
                                 gate = GetWallGate(location.Exterior.ExteriorData.BlockNames, (byte)width, (byte)height, E);
                                 if (gate == 15)
@@ -5464,7 +6801,7 @@ namespace MapEditor
                                     return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
                                 }
                             }
-                            if ( width == 8 && height == 7)
+                            if (width == 8 && height == 7)
                             {
                                 gate = GetWallGate(location.Exterior.ExteriorData.BlockNames, (byte)width, (byte)height, E);
                                 if (gate == 15)
@@ -5484,7 +6821,7 @@ namespace MapEditor
                                     return RecodeTrail(roads, dirtRoads, tracks, crossroad, variant);
                                 }
                             }
-                            if ( width == 8 && height == 8)
+                            if (width == 8 && height == 8)
                             {
                                 gate = GetWallGate(location.Exterior.ExteriorData.BlockNames, (byte)width, (byte)height, E);
                                 if (gate == 15)
@@ -5520,7 +6857,7 @@ namespace MapEditor
 
         protected long RecodeTrail(List<int> road, List<int> dirt, List<int> track, int crossroad, int variant)
         {
-            long trail = 0;
+            long trail;
             int roads = RecalculateByteFromList(road);
             int dirtRoads = RecalculateByteFromList(dirt);
             int tracks = RecalculateByteFromList(track);
@@ -5572,7 +6909,7 @@ namespace MapEditor
             return isWalled;
         }
 
-        protected bool RoadEnteringLocation(int compositeTrail, (int, int) trail, DFLocation location)
+        protected bool RoadEnteringLocation(long compositeTrail, (int, int) trail, DFLocation location)
         {
             int width = location.Exterior.ExteriorData.Width;
             int height = location.Exterior.ExteriorData.Height;
@@ -5586,7 +6923,7 @@ namespace MapEditor
             int locWidth = width * 16;
             int locHeight = height * 16;
 
-            byte trailShape = (byte)((compositeTrail % FUNCINDEX) / TRACKINDEX + (compositeTrail % TRACKINDEX) / DIRTINDEX + compositeTrail % DIRTINDEX);
+            byte trailShape = (byte)(LongToTrail(compositeTrail, TrailTypes.Track) + LongToTrail(compositeTrail, TrailTypes.DirtRoad) + LongToTrail(compositeTrail, TrailTypes.Road));
             int dir1 = -1;
             int dir2 = -1;
             List<int> directions = new List<int>();
@@ -5611,7 +6948,7 @@ namespace MapEditor
                             if (trail.Equals((2, 2)))
                                 return true;
                             else return false;
-                            
+
                         case 2:
                             if (trail.Equals((2, 2)) && (directions.Contains(0) ||
                                                          directions.Contains(2) ||
@@ -5632,7 +6969,7 @@ namespace MapEditor
                                                          directions.Contains(6) ||
                                                          directions.Contains(7)))
                                 return true;
-                            if (trail.Equals((2, 1)) && (directions.Contains(0) || 
+                            if (trail.Equals((2, 1)) && (directions.Contains(0) ||
                                                          directions.Contains(1) ||
                                                          directions.Contains(2)))
                                 return true;
@@ -5667,29 +7004,29 @@ namespace MapEditor
                             if (trail.Equals((3, 3)) && directions.Contains(6)) return true;
                             if (trail.Equals((2, 1)) && (directions.Contains(0) ||
                                                          directions.Contains(1) ||
-                                                         directions.Contains(2))) 
+                                                         directions.Contains(2)))
                                 return true;
                             if (trail.Equals((1, 2)) && (directions.Contains(2) ||
                                                          directions.Contains(3) ||
-                                                         directions.Contains(4))) 
+                                                         directions.Contains(4)))
                                 return true;
                             if (trail.Equals((3, 2)) && (directions.Contains(0) ||
                                                          directions.Contains(6) ||
-                                                         directions.Contains(7))) 
+                                                         directions.Contains(7)))
                                 return true;
                             if (trail.Equals((2, 3)) && (directions.Contains(4) ||
                                                          directions.Contains(5) ||
-                                                         directions.Contains(6))) 
+                                                         directions.Contains(6)))
                                 return true;
                             return false;
                         case 4: // Rare 2x4 hamlet shape
                             if (trail.Equals((2, 1)) && (directions.Contains(4) ||
                                                          directions.Contains(5) ||
-                                                         directions.Contains(6))) 
+                                                         directions.Contains(6)))
                                 return true;
                             if (trail.Equals((2, 3)) && (directions.Contains(0) ||
                                                          directions.Contains(1) ||
-                                                         directions.Contains(2))) 
+                                                         directions.Contains(2)))
                                 return true;
                             if (trail.Equals((1, 1)) && (directions.Contains(2) ||
                                                          directions.Contains(3)))
@@ -5727,11 +7064,11 @@ namespace MapEditor
                                                          directions.Contains(5) ||
                                                          directions.Contains(6)))
                                 return true;
-                            if (trail.Equals((1, 2)) && (directions.Contains(2) || 
+                            if (trail.Equals((1, 2)) && (directions.Contains(2) ||
                                                          directions.Contains(3) ||
                                                          directions.Contains(4)))
                                 return true;
-                            if (trail.Equals((3, 2)) && (directions.Contains(0) || 
+                            if (trail.Equals((3, 2)) && (directions.Contains(0) ||
                                                          directions.Contains(6) ||
                                                          directions.Contains(7)))
                                 return true;
@@ -5744,29 +7081,29 @@ namespace MapEditor
                             if (trail.Equals((3, 3)) && directions.Contains(6)) return true;
                             if (trail.Equals((2, 1)) && (directions.Contains(0) ||
                                                          directions.Contains(1) ||
-                                                         directions.Contains(2))) 
+                                                         directions.Contains(2)))
                                 return true;
                             if (trail.Equals((1, 2)) && (directions.Contains(2) ||
                                                          directions.Contains(3) ||
-                                                         directions.Contains(4))) 
+                                                         directions.Contains(4)))
                                 return true;
                             if (trail.Equals((3, 2)) && (directions.Contains(0) ||
                                                          directions.Contains(6) ||
-                                                         directions.Contains(7))) 
+                                                         directions.Contains(7)))
                                 return true;
                             if (trail.Equals((2, 3)) && (directions.Contains(4) ||
                                                          directions.Contains(5) ||
-                                                         directions.Contains(6))) 
+                                                         directions.Contains(6)))
                                 return true;
                             return false;
                         case 4:
                             if (trail.Equals((2, 1)) && (directions.Contains(4) ||
                                                          directions.Contains(5) ||
-                                                         directions.Contains(6))) 
+                                                         directions.Contains(6)))
                                 return true;
                             if (trail.Equals((2, 3)) && (directions.Contains(0) ||
                                                          directions.Contains(1) ||
-                                                         directions.Contains(2))) 
+                                                         directions.Contains(2)))
                                 return true;
                             if ((trail.Equals((1, 1)) ||
                                  trail.Equals((1, 2)) ||
@@ -5791,11 +7128,11 @@ namespace MapEditor
                         case 2: // Rare 4x2 hamlet shape
                             if (trail.Equals((1, 2)) && (directions.Contains(0) ||
                                                          directions.Contains(6) ||
-                                                         directions.Contains(7))) 
+                                                         directions.Contains(7)))
                                 return true;
                             if (trail.Equals((3, 2)) && (directions.Contains(2) ||
                                                          directions.Contains(3) ||
-                                                         directions.Contains(4))) 
+                                                         directions.Contains(4)))
                                 return true;
                             if (trail.Equals((1, 1)) && (directions.Contains(1) ||
                                                          directions.Contains(2)))
@@ -5821,11 +7158,11 @@ namespace MapEditor
                         case 3:
                             if (trail.Equals((1, 2)) && (directions.Contains(0) ||
                                                          directions.Contains(6) ||
-                                                         directions.Contains(7))) 
+                                                         directions.Contains(7)))
                                 return true;
                             if (trail.Equals((3, 2)) && (directions.Contains(2) ||
                                                          directions.Contains(3) ||
-                                                         directions.Contains(4))) 
+                                                         directions.Contains(4)))
                                 return true;
                             if ((trail.Equals((1, 1)) ||
                                  trail.Equals((2, 1)) ||
@@ -6376,7 +7713,7 @@ namespace MapEditor
                 default:
                     Debug.Log("Not contemplated location shape: " + width + "x" + height);
                     return false;
-            }            
+            }
             return false;
         }
 
@@ -6391,7 +7728,7 @@ namespace MapEditor
             // Setting enter/exit for starting/final trail tile
             if (index == 0 || index == trailToAdd.Count - 1)
             {
-                // Debug.Log("index: " + index);
+                Debug.Log("index: " + index + ", trailToAdd.Count: " + trailToAdd.Count);
                 if (trail.Item1 == 0)
                 {
                     if (trail.Item2 == 0)
@@ -6399,7 +7736,7 @@ namespace MapEditor
                     else if (trail.Item2 == 4)
                         exit = SW;
                     else exit = W;
-                }                    
+                }
                 else if (trail.Item1 == 4)
                 {
                     if (trail.Item2 == 0)
@@ -6440,7 +7777,8 @@ namespace MapEditor
                         exits.Item1 = NW;
                     else exits.Item1 = W;
                 }
-                else{
+                else
+                {
                     if (yDir < 0)
                         exits.Item1 = S;
                     else
@@ -6470,7 +7808,8 @@ namespace MapEditor
                         exits.Item2 = NW;
                     else exits.Item2 = W;
                 }
-                else{
+                else
+                {
                     if (yDir < 0)
                         exits.Item2 = S;
                     else
@@ -6579,15 +7918,15 @@ namespace MapEditor
                 switch (trailPreference)
                 {
                     case TrailTypes.Road:
-                        trailMap[trailSectionConv.X, trailSectionConv.Y].Item1 = resultingTrailToPlace;                    
+                        trailMap[trailSectionConv.X, trailSectionConv.Y].Item1 = resultingTrailToPlace;
                         trailMap[trailSectionConv.X, trailSectionConv.Y] = MergeTrail(resultingTrailToPlace, trailMap[trailSectionConv.X, trailSectionConv.Y].Item2, trailMap[trailSectionConv.X, trailSectionConv.Y].Item3, mapId, strtIndex, arrvIndex, xDir, yDir);
                         break;
                     case TrailTypes.DirtRoad:
-                        trailMap[trailSectionConv.X, trailSectionConv.Y].Item2 = resultingTrailToPlace;                    
+                        trailMap[trailSectionConv.X, trailSectionConv.Y].Item2 = resultingTrailToPlace;
                         trailMap[trailSectionConv.X, trailSectionConv.Y] = MergeTrail(trailMap[trailSectionConv.X, trailSectionConv.Y].Item1, resultingTrailToPlace, trailMap[trailSectionConv.X, trailSectionConv.Y].Item3, mapId, strtIndex, arrvIndex, xDir, yDir);
                         break;
                     case TrailTypes.Track:
-                        trailMap[trailSectionConv.X, trailSectionConv.Y].Item3 = resultingTrailToPlace;                    
+                        trailMap[trailSectionConv.X, trailSectionConv.Y].Item3 = resultingTrailToPlace;
                         trailMap[trailSectionConv.X, trailSectionConv.Y] = MergeTrail(trailMap[trailSectionConv.X, trailSectionConv.Y].Item1, trailMap[trailSectionConv.X, trailSectionConv.Y].Item2, resultingTrailToPlace, mapId, strtIndex, arrvIndex, xDir, yDir);
                         break;
                 }
@@ -6603,7 +7942,8 @@ namespace MapEditor
             int pow = 7;
             byte resultTrail = 0;
 
-            do{
+            do
+            {
                 byte factor = (byte)Math.Pow(baseValue, pow);
 
                 if (trail1 >= factor || trail2 >= factor)
@@ -6611,7 +7951,7 @@ namespace MapEditor
 
                 if (trail1 >= factor) trail1 -= factor;
                 if (trail2 >= factor) trail2 -= factor;
-                
+
                 pow--;
             }
             while (pow >= 0 && (trail1 >= 0 || trail2 >= 0));
@@ -6630,7 +7970,8 @@ namespace MapEditor
             byte dirtWiP = dirtByte;
             byte trackWiP = trackByte;
 
-            do{
+            do
+            {
                 byte factor = (byte)Math.Pow(baseValue, pow);
 
                 if (roadByte >= factor)
@@ -6656,7 +7997,7 @@ namespace MapEditor
             // if (!signData.roadsign.ContainsKey(mapID))
             // {
             //     string[][] roadsign = new string[8][];
-               
+
             //     roadsign[index1] = new string[] { signData.locNames[strtIndex] };
             //     roadsign[index2] = new string[] { signData.locNames[arrvIndex] };
             //     signData.roadsign.Add(mapID, roadsign);
@@ -6717,8 +8058,9 @@ namespace MapEditor
                             // else if (dir == index2)
                             //     signData.roadsign[mapID][dir] = new string[] { signData.locNames[arrvIndex] };
                         }
-                    }                    
-                    else{
+                    }
+                    else
+                    {
                         signData.roadsign[mapID][dir] = null;
                         // if (dir == index1 || dir == index2)
                         // {
@@ -6751,8 +8093,9 @@ namespace MapEditor
                             // else if (dir == index2)
                             //     signData.roadsign[mapID][dir] = new string[] { signData.locNames[arrvIndex] };
                         }
-                    }                    
-                    else{
+                    }
+                    else
+                    {
                         signData.roadsign[mapID][dir] = null;
                         // if (dir == index1 || dir == index2)
                         // {
@@ -6793,8 +8136,8 @@ namespace MapEditor
         protected static bool IsCrossRoad(long compositeTrail)
         {
             byte result = 0;
-            compositeTrail = compositeTrail % (FUNCINDEX);
-            byte trailShape = (byte)(compositeTrail / TRACKINDEX + (compositeTrail % TRACKINDEX) / DIRTINDEX + compositeTrail % DIRTINDEX);
+            compositeTrail %= FUNCINDEX;
+            byte trailShape = (byte)(LongToTrail(compositeTrail, TrailTypes.Track) + LongToTrail(compositeTrail, TrailTypes.DirtRoad) + LongToTrail(compositeTrail, TrailTypes.Road));
 
             Debug.Log("IsCrossroad = compositeTrail: " + compositeTrail + ", trailShape: " + trailShape);
             for (int shift = 7; shift >= 0; shift--)
@@ -6818,7 +8161,7 @@ namespace MapEditor
             // Debug.Log("trailShape: " + trailShape);
             for (int shift = 7; shift > 0; shift--)
             {
-                if ((trailShape >> shift) % 2 != 0 )
+                if ((trailShape >> shift) % 2 != 0)
                 {
                     result++;
                 }
@@ -6893,7 +8236,8 @@ namespace MapEditor
                 return S;
             if (xDir > 0 && yDir < 0)
                 return SW;
-            else{
+            else
+            {
                 Debug.Log("Error in determining trail to place!");
                 return 0;
             }
@@ -6937,7 +8281,7 @@ namespace MapEditor
                     locToCompare = locComp.Find(x => x.position.Equals(MapsFile.GetPixelFromPixelID(locToCheck)));
                     List<ulong> locToDoubleCheck1 = new List<ulong>();
                     List<ulong> locToDoubleCheck2 = new List<ulong>();
-                    
+
                     foreach ((ulong, float) lTC2 in locToCompare.locDistance)
                     {
                         locToDoubleCheck2.Add(lTC2.Item1);
@@ -7339,6 +8683,21 @@ namespace MapEditor
                     return true;
             }
             return false;
+        }
+
+        protected static byte LongToTrail(long value, TrailTypes type)
+        {
+            switch (type)
+            {
+                case TrailTypes.Road:
+                    return (byte)(value % DIRTINDEX);
+                case TrailTypes.DirtRoad:
+                    return (byte)(value % TRACKINDEX / DIRTINDEX);
+                case TrailTypes.Track:
+                    return (byte)(value % FUNCINDEX / TRACKINDEX);
+                default:
+                    return (byte)(value / FUNCINDEX);
+            }
         }
     }
 }

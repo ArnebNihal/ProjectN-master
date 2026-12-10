@@ -164,7 +164,7 @@ namespace DaggerfallWorkshop
                             int xpos = tilePos.X + blockX * RMBLayout.RMBTilesPerBlock + tileX;
                             int ypos = tilePos.Y + blockY * RMBLayout.RMBTilesPerBlock + tileY;
 
-                            if (tile.TextureRecord < 56)
+                            if (tile.TextureRecord < 67)
                             {
                                 // Track interior bounds of location tiled area
                                 if (xpos < xmin) xmin = xpos;
