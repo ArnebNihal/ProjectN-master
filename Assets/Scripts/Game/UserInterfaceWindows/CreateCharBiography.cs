@@ -503,7 +503,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             return 13;
         }
 
-        StartGameBehaviour.StartLocation GenerateStartingState(List<int> givenAnswers)
+        public StartGameBehaviour.StartLocation GenerateStartingState(List<int> givenAnswers)
         {
             StartGameBehaviour.StartLocation startingData = new StartGameBehaviour.StartLocation();
             startingData.givenAnswers = givenAnswers;
@@ -581,7 +581,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                                 if (PoliticData.GetAbsPoliticValue((int)tileLoaded.MapTable[j].MapId % MapsFile.MaxMapPixelX, (int)tileLoaded.MapTable[j].MapId / MapsFile.MaxMapPixelX) == region && 
                                    (int)tileLoaded.MapTable[j].LocationType == locType)
                                    {
-                                        Debug.Log("Adding " + tileLoaded.MapTable[j].MapId + " (" + tileLoaded.MapNames[j] + ") to locationsList, with a location index of " + j + " in tile n." + tile);
                                         locationsList.Add(j);
                                    }
                             }
@@ -974,7 +973,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             foreach (int tile in tileIndex)
             {
-                Debug.Log("Analyzing tile " + tile.ToString("00000"));
                 regionData = WorldMaps.ConvertWorldMapsToDFRegion(tile, true);
                 // int playerLocationIndex = GameManager.Instance.PlayerGPS.CurrentLocationIndex;
 
@@ -1007,14 +1005,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         {
                             for (int bld = 0; bld < blocks[block].RmbBlock.FldHeader.BuildingDataList.Length; bld++)
                             {
-                                Debug.Log("requiredBuildingType: " + requiredBuildingType + ", block: " + block + " - " + blocks[block].Name + ", bld: " + bld);
                                 if (CheckBuildingCompatibility(requiredBuildingType, blocks[block].RmbBlock.FldHeader.BuildingDataList[bld], subBuilding))
                                 {
                                     int width = location.Exterior.ExteriorData.Width;
                                     int x = block % location.Exterior.ExteriorData.Width;
                                     int y = block / location.Exterior.ExteriorData.Width;
                                     int bldKey = BuildingDirectory.MakeBuildingKey((byte)x, (byte)y, (byte)bld);
-                                    Debug.Log("bldKey: " + bldKey);
                                     foundSites.Add((MapsFile.GetPixelFromPixelID(location.MapTableData.MapId), bldKey, bld, locationIndex, blocks[block], location.Name));
                                 }
                             }
@@ -1033,14 +1029,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         {
                             for (int bld = 0; bld < blocks[block].RmbBlock.FldHeader.BuildingDataList.Length; bld++)
                             {
-                                Debug.Log("requiredBuildingType: " + requiredBuildingType + ", block: " + block + " - " + blocks[block].Name + ", bld: " + bld);
                                 if (CheckBuildingCompatibility(requiredBuildingType, blocks[block].RmbBlock.FldHeader.BuildingDataList[bld], subBuilding))
                                 {
                                     int width = location.Exterior.ExteriorData.Width;
                                     int x = block % location.Exterior.ExteriorData.Width;
                                     int y = block / location.Exterior.ExteriorData.Width;
                                     int bldKey = BuildingDirectory.MakeBuildingKey((byte)x, (byte)y, (byte)bld);
-                                    Debug.Log("bldKey: " + bldKey);
                                     foundSites.Add((MapsFile.GetPixelFromPixelID(location.MapTableData.MapId), bldKey, bld, index, blocks[block], location.Name));
                                 }
                             }

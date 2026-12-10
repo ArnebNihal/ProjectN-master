@@ -475,6 +475,50 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
                 if (!createCharChooseBioWindow.ChoseQuestions)
                 {
+                    // Build a valid starting location from the questionnaire defaults
+                    CreateCharBiography stateBuilder = new CreateCharBiography(uiManager, characterDocument);
+                    List<int> autoAnswers = new List<int>
+                    {
+                        1,  // Tamriel
+                        1,  // first province
+                        0,  // first region
+                        1,  // important town
+                        1,  // parents moved away
+                        1,  // left as a baby
+                    };
+                    StartGameBehaviour.StartLocation start = stateBuilder.GenerateStartingState(autoAnswers);
+                    bool validPrimary = start.primaryPosition.X > 0 && start.primaryPosition.Y > 0;
+                    bool validSecondary = start.secondaryPosition.X > 0 && start.secondaryPosition.Y > 0;
+
+                    // Some answer combinations have no valid secondary site. Fall back to the primary town
+                    // without allocating a remote house rather than starting at map pixel 0,0.
+                    if (!validSecondary)
+                    {
+                        start.startsFromPrimary = true;
+                        start.startingHouse = false;
+                    }
+                    if (!validPrimary)
+                    {
+                        if (validSecondary)
+                        {
+                            start.startsFromPrimary = false;
+                        }
+                        else
+                        {
+                            start.primaryPosition.X = 1746;
+                            start.primaryPosition.Y = 2330;
+                            start.startsFromPrimary = true;
+                            start.startingHouse = false;
+                        }
+                    }
+                    if (start.startingHouse && (string.IsNullOrEmpty(start.startingHouseData.shBlock.Name) ||
+                        start.startingHouseData.shPosition.X <= 0 || start.startingHouseData.shPosition.Y <= 0))
+                    {
+                        start.startingHouse = false;
+                    }
+
+                    StartGameBehaviour.startingState = start;
+
                     // Choose answers at random
                     System.Random rand = new System.Random(System.DateTime.Now.Millisecond);
                     BiogFile autoBiog = new BiogFile(characterDocument);
