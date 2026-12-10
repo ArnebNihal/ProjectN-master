@@ -104,6 +104,7 @@ SDFFontRendering=True
 EnableGeographicBackgrounds=False
 DungeonExitWagonPrompt=True
 TravelMapLocationsOutline=False
+VanillaMapAccess=True
 IllegalRestWarning=True
 LargeHUD=False
 LargeHUDDocked=True

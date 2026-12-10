@@ -1374,7 +1374,7 @@ namespace DaggerfallWorkshop.Game
         {
             int refWidth ;
             int refHeight;
-            if (GameManager.Instance.PlayerEntity.Career.Settlement != DFCareer.OrientationCompetence.Perfect)
+            if (!DaggerfallUnity.Settings.VanillaMapAccess && GameManager.Instance.PlayerEntity.Career.Settlement != DFCareer.OrientationCompetence.Perfect)
             {
                 Vector3 centerPos;
                 refWidth = 0;
@@ -1501,7 +1501,7 @@ namespace DaggerfallWorkshop.Game
                             case 12: // guildhall
                             case 15: // temple
                             // ProjectN: if character has a TownMap item, buildings will be color coded, else they'll have all the same color
-                                if (playerEntity.PlayerHasTownMap(playerEntity.Items))
+                                if (DaggerfallUnity.Settings.VanillaMapAccess || playerEntity.PlayerHasTownMap(playerEntity.Items))
                                     colors[o] = DaggerfallUnity.Settings.AutomapTempleColor;
                                 else colors[o] = DaggerfallUnity.Settings.AutomapHouseColor;
                                 break;
@@ -1516,12 +1516,12 @@ namespace DaggerfallWorkshop.Game
                             case 11: // library
                             case 13: // pawn shop
                             case 14: // weapon smith
-                                if (playerEntity.PlayerHasTownMap(playerEntity.Items))
+                                if (DaggerfallUnity.Settings.VanillaMapAccess || playerEntity.PlayerHasTownMap(playerEntity.Items))
                                     colors[o] = DaggerfallUnity.Settings.AutomapShopColor;
                                 else colors[o] = DaggerfallUnity.Settings.AutomapHouseColor;
                                 break;
                             case 16: // tavern
-                                if (playerEntity.PlayerHasTownMap(playerEntity.Items))
+                                if (DaggerfallUnity.Settings.VanillaMapAccess || playerEntity.PlayerHasTownMap(playerEntity.Items))
                                     colors[o] = DaggerfallUnity.Settings.AutomapTavernColor;
                                 else
                                     colors[o] = DaggerfallUnity.Settings.AutomapHouseColor;

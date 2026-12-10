@@ -227,6 +227,7 @@ namespace DaggerfallWorkshop
         public bool EnableArrowCounter { get; set; }
         public bool DungeonExitWagonPrompt { get; set; }
         public bool TravelMapLocationsOutline { get; set; }
+        public bool VanillaMapAccess { get; set; }
         public bool IllegalRestWarning { get; set; }
         public bool LargeHUD { get; set; }
         public bool LargeHUDDocked { get; set; }
@@ -458,6 +459,7 @@ namespace DaggerfallWorkshop
             EnableArrowCounter = GetBool(sectionGUI, "EnableArrowCounter");
             DungeonExitWagonPrompt = GetBool(sectionGUI, "DungeonExitWagonPrompt");
             TravelMapLocationsOutline = GetBool(sectionGUI, "TravelMapLocationsOutline");
+            VanillaMapAccess = GetBool(sectionGUI, "VanillaMapAccess");
             IllegalRestWarning = GetBool(sectionGUI, "IllegalRestWarning");
             LargeHUD = GetBool(sectionGUI, "LargeHUD");
             LargeHUDDocked = GetBool(sectionGUI, "LargeHUDDocked");
@@ -645,6 +647,7 @@ namespace DaggerfallWorkshop
             SetBool(sectionGUI, "EnableArrowCounter", EnableArrowCounter);
             SetBool(sectionGUI, "DungeonExitWagonPrompt", DungeonExitWagonPrompt);
             SetBool(sectionGUI, "TravelMapLocationsOutline", TravelMapLocationsOutline);
+            SetBool(sectionGUI, "VanillaMapAccess", VanillaMapAccess);
             SetBool(sectionGUI, "IllegalRestWarning", IllegalRestWarning);
             SetBool(sectionGUI, "LargeHUD", LargeHUD);
             SetBool(sectionGUI, "LargeHUDDocked", LargeHUDDocked);

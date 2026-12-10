@@ -631,6 +631,22 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             AdvancedSettingsButton.OnMouseClick += AdvancedSettingsButton_OnOnMouseBlick;
             AdvancedSettingsButton.Hotkey = DaggerfallShortcut.GetBinding(DaggerfallShortcut.Buttons.GameSetupAdvancedSettings);
 
+            // ProjectN toggles
+            Button projectNTogglesButton = new Button();
+            projectNTogglesButton.Label.Text = GetText("projectNToggles");
+            projectNTogglesButton.Size = new Vector2(60, 12);
+            projectNTogglesButton.Position = new Vector2(48, optionsConfirmButton.Position.y);
+            projectNTogglesButton.BackgroundColor = optionsConfirmButton.BackgroundColor;
+            projectNTogglesButton.Label.TextColor = optionsConfirmButton.Label.TextColor;
+            projectNTogglesButton.Outline.Enabled = true;
+            optionsPanel.Components.Add(projectNTogglesButton);
+            projectNTogglesButton.OnMouseClick += ProjectNTogglesButton_OnMouseClick;
+
+        }
+
+        private void ProjectNTogglesButton_OnMouseClick(BaseScreenComponent sender, Vector2 position)
+        {
+            uiManager.PushWindow(new DaggerfallProjectNTogglesWindow(uiManager));
         }
 
         private void SDFFontRendering_OnToggleState()
