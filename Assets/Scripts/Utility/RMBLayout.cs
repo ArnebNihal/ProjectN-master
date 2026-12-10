@@ -349,7 +349,6 @@ namespace DaggerfallWorkshop.Utility
                     return i;
             }
 
-            Debug.Log("Scenery Type Index not found for archive " + archive + ", record " + record + ". Returning default index 0.");
             return 0;
         }
 
@@ -480,8 +479,8 @@ namespace DaggerfallWorkshop.Utility
         {
             if (archive == 199) return (-1, -1, -1, -1);
             int key = archive * 10000 + record * 10;
-            Debug.Log("key: " + key);
-            int value = GameObjectHelper.billboardDict[key];
+            if (!GameObjectHelper.billboardDict.TryGetValue(key, out int value))
+                return (-1, -1, -1, -1);
             int item4 = value % 100;                
             int item3 = value / 100 % 100;
             int item2 = value / 10000 % 100;
@@ -545,7 +544,6 @@ namespace DaggerfallWorkshop.Utility
             UnityEngine.Random.State oldState = UnityEngine.Random.state;
             if (!CheckIfPresent(daytimePres, nighttimePres, rainPres, false, randomPres, false, regionIndex, mapId, isInterior))
             {
-                Debug.Log("People " + flat.TextureArchive + "." + flat.TextureRecord + " with flag " + flat.Flags + " isn't present.");
                 isPresent = false;
                 return ConvertTupleBillboardToFlatObject(flat, (0, 0));
             }
@@ -597,7 +595,6 @@ namespace DaggerfallWorkshop.Utility
         // Apply flag values to interior items
         public static DFBlock.RmbBlockFlatObjectRecord ApplyFlagsToInterior(DFBlock.RmbBlockFlatObjectRecord flat, (int, int, int, int) flatParameters, int regionIndex, ulong mapId, bool randomiseStuff, bool isInterior, out bool isPresent)
         {
-            Debug.Log("Applying flags to Interior...");
             ProcessFlagValues(
                 flat.Flags, 
                 out bool randomItem,
@@ -624,7 +621,6 @@ namespace DaggerfallWorkshop.Utility
 
         public static DFBlock.RmbBlockFlatObjectRecord ApplyFlagsToFauna(DFBlock.RmbBlockFlatObjectRecord flat, (int, int, int, int) flatParameters, int regionIndex, ulong mapId, bool randomiseStuff, bool isInterior, out bool isPresent)
         {
-            Debug.Log("Applying flags to Fauna...");
             ProcessFlagValues(
                 flat.Flags, 
                 out bool randomFauna,
@@ -642,7 +638,6 @@ namespace DaggerfallWorkshop.Utility
             UnityEngine.Random.State oldState = UnityEngine.Random.state;
             if (!CheckIfPresent(daytimePres, nighttimePres, rainPres, false, randomPres, false, regionIndex, mapId, isInterior))
             {
-                Debug.Log("Fauna " + flat.TextureArchive + "." + flat.TextureRecord + " with flag " + flat.Flags + " isn't present.");
                 isPresent = false;
                 return ConvertTupleBillboardToFlatObject(flat, (0, 0));
             }
@@ -793,7 +788,6 @@ namespace DaggerfallWorkshop.Utility
 
         public static DFBlock.RmbBlockFlatObjectRecord ApplyFlagsToExterior(DFBlock.RmbBlockFlatObjectRecord flat, (int, int, int, int) flatParameters, int regionIndex, ulong mapId, bool randomiseStuff, out bool isPresent)
         {
-            Debug.Log("Applying flags to Exterior...");
             ProcessFlagValues(
                 flat.Flags, 
                 out bool randomExterior,
@@ -820,7 +814,6 @@ namespace DaggerfallWorkshop.Utility
 
         public static DFBlock.RmbBlockFlatObjectRecord ApplyFlagsToCrops(DFBlock.RmbBlockFlatObjectRecord flat, (int, int, int, int) flatParameters, int regionIndex, ulong mapId, bool randomiseStuff, out bool isPresent)
         {
-            Debug.Log("Applying flags to Crops...");
             ProcessFlagValues(
                 flat.Flags, 
                 out bool randomCrop,
@@ -854,7 +847,6 @@ namespace DaggerfallWorkshop.Utility
 
         public static DFBlock.RmbBlockFlatObjectRecord ApplyFlagsToFlora(DFBlock.RmbBlockFlatObjectRecord flat, (int, int, int, int) flatParameters, int regionIndex, ulong mapId, bool randomiseStuff, bool isInterior, out bool isPresent)
         {
-            Debug.Log("Applying flags to Crops...");
             ProcessFlagValues(
                 flat.Flags, 
                 out bool randomFlora,
@@ -1418,11 +1410,11 @@ namespace DaggerfallWorkshop.Utility
 
                     // Get model data
                     ModelData modelData;
-                    dfUnity.MeshReader.GetModelData(obj.ModelIdNum, out modelData);
+                    bool hasModel = dfUnity.MeshReader.GetModelData(obj.ModelIdNum, out modelData) && modelData.SubMeshes != null;
 
                     // Does this model have doors?
                     StaticDoor[] staticDoors = null;
-                    if (modelData.Doors != null)
+                    if (hasModel && modelData.Doors != null)
                         staticDoors = GameObjectHelper.GetStaticDoors(ref modelData, blockData.Index, recordCount, modelMatrix);
 
                     // Store building information for first model of record
@@ -1453,12 +1445,17 @@ namespace DaggerfallWorkshop.Utility
                         if (staticDoors != null && staticDoors.Length > 0)
                             CustomDoor.InitDoors(go, staticDoors, buildingKey, out dontCreateStaticDoors);
                     }
+                    else if (!hasModel)
+                    {
+                        // Skip models that are not in base data or any mod
+                        continue;
+                    }
                     else if (combiner == null || IsCityGate(obj.ModelIdNum) || IsBulletinBoard(obj.ModelIdNum) || PlayerActivate.HasCustomActivation(obj.ModelIdNum))
                         AddStandaloneModel(dfUnity, ref modelData, modelMatrix, parent);
                     else
                         combiner.Add(ref modelData, modelMatrix);
 
-                    if (modelData.Doors != null && !dontCreateStaticDoors)
+                    if (hasModel && modelData.Doors != null && !dontCreateStaticDoors)
                         doorsOut.AddRange(staticDoors);
                 }
 
@@ -1487,14 +1484,18 @@ namespace DaggerfallWorkshop.Utility
 
                 // Get model data
                 ModelData modelData;
-                dfUnity.MeshReader.GetModelData(obj.ModelIdNum, out modelData);
+                bool hasModel = dfUnity.MeshReader.GetModelData(obj.ModelIdNum, out modelData) && modelData.SubMeshes != null;
 
                 // Does this model have doors?
-                if (modelData.Doors != null)
+                if (hasModel && modelData.Doors != null)
                     doorsOut.AddRange(GameObjectHelper.GetStaticDoors(ref modelData, blockData.Index, 0, modelMatrix));
 
                 // Import custom GameObject
                 if (MeshReplacement.ImportCustomGameobject(obj.ModelIdNum, parent, modelMatrix) != null)
+                    continue;
+
+                // Skip models that are not in base data or any mod
+                if (!hasModel)
                     continue;
 
                 // Use Daggerfall Model
