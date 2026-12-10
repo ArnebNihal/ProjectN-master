@@ -1833,8 +1833,8 @@ namespace MapEditor
                     name = GetName((int)NameType.FirstName, gender, regionalism, true);
 
                     if (locationType == (int)DFRegion.LocationTypes.HomeWealthy)
-                        resultingName = string.Concat(gender == 0 ? "Lord " : "Lady ", name, epithet);
-                    else resultingName = string.Concat("Old ", name, epithet);
+                        resultingName = string.Concat(gender == 0 ? "Lord " : "Lady ", name, " ", epithet);
+                    else resultingName = string.Concat("Old ", name, " ", epithet);
                     break;
 
                 case 3:     // The Old + surname + epithet
@@ -2518,7 +2518,7 @@ namespace MapEditor
                     string godName = GetMinorDeityNameVersion(deity);
                     if (randomness < 3)
                     {
-                        if (godName.StartsWith("The")) godName = string.Concat("the", godName.Substring(3));
+                        if (godName.StartsWith("The")) godName = string.Concat("the ", godName.Substring(3));
                         return string.Concat(LocationNamesList.TempleNamesList[(int)LocationNamesList.ShrineParts.Prefix][UnityEngine.Random.Range(0, LocationNamesList.TempleNamesList[(int)LocationNamesList.ShrineParts.Prefix].Length)], godName);
                     }
                     else return string.Concat(godName, LocationNamesList.TempleNamesList[(int)LocationNamesList.ShrineParts.Suffix][UnityEngine.Random.Range(0, LocationNamesList.TempleNamesList[(int)LocationNamesList.ShrineParts.Suffix].Length)]);

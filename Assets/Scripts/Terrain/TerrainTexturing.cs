@@ -62,7 +62,6 @@ namespace DaggerfallWorkshop
 
         public virtual JobHandle ScheduleAssignTilesJob(ITerrainSampler terrainSampler, ref MapPixelData mapData, JobHandle dependencies, bool march = true)
         {
-            Debug.Log("And why do we get here?");
             // Cache tile data to minimise noise sampling during march.
             NativeArray<byte> tileData = new NativeArray<byte>(tileDataDim * tileDataDim, Allocator.TempJob);
             GenerateTileDataJob tileDataJob = new GenerateTileDataJob
@@ -299,7 +298,7 @@ namespace DaggerfallWorkshop
         // Encodes a byte with Daggerfall tile lookup
         byte MakeLookup(int index, bool rotate, bool flip)
         {
-            if (index > 55)
+            if (index > 67)
                 throw new IndexOutOfRangeException("Index out of range. Valid range 0-55");
             if (rotate) index += 64;
             if (flip) index += 128;

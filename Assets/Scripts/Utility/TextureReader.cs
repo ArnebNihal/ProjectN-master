@@ -819,7 +819,7 @@ namespace DaggerfallWorkshop.Utility
             // Load texture file and check count matches terrain tiles
             TextureFile textureFile = new TextureFile(Path.Combine(Arena2Path, TextureFile.IndexToFileName(archive)), FileUsage.UseMemory, true);
             int numSlices = 0;
-            if (textureFile.RecordCount == 56)
+            if (textureFile.RecordCount <= 68)
                 numSlices = textureFile.RecordCount;
             else
                 return null;
