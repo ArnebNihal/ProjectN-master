@@ -339,6 +339,11 @@ namespace DaggerfallWorkshop.Game
                     index = UnityEngine.Random.Range(0, currentPlaylist.Length);
                 }
             }
+
+            // Fall back to a random song if the playlist has no match for current environment
+            if (index < 0 || index >= currentPlaylist.Length)
+                index = UnityEngine.Random.Range(0, currentPlaylist.Length);
+
             currentSong = currentPlaylist[index];
             currentSongIndex = index;
         }
