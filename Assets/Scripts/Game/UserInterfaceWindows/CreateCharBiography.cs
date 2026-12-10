@@ -866,6 +866,36 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             Debug.Log("startingData.secondaryPosition: " + startingData.secondaryPosition);
             Debug.Log("startingData" + startingData.startsFromPrimary);
 
+            // Ensure the starting location is valid for both questionnaire and auto-bio paths.
+            // Some answer combinations have no valid secondary site; never start at map pixel (0,0).
+            bool validPrimary = startingData.primaryPosition.X > 0 && startingData.primaryPosition.Y > 0;
+            bool validSecondary = startingData.secondaryPosition.X > 0 && startingData.secondaryPosition.Y > 0;
+
+            if (!validSecondary)
+            {
+                startingData.startsFromPrimary = true;
+                startingData.startingHouse = false;
+            }
+            if (!validPrimary)
+            {
+                if (validSecondary)
+                {
+                    startingData.startsFromPrimary = false;
+                }
+                else
+                {
+                    startingData.primaryPosition.X = 1746;
+                    startingData.primaryPosition.Y = 2330;
+                    startingData.startsFromPrimary = true;
+                    startingData.startingHouse = false;
+                }
+            }
+            if (startingData.startingHouse && (string.IsNullOrEmpty(startingData.startingHouseData.shBlock.Name) ||
+                startingData.startingHouseData.shPosition.X <= 0 || startingData.startingHouseData.shPosition.Y <= 0))
+            {
+                startingData.startingHouse = false;
+            }
+
             return startingData;
         }
 
