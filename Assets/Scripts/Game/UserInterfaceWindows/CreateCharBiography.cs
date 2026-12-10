@@ -613,11 +613,36 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                                 regions = new List<int>();
                                 regions.AddRange(WorldData.WorldSetting.regionInProvince[givenAnswers[1]].ToList());
 
-                                do{
-                                    region = regions[UnityEngine.Random.Range(0, regions.Count)];
-                                    dataForBiog.MovedregionName = WorldData.WorldSetting.RegionNames[region];
+                                // Pick a region that actually has loaded world tiles. Avoid looping forever
+                                // if the province contains no usable regions in the current data set.
+                                List<int> validRegions = new List<int>();
+                                foreach (int candidate in regions)
+                                {
+                                    if (candidate >= 0 && candidate <= 61 &&
+                                        WorldMaps.regionTiles.ContainsKey(candidate) &&
+                                        WorldMaps.regionTiles[candidate] != null)
+                                    {
+                                        validRegions.Add(candidate);
+                                    }
                                 }
-                                while (WorldMaps.regionTiles[region] == null || region > 61);
+
+                                if (validRegions.Count > 0)
+                                {
+                                    region = validRegions[UnityEngine.Random.Range(0, validRegions.Count)];
+                                }
+                                else
+                                {
+                                    region = 0;
+                                    for (int r = 0; r <= 61; r++)
+                                    {
+                                        if (WorldMaps.regionTiles.ContainsKey(r) && WorldMaps.regionTiles[r] != null)
+                                        {
+                                            region = r;
+                                            break;
+                                        }
+                                    }
+                                }
+                                dataForBiog.MovedregionName = WorldData.WorldSetting.RegionNames[region];
 
                                 foreach (int tile in WorldMaps.regionTiles[region])
                                 {
@@ -1085,6 +1110,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         public StartGameBehaviour.StartingHouseData AcquireBuilding((DFPosition, int, int, int, DFBlock) building, int region, StartGameBehaviour.StartingHouseNameTypes nameType)
         {
             StartGameBehaviour.StartingHouseData startingHouseData = new StartGameBehaviour.StartingHouseData();
+
+            // No suitable building was found (PickRemoteTownSite returns a default tuple).
+            // Do not set up house data for map pixel (0,0).
+            if (building.Item1.X <= 0 || building.Item1.Y <= 0 || string.IsNullOrEmpty(building.Item5.Name))
+                return startingHouseData;
+
             DaggerfallBankManager.SetupHouses();
 
             Debug.Log("Allocating building: " + building.Item2);
