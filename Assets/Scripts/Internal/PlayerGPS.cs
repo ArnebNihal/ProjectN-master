@@ -79,6 +79,7 @@ namespace DaggerfallWorkshop
         Vector3 lastFramePosition;
 
         static bool startingGame = false;
+        static int startingStuffRetries = 0;
 
         #endregion
 
@@ -392,6 +393,7 @@ namespace DaggerfallWorkshop
             // Reset state when loading a new game
             ResetState();
             startingGame = true;
+            startingStuffRetries = 0;
         }
 
         private void SaveLoadManager_OnStartLoad(SaveData_v1 saveData)
@@ -836,8 +838,6 @@ namespace DaggerfallWorkshop
                 RaiseOnEnterLocationRectEvent(CurrentLocation);
 
                 Debug.Log("StartGameBehaviour.startingState.primaryPosition.X: " + StartGameBehaviour.startingState.primaryPosition.X);
-                if (StartGameBehaviour.startingState.primaryPosition.X != -1 && startingGame)
-                    SetStartingStuff();
             }
             else if (!check && isPlayerInLocationRect)
             {
@@ -845,6 +845,10 @@ namespace DaggerfallWorkshop
                 isPlayerInLocationRect = check;
                 RaiseOnExitLocationRectEvent();
             }
+
+            // The starting block may not be streamed in yet, so keep retrying until it is available
+            if (check && startingGame && StartGameBehaviour.startingState.primaryPosition.X != -1)
+                SetStartingStuff();
         }
 
         public bool ReadyCheck()
@@ -876,24 +880,48 @@ namespace DaggerfallWorkshop
                 StartGameBehaviour.startingState.startingHouse = false;
             }
 
+            string blockName = StartGameBehaviour.startingState.startingHouseData.shBlock.Name;
+            if (string.IsNullOrEmpty(blockName))
+            {
+                startingGame = false;
+                return;
+            }
+
+            GameObject blockObject = GameObject.Find("DaggerfallBlock [" + blockName + "]");
+            if (blockObject == null)
+                blockObject = GameObject.Find("DaggerfallBlock [" + GetGenericBlockName(blockName) + "]");
+
+            // Wait for the streaming world to instantiate the starting block
+            if (blockObject == null)
+            {
+                if (++startingStuffRetries < 300)
+                    return;
+
+                Debug.LogWarning("Could not find starting block " + blockName + ", respawning without starting doors.");
+            }
+
             PlayerEnterExit playerEnterExit = GameManager.Instance.PlayerEnterExit;
             DFPosition worldPos = MapsFile.MapPixelToWorldCoord(StartGameBehaviour.startingState.startingHouseData.shPosition.X, StartGameBehaviour.startingState.startingHouseData.shPosition.Y);
-            var staticDoors = GameManager.GetComponentFromObject<DaggerfallStaticDoors>(GameManager.GetGameObjectWithName("DaggerfallBlock [" + StartGameBehaviour.startingState.startingHouseData.shBlock.Name + "]"));
-            var doorTransform = GameManager.GetComponentFromObject<Transform>(GameManager.GetGameObjectWithName("DaggerfallBlock [" + GetGenericBlockName(StartGameBehaviour.startingState.startingHouseData.shBlock.Name) + "]"));
+            DaggerfallStaticDoors staticDoors = blockObject != null ? blockObject.GetComponent<DaggerfallStaticDoors>() : null;
+            Transform doorTransform = blockObject != null ? blockObject.transform : null;
             List<StaticDoor> neededSD = new List<StaticDoor>();
 
-            for (int i = 0; i < staticDoors.Doors.Length; i++)
+            if (staticDoors != null && staticDoors.Doors != null && doorTransform != null)
             {
-                if (staticDoors.Doors[i].buildingKey == StartGameBehaviour.startingState.startingHouseData.shBldKey)
+                for (int i = 0; i < staticDoors.Doors.Length; i++)
                 {
-                    staticDoors.Doors[i].ownerPosition += new Vector3(doorTransform.position.x, 0.0f, doorTransform.position.z);
-                    neededSD.Add(staticDoors.Doors[i]);                    
+                    if (staticDoors.Doors[i].buildingKey == StartGameBehaviour.startingState.startingHouseData.shBldKey)
+                    {
+                        staticDoors.Doors[i].ownerPosition += new Vector3(doorTransform.position.x, 0.0f, doorTransform.position.z);
+                        neededSD.Add(staticDoors.Doors[i]);
+                    }
                 }
             }
-            
+
             playerEnterExit.RespawnPlayer(worldPos.X, worldPos.Y, false, true, neededSD.ToArray(), false, false, true);
 
             startingGame = false;
+            startingStuffRetries = 0;
         }
 
         public static string GetGenericBlockName(string blockName, bool inFileFormat = false)
