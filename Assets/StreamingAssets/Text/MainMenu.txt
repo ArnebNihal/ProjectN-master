@@ -8,6 +8,8 @@ quality,                    Quality
 play,                       Play
 mods,                       Mods
 advanced,                   Advanced
+projectNToggles,            ProjectN Toggles
+close,                      Close
 restart,                    Restart
 restartInfo,                Restart setup from beginning
 exit,                       Exit

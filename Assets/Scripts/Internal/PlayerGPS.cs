@@ -897,7 +897,11 @@ namespace DaggerfallWorkshop
                 if (++startingStuffRetries < 300)
                     return;
 
-                Debug.LogWarning("Could not find starting block " + blockName + ", respawning without starting doors.");
+                // Leave the player at the map start position rather than respawning with no door.
+                Debug.LogWarning("Could not find starting block " + blockName + ", leaving player at map start position.");
+                startingGame = false;
+                startingStuffRetries = 0;
+                return;
             }
 
             PlayerEnterExit playerEnterExit = GameManager.Instance.PlayerEnterExit;
@@ -916,6 +920,14 @@ namespace DaggerfallWorkshop
                         neededSD.Add(staticDoors.Doors[i]);
                     }
                 }
+            }
+
+            if (neededSD.Count == 0)
+            {
+                // The starting building has no matching door for this character; stay outside.
+                startingGame = false;
+                startingStuffRetries = 0;
+                return;
             }
 
             playerEnterExit.RespawnPlayer(worldPos.X, worldPos.Y, false, true, neededSD.ToArray(), false, false, true);

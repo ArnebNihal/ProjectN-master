@@ -97,7 +97,6 @@ namespace DaggerfallWorkshop.Game.Utility
         public string FullName(BankTypes type, Genders gender)
         {
             // Get parts
-            Debug.Log("type: " + type + ", gender: " + gender);
             string firstName = FirstName(type, gender);
             string lastName = Surname(type, (int)gender);
 
@@ -270,11 +269,9 @@ namespace DaggerfallWorkshop.Game.Utility
             // Generate strings
             uint index = DFRandom.rand() % (uint)partsA.Length;
             string stringA = partsA[index];
-            Debug.Log("indexA: " + index);
 
             index = DFRandom.rand() % (uint)partsB.Length;
             string stringB = partsB[index];
-            Debug.Log("indexB: " + index);
 
             return stringA + stringB;
         }

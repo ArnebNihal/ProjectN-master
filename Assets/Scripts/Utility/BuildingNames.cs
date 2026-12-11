@@ -126,7 +126,7 @@ namespace DaggerfallWorkshop.Utility
                     // Temples get name from faction data - always seem to be first child of factionID
                     if (FactionsAtlas.GetFactionData(factionID, out factionData))
                     {
-                        if (factionData.children.Count > 0)
+                        if (factionData.children != null && factionData.children.Count > 0)
                         {
                             FactionFile.FactionData firstChild;
                             if (FactionsAtlas.GetFactionData(factionData.children[0], out firstChild))

@@ -632,20 +632,36 @@ namespace DaggerfallWorkshop.Game
                     }
                     break;
                 case DaggerfallUIMessages.dfuiOpenAutomap:
-                    if (GameManager.Instance.IsPlayerInsideDungeon && GameManager.Instance.PlayerGPS.CheckOrientationSkillPresenceDungeon(GameManager.Instance.PlayerEntity.Career, DFCareer.OrientationCompetence.Perfect)) // open automap only if player is in interior or dungeon - TODO: location automap for exterior locations
+                    bool openInteriorMap = false;
+                    bool openExteriorMap = false;
+
+                    if (DaggerfallUnity.Settings.VanillaMapAccess)
+                    {
+                        // Classic DFU behavior: local map always opens indoors, and the
+                        // town map opens outdoors whenever there is a location at this pixel.
+                        openInteriorMap = GameManager.Instance.IsPlayerInside;
+                        openExteriorMap = !GameManager.Instance.IsPlayerInside;
+                    }
+                    else
+                    {
+                        // ProjectN behavior: gate maps behind orientation/settlement skill or a town map item.
+                        if (GameManager.Instance.IsPlayerInsideDungeon && GameManager.Instance.PlayerGPS.CheckOrientationSkillPresenceDungeon(GameManager.Instance.PlayerEntity.Career, DFCareer.OrientationCompetence.Perfect))
+                            openInteriorMap = true;
+                        else if (!GameManager.Instance.IsPlayerInsideDungeon && GameManager.Instance.IsPlayerInside && GameManager.Instance.PlayerGPS.IsPlayerInLocationRect && (int)GameManager.Instance.PlayerEntity.Career.Settlement >= (int)DFCareer.OrientationCompetence.Perfect)
+                            openInteriorMap = true;
+                        else if (!GameManager.Instance.IsPlayerInsideDungeon &&
+                                 GameManager.Instance.PlayerGPS.IsPlayerInLocationRect &&
+                                 !GameManager.Instance.IsPlayerInside &&
+                                (GameManager.Instance.PlayerGPS.CheckOrientationSkillPresenceSettlement(GameManager.Instance.PlayerEntity.Career) || GameManager.Instance.PlayerEntity.PlayerHasTownMap(GameManager.Instance.PlayerEntity.Items)))
+                            openExteriorMap = true;
+                    }
+
+                    if (openInteriorMap)
                     {
                         GameManager.Instance.PauseGame(true);
                         uiManager.PushWindow(dfAutomapWindow);
                     }
-                    else if (!GameManager.Instance.IsPlayerInsideDungeon && GameManager.Instance.IsPlayerInside && GameManager.Instance.PlayerGPS.IsPlayerInLocationRect && (int)GameManager.Instance.PlayerEntity.Career.Settlement >= (int)DFCareer.OrientationCompetence.Perfect)
-                    {
-                        GameManager.Instance.PauseGame(true);
-                        uiManager.PushWindow(dfAutomapWindow);
-                    }
-                    else if (!GameManager.Instance.IsPlayerInsideDungeon && 
-                             GameManager.Instance.PlayerGPS.IsPlayerInLocationRect && 
-                             !GameManager.Instance.IsPlayerInside &&
-                            (GameManager.Instance.PlayerGPS.CheckOrientationSkillPresenceSettlement(GameManager.Instance.PlayerEntity.Career) || GameManager.Instance.PlayerEntity.PlayerHasTownMap(GameManager.Instance.PlayerEntity.Items)))
+                    else if (openExteriorMap)
                     {
                         MapSummary mapSummary;
                         DFPosition mapPixel = GameManager.Instance.PlayerGPS.CurrentMapPixel;
@@ -655,7 +671,7 @@ namespace DaggerfallWorkshop.Game
                             GameManager.Instance.PauseGame(true);
                             ExteriorAutomap automap = ExteriorAutomap.instance;
                             if (GameManager.Instance.PlayerEntity.PlayerHasTownMap(GameManager.Instance.PlayerEntity.Items))
-                                automap.RevealUndiscoveredBuildings = true;                            
+                                automap.RevealUndiscoveredBuildings = true;
                             uiManager.PushWindow(dfExteriorAutomapWindow);
                         }
                     }
