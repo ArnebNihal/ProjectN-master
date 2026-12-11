@@ -514,7 +514,6 @@ namespace DaggerfallWorkshop
         {
             if (!currentPlayerLocationObject)
             {
-                Debug.Log("currentPlayerLocationObject: null");
                 return null;
             }
 
@@ -1177,6 +1176,12 @@ namespace DaggerfallWorkshop
         // Anything greater than TerrainDistance+1 is out of range
         private bool IsInRange(int mapPixelX, int mapPixelY)
         {
+            if (mapPixelX == int.MinValue || mapPixelY == int.MinValue ||
+                this.MapPixelX == int.MinValue || this.MapPixelY == int.MinValue)
+            {
+                return false;
+            }
+
             if (Math.Abs(mapPixelX - this.MapPixelX) > TerrainDistance ||
                 Math.Abs(mapPixelY - this.MapPixelY) > TerrainDistance)
             {
@@ -1348,12 +1353,9 @@ namespace DaggerfallWorkshop
                 {
                     path = Path.Combine(DaggerfallUnity.Instance.RoadsignPath, "signdata_" + (dfTerrain.MapPixelX + dfTerrain.MapPixelY * MapsFile.MaxMapPixelX + (signCounter * Math.Pow(10, 8))) + ".json");
 
-                    Debug.Log("Working on " + path + " roadsigns");
-                    Debug.Log("dfTerrain.MapPixelX: " + dfTerrain.MapPixelX + ", dfTerrain.MapPixelY: " + dfTerrain.MapPixelY);
                     (DFPosition, string[][]) roadsign = JsonConvert.DeserializeObject<(DFPosition, string[][])>(File.ReadAllText(path));
                     int terrainDist = GetTerrainDist(LocalPlayerGPS.CurrentMapPixel, dfTerrain.MapPixelX, dfTerrain.MapPixelY);
                     LayoutRoadsign(dfTerrain, TerrainScale, terrainDist, roadsign);
-                    Debug.Log("Roadsign set");
                 }
             }
         }

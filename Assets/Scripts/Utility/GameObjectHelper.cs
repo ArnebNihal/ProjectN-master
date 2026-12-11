@@ -34,6 +34,10 @@ namespace DaggerfallWorkshop.Utility
     public static class GameObjectHelper
     {
         static Dictionary<int, MobileEnemy> enemyDict;
+        static Dictionary<int, int> billboardDictCache;
+        static (int, int)[][][][] billboardTypeCache;
+        static Dictionary<int, (int, int)[]> provincialStartEndCache;
+        static Dictionary<int, (int, int)[]> regionalStartEndCache;
         public static Dictionary<int, MobileEnemy> EnemyDict
         {
             get
@@ -65,22 +69,82 @@ namespace DaggerfallWorkshop.Utility
 
         public static (int, int)[][][][] billboardType
         {
-            get { return FlatCategories.InitialiseBillboardType(); }
+            get
+            {
+                if (billboardTypeCache == null)
+                    billboardTypeCache = FlatCategories.InitialiseBillboardType();
+                return billboardTypeCache;
+            }
         }
 
         public static Dictionary<int, (int, int)[]> provincialStartEnd
         {
-            get { return FlatCategories.InitialiseProvincialStartEnd(); }
+            get
+            {
+                if (provincialStartEndCache == null)
+                    provincialStartEndCache = FlatCategories.InitialiseProvincialStartEnd();
+                return provincialStartEndCache;
+            }
         }
 
         public static Dictionary<int, (int, int)[]> regionalStartEnd
         {
-            get { return FlatCategories.InitialiseRegionalStartEnd(); }
+            get
+            {
+                if (regionalStartEndCache == null)
+                    regionalStartEndCache = FlatCategories.InitialiseRegionalStartEnd();
+                return regionalStartEndCache;
+            }
         } 
 
         public static Dictionary<int, int> billboardDict
         {
-            get { return JsonConvert.DeserializeObject<Dictionary<int, int>>(File.ReadAllText(Path.Combine(DaggerfallUnity.Instance.MapsPath, "flatDict.json"))); }
+            get
+            {
+                if (billboardDictCache != null)
+                    return billboardDictCache;
+
+                string path = Path.Combine(DaggerfallUnity.Instance.MapsPath, "flatDict.json");
+                if (File.Exists(path))
+                    billboardDictCache = JsonConvert.DeserializeObject<Dictionary<int, int>>(File.ReadAllText(path));
+                else
+                    billboardDictCache = CreateBillboardDictionary();
+
+                return billboardDictCache;
+            }
+        }
+
+        static Dictionary<int, int> CreateBillboardDictionary()
+        {
+            Dictionary<int, int> billTypeDict = new Dictionary<int, int>();
+            var types = billboardType;
+
+            for (int i = 0; i < types.Length; i++)
+            {
+                for (int j = 0; j < types[i].Length; j++)
+                {
+                    for (int k = 0; k < types[i][j].Length; k++)
+                    {
+                        for (int l = 0; l < types[i][j][k].Length; l++)
+                        {
+                            int key = types[i][j][k][l].Item1 * 10000 + types[i][j][k][l].Item2 * 10;
+                            int value = l + k * 100 + j * 10000 + i * 1000000;
+
+                            while (billTypeDict.ContainsKey(key))
+                            {
+                                key++;
+                                if (key % 10 == 0)
+                                    break;
+                            }
+
+                            if (!billTypeDict.ContainsKey(key))
+                                billTypeDict.Add(key, value);
+                        }
+                    }
+                }
+            }
+
+            return billTypeDict;
         }
 
         public static void AddAnimalAudioSource(GameObject go, int record)
