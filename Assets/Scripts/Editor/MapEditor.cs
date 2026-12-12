@@ -168,8 +168,15 @@ namespace MapEditor
 
         public string worldSavePath;
         public string sourceFilesPath;
-        public const string testPath = "C:/da_shiny_oneBU/daggerfall/DaggerfallGameFiles/arena2/Maps/";
-        public const string arena2Path = "C:/da_shiny_oneBU/daggerfall/DaggerfallGameFiles/arena2/";
+        public static string arena2Path
+        {
+            get { return Path.Combine(Application.dataPath, "StreamingAssets", "GameFiles", "ARENA2") + Path.DirectorySeparatorChar; }
+        }
+
+        public static string testPath
+        {
+            get { return Path.Combine(arena2Path, "Maps") + Path.DirectorySeparatorChar; }
+        }
         public int lastDungeonType = -1;
         public int availableBlocks = 0;
         public int availableDBlocks = 0;
@@ -1692,7 +1699,7 @@ namespace MapEditor
         protected void CreateLargeHeightmap()
         {
             int heightmapVariation;
-            const string tilesPath = "C:/da_shiny_oneBU/daggerfall/DaggerfallGameFiles/arena2/Maps/Tiles";
+            string tilesPath = Path.Combine(arena2Path, "Maps", "Tiles");
 
             // Texture2D textureTiles = new Texture2D(MapsFile.TileDim, MapsFile.TileDim);
             // ImageConversion.LoadImage(textureTiles, File.ReadAllBytes(Path.Combine(testPath, "Woods.png")));
@@ -3511,9 +3518,20 @@ namespace MapEditor
         public static Worldmap[] WholeWM;
         public static Dictionary<ulong, MapSummary> mapDict;
         public static List<ulong> locationIdList;
-        public static string mapPath = "C:/da_shiny_oneBU/daggerfall/DaggerfallGameFiles/arena2/Maps";
-        public static string tilesPath = "C:/da_shiny_oneBU/daggerfall/DaggerfallGameFiles/arena2/Maps/Tiles";
-        public static string locationsPath = "C:/da_shiny_oneBU/daggerfall/DaggerfallGameFiles/arena2/Maps/Locations";
+        public static string mapPath
+        {
+            get { return Path.Combine(Application.dataPath, "StreamingAssets", "GameFiles", "ARENA2", "Maps"); }
+        }
+
+        public static string tilesPath
+        {
+            get { return Path.Combine(mapPath, "Tiles"); }
+        }
+
+        public static string locationsPath
+        {
+            get { return Path.Combine(mapPath, "Locations"); }
+        }
 
         static Worldmaps()
         {

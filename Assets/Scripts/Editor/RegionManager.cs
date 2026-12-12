@@ -174,8 +174,8 @@ namespace MapEditor
                 }
                 else factionToIdDict.Add(faction.Value.name, faction.Key);
             }
-            // modifiedRegionName = "Alik'ra";
             SetRegionNames();
+            modifiedRegionName = ConvertRegionName(regionNames[currentRegionIndex]);
             AnalyzeSelectedRegion();
         }
 
@@ -222,7 +222,11 @@ namespace MapEditor
             EditorGUILayout.EndHorizontal();
             EditorGUILayout.BeginHorizontal();
             currentRegionData.deity = (ushort)EditorGUILayout.IntField("Deity: ", currentRegionData.deity, GUILayout.MaxWidth(200.0f));
-            EditorGUILayout.LabelField(" : ", FactionAtlas.FactionDictionary[currentRegionData.deity].name);
+            string deityName = string.Empty;
+            FactionFile.FactionData deityFaction;
+            if (FactionAtlas.FactionDictionary.TryGetValue(currentRegionData.deity, out deityFaction))
+                deityName = deityFaction.name;
+            EditorGUILayout.LabelField(" : ", deityName);
             EditorGUILayout.EndHorizontal();
             GUILayout.Space(20.0f);
 
@@ -543,7 +547,9 @@ namespace MapEditor
 
             currentRegionData = new RegionData();
             currentRegionData.regionName = regionNames[regionIndex];
-            currentRegionData.governType = (ushort)factions[factionToIdDict[modifiedRegionName]].ruler;
+            int regionFactionId;
+            if (factionToIdDict.TryGetValue(modifiedRegionName, out regionFactionId))
+                currentRegionData.governType = (ushort)factions[regionFactionId].ruler;
             currentRegionData.population = WorldInfo.WorldSetting.regionRaces[regionIndex];
             currentRegionData.deity = (ushort)WorldInfo.WorldSetting.regionTemples[regionIndex];
             currentRegionData.locations = new ushort[Enum.GetNames(typeof(DFRegion.LocationTypes)).Length];
