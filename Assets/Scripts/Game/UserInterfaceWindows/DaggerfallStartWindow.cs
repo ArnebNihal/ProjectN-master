@@ -96,7 +96,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void ExitGame()
         {
-            Application.Quit();
+            // Route through DaggerfallUI so the editor stops play mode as well.
+            DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiExitGame);
         }
 
         public override void ProcessMessages()
