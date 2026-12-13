@@ -31,11 +31,11 @@ namespace DaggerfallConnect.Arena2
     {
         #region Class Variables
 
-        public static int WorldWidth = 7680;
+        public static int WorldWidth = 15040;
         // {
         //     get { return MapsFile.MaxMapPixelX; } 
         // }
-        public static int WorldHeight = 6144;
+        public static int WorldHeight = 8000;
         // {
         //     get { return WorldData.WorldSetting.WorldHeight; }
         // }
@@ -53,8 +53,8 @@ namespace DaggerfallConnect.Arena2
         public static readonly int MaxWorldTileCoordZ = WorldMapTileDim * WorldHeight;
         public const int MinMapPixelX = 0;
         public const int MinMapPixelY = 0;
-        public const int MaxMapPixelX = 7680;
-        public const int MaxMapPixelY = 6144;
+        public const int MaxMapPixelX = 15040;
+        public const int MaxMapPixelY = 8000;
         public const int TileDim = 64; // This is the one to change when modifying MY tiles size
         public const int TileX = MaxMapPixelX / TileDim;
         public const int TileY = MaxMapPixelY / TileDim;

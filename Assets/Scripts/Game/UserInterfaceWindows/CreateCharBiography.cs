@@ -517,6 +517,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             int provinceOffset = 0;
             dataForBiog = new DataForBiog();
 
+            // Temporary world-data fallback while the Nirn location set is incomplete.
+            if (WorldMaps.regionTiles == null || WorldMaps.regionTiles.Count == 0 ||
+                WorldMaps.mapDict == null || WorldMaps.mapDict.Count == 0)
+            {
+                startingData.primaryPosition = new DFPosition(9632, 3872);
+                startingData.startsFromPrimary = true;
+                startingData.startingHouse = false;
+                return startingData;
+            }
+
             for (int i = 0; i < givenAnswers.Count; i++)
             {
                 Debug.Log("givenAnswers.Count: " + givenAnswers.Count);
@@ -909,8 +919,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
                 else
                 {
-                    startingData.primaryPosition.X = 1746;
-                    startingData.primaryPosition.Y = 2330;
+                    startingData.primaryPosition.X = 9632;
+                    startingData.primaryPosition.Y = 3872;
                     startingData.startsFromPrimary = true;
                     startingData.startingHouse = false;
                 }
