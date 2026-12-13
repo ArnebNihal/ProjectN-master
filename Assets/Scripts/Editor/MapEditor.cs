@@ -208,7 +208,8 @@ namespace MapEditor
 
         void OnEnable()
         {
-
+            if (drawnBuffer == null)
+                Awake();
         }
 
         void OnDisable()
@@ -3808,17 +3809,35 @@ namespace MapEditor
             Worldmap[] worldMap = new Worldmap[MapsFile.TileX * MapsFile.TileY];
             // int xTile = LocalPlayerGPS.CurrentMapPixel.X / MapsFile.TileDim;
             // int yTile = LocalPlayerGPS.CurrentMapPixel.Y / MapsFile.TileDim;
-            int index = 0;
 
             for (int y = 0; y < MapsFile.TileY; y++)
             {
                 for (int x = 0; x < MapsFile.TileX; x++)
                 {
-                    worldMap[x + y * MapsFile.TileX] = JsonConvert.DeserializeObject<Worldmap>(File.ReadAllText(Path.Combine(Worldmaps.locationsPath, "map" + (x + y * MapsFile.TileX).ToString("00000") + ".json")));
+                    int tileIndex = x + y * MapsFile.TileX;
+                    string path = Path.Combine(Worldmaps.locationsPath, "map" + tileIndex.ToString("00000") + ".json");
+                    if (File.Exists(path))
+                        worldMap[tileIndex] = JsonConvert.DeserializeObject<Worldmap>(File.ReadAllText(path));
+                    else
+                        worldMap[tileIndex] = EmptyWorldmap(tileIndex);
                 }
             }
 
             return worldMap;
+        }
+
+        static Worldmap EmptyWorldmap(int tileIndex)
+        {
+            return new Worldmap
+            {
+                Name = tileIndex.ToString(),
+                LocationCount = 0,
+                MapNames = new string[0],
+                MapTable = new DFRegion.RegionMapTable[0],
+                MapIdLookup = new Dictionary<ulong, int>(),
+                MapNameLookup = new Dictionary<string, int>(),
+                Locations = new DFLocation[0],
+            };
         }
 
         /// <summary>

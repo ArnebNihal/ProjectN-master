@@ -116,7 +116,21 @@ namespace DaggerfallConnect.Arena2
                     if (yTile + y == 0) yCor = 0;
                     if (xTile + x >= MapsFile.TileX) xCor = 2;
                     if (yTile + y >= MapsFile.TileY) yCor = 2;
-                    worldMap[index] = JsonConvert.DeserializeObject<WorldMap>(File.ReadAllText(Path.Combine(mapPath, "Locations", "map" + ((xTile + x - xCor) + (yTile + y - yCor) * MapsFile.TileX).ToString("00000") + ".json")));
+                    int tileIndex = (xTile + x - xCor) + (yTile + y - yCor) * MapsFile.TileX;
+                    string tilePath = Path.Combine(mapPath, "Locations", "map" + tileIndex.ToString("00000") + ".json");
+                    if (File.Exists(tilePath))
+                        worldMap[index] = JsonConvert.DeserializeObject<WorldMap>(File.ReadAllText(tilePath));
+                    else
+                        worldMap[index] = new WorldMap
+                        {
+                            Name = tileIndex.ToString(),
+                            LocationCount = 0,
+                            MapNames = new string[0],
+                            MapTable = new DFRegion.RegionMapTable[0],
+                            MapIdLookup = new Dictionary<ulong, int>(),
+                            MapNameLookup = new Dictionary<string, int>(),
+                            Locations = new DFLocation[0],
+                        };
                     index++;
                 }
             }
@@ -948,9 +962,17 @@ namespace DaggerfallConnect.Arena2
                 if (posX >= MapsFile.TileX) posX = MapsFile.TileX - 1;
                 if (posY >= MapsFile.TileY) posY = MapsFile.TileY - 1;
 
-                Texture2D textureTiles = new Texture2D(MapsFile.TileDim, MapsFile.TileDim);
-                ImageConversion.LoadImage(textureTiles, File.ReadAllBytes(Path.Combine(WorldMaps.tilesPath, matrixType + "_" + posX + "_" + posY + ".png")));
-                ConvertToMatrix(textureTiles, out textureArray[i]);
+                string tilePath = Path.Combine(WorldMaps.tilesPath, matrixType + "_" + posX + "_" + posY + ".png");
+                if (File.Exists(tilePath))
+                {
+                    Texture2D textureTiles = new Texture2D(MapsFile.TileDim, MapsFile.TileDim);
+                    ImageConversion.LoadImage(textureTiles, File.ReadAllBytes(tilePath));
+                    ConvertToMatrix(textureTiles, out textureArray[i]);
+                }
+                else
+                {
+                    textureArray[i] = new byte[MapsFile.TileDim, MapsFile.TileDim];
+                }
             }
 
             for (int x = 0; x < MapsFile.TileDim * 3; x++)
@@ -1020,10 +1042,17 @@ namespace DaggerfallConnect.Arena2
                 if (posX >= MapsFile.TileX) posX = MapsFile.TileX - 1;
                 if (posY >= MapsFile.TileY) posY = MapsFile.TileY - 1;
 
-                Texture2D textureTiles = new Texture2D(MapsFile.TileDim * 5, MapsFile.TileDim * 5);
-                // Debug.Log("Loading tile " + matrixType + "_" + posX + "_" + posY + ".png");
-                ImageConversion.LoadImage(textureTiles, File.ReadAllBytes(Path.Combine(WorldMaps.tilesPath, matrixType + "_" + posX + "_" + posY + ".png")));
-                ConvertToMatrix(textureTiles, out textureArray[i]);
+                string tilePath = Path.Combine(WorldMaps.tilesPath, matrixType + "_" + posX + "_" + posY + ".png");
+                if (File.Exists(tilePath))
+                {
+                    Texture2D textureTiles = new Texture2D(MapsFile.TileDim * 5, MapsFile.TileDim * 5);
+                    ImageConversion.LoadImage(textureTiles, File.ReadAllBytes(tilePath));
+                    ConvertToMatrix(textureTiles, out textureArray[i]);
+                }
+                else
+                {
+                    textureArray[i] = new byte[MapsFile.TileDim * 5, MapsFile.TileDim * 5];
+                }
             }
 
             for (int x = 0; x < MapsFile.TileDim * 3 * 5; x++)
