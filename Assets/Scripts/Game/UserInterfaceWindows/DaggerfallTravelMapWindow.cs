@@ -744,6 +744,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // (int, int) tileZero = ((mapCenter.X - zoomfactor * dynamicMapWidth / 2) / MapsFile.TileDim, (mapCenter.Y - zoomfactor * dynamicMapHeight / 2) / MapsFile.TileDim);            
             int relTile = tile.Item1 - tileZero.Item1 + tilesLoaded.Item1 * (tile.Item2 - tileZero.Item2);
 
+            if (relTile < 0 || relTile >= currentDFRegion.Length)
+            {
+                locationSummary = new MapSummary();
+                return false;
+            }
+
             if (currentDFRegion[relTile].MapIdLookup.ContainsKey(id))
             {
                 int index = currentDFRegion[relTile].MapIdLookup[id];
