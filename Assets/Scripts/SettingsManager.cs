@@ -228,6 +228,10 @@ namespace DaggerfallWorkshop
         public bool DungeonExitWagonPrompt { get; set; }
         public bool TravelMapLocationsOutline { get; set; }
         public bool VanillaMapAccess { get; set; }
+        public int WorldMapSystem { get; set; }
+        public bool WorldMapShowBorders { get; set; }
+        public float WorldMapDetailThreshold { get; set; }
+        public bool WorldMapShowCoordinates { get; set; }
         public bool IllegalRestWarning { get; set; }
         public bool LargeHUD { get; set; }
         public bool LargeHUDDocked { get; set; }
@@ -460,6 +464,13 @@ namespace DaggerfallWorkshop
             DungeonExitWagonPrompt = GetBool(sectionGUI, "DungeonExitWagonPrompt");
             TravelMapLocationsOutline = GetBool(sectionGUI, "TravelMapLocationsOutline");
             VanillaMapAccess = GetBool(sectionGUI, "VanillaMapAccess");
+            WorldMapSystem = GetInt(sectionGUI, "WorldMapSystem", 0, 1);
+            WorldMapShowBorders = GetBool(sectionGUI, "WorldMapShowBorders", true);
+            string detailThreshold = GetData(sectionGUI, "WorldMapDetailThreshold");
+            WorldMapDetailThreshold = string.IsNullOrEmpty(detailThreshold)
+                ? 1f
+                : GetFloat(sectionGUI, "WorldMapDetailThreshold", 0.25f, 4f);
+            WorldMapShowCoordinates = GetBool(sectionGUI, "WorldMapShowCoordinates", false);
             IllegalRestWarning = GetBool(sectionGUI, "IllegalRestWarning");
             LargeHUD = GetBool(sectionGUI, "LargeHUD");
             LargeHUDDocked = GetBool(sectionGUI, "LargeHUDDocked");
@@ -648,6 +659,10 @@ namespace DaggerfallWorkshop
             SetBool(sectionGUI, "DungeonExitWagonPrompt", DungeonExitWagonPrompt);
             SetBool(sectionGUI, "TravelMapLocationsOutline", TravelMapLocationsOutline);
             SetBool(sectionGUI, "VanillaMapAccess", VanillaMapAccess);
+            SetInt(sectionGUI, "WorldMapSystem", WorldMapSystem);
+            SetBool(sectionGUI, "WorldMapShowBorders", WorldMapShowBorders);
+            SetFloat(sectionGUI, "WorldMapDetailThreshold", WorldMapDetailThreshold);
+            SetBool(sectionGUI, "WorldMapShowCoordinates", WorldMapShowCoordinates);
             SetBool(sectionGUI, "IllegalRestWarning", IllegalRestWarning);
             SetBool(sectionGUI, "LargeHUD", LargeHUD);
             SetBool(sectionGUI, "LargeHUDDocked", LargeHUDDocked);
@@ -839,6 +854,18 @@ namespace DaggerfallWorkshop
             {
                 Debug.LogWarningFormat("GetBool() could not read value [{0}]{1}. Returning False. The exception was '{2}'.", sectionName, valueName, ex.Message);
                 return false;
+            }
+        }
+
+        bool GetBool(string sectionName, string valueName, bool defaultValue)
+        {
+            try
+            {
+                return bool.Parse(GetData(sectionName, valueName));
+            }
+            catch (Exception)
+            {
+                return defaultValue;
             }
         }
 
