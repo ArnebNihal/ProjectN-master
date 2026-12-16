@@ -406,7 +406,7 @@ namespace DaggerfallWorkshop.Game.Utility
             playerEntity.LastGameMinutes = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToClassicDaggerfallTime();
 
             // Get start parameters
-            DFPosition mapPixel = new DFPosition(9632, 3872);
+            DFPosition mapPixel = new DFPosition(732, 2271);
             (int, int, int, DFBlock) startingBuilding = (-1, -1, -1, new DFBlock());
             if (startingState.startsFromPrimary)
             {

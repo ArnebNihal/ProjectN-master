@@ -34,10 +34,10 @@ namespace DaggerfallWorkshop
         // Map pixel ranges are slightly smaller to allow for interpolation of neighbours
         public const int minMapPixelX = 3;
         public const int minMapPixelY = 3;
-        public const int maxMapPixelX = 7680;
-        public const int maxMapPixelY = 6114;
-        public const int defaultMapPixelX = 1746;
-        public const int defaultMapPixelY = 2330;
+        public const int maxMapPixelX = 6464;
+        public const int maxMapPixelY = 4992;
+        public const int defaultMapPixelX = 732;
+        public const int defaultMapPixelY = 2271;
         public const float minTerrainScale = 1.0f;
         public const float maxTerrainScale = 10.0f;
         public const float defaultTerrainScale = 1.5f;
