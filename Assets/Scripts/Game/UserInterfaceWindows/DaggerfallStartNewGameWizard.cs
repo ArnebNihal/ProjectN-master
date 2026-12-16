@@ -505,8 +505,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         }
                         else
                         {
-                            start.primaryPosition.X = 9632;
-                            start.primaryPosition.Y = 3872;
+                            start.primaryPosition.X = 732;
+                            start.primaryPosition.Y = 2271;
                             start.startsFromPrimary = true;
                             start.startingHouse = false;
                         }
