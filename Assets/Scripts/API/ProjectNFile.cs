@@ -660,20 +660,44 @@ namespace DaggerfallConnect.Arena2
             {
                 // Convert to relative coordinates
                 DFPosition currentMP = MapsFile.ConvertToRelative(mapPixelX, mapPixelY);
-                mapPixelX = currentMP.X;
-                mapPixelY = currentMP.Y;
+                if (currentMP.X >= 0 && currentMP.Y >= 0 &&
+                    currentMP.X < ClimateData.Climate.GetLength(0) &&
+                    currentMP.Y < ClimateData.Climate.GetLength(1))
+                {
+                    return ClimateData.Climate[currentMP.X, currentMP.Y];
+                }
 
-                return ClimateData.Climate[mapPixelX, mapPixelY];
+                // The point is outside the 3x3 climate cache. Fall through to
+                // the absolute tile read instead of indexing past the cache.
             }
+
+            int[,] climate = GetClimateTile(mapPixelX / MapsFile.TileDim, mapPixelY / MapsFile.TileDim);
+            return climate[mapPixelX % MapsFile.TileDim, mapPixelY % MapsFile.TileDim];
+        }
+
+        static readonly Dictionary<int, int[,]> climateTileCache = new Dictionary<int, int[,]>();
+
+        static int[,] GetClimateTile(int tileX, int tileY)
+        {
+            int key = tileX + tileY * MapsFile.TileX;
+            int[,] climate;
+            if (climateTileCache.TryGetValue(key, out climate))
+                return climate;
+
+            string path = Path.Combine(WorldMaps.tilesPath, "climate_" + tileX + "_" + tileY + ".png");
+            if (!File.Exists(path))
+                climate = new int[MapsFile.TileDim, MapsFile.TileDim];
             else
             {
                 Texture2D textureTiles = new Texture2D(MapsFile.TileDim, MapsFile.TileDim);
-                ImageConversion.LoadImage(textureTiles, File.ReadAllBytes(Path.Combine(WorldMaps.tilesPath, "climate_" + (mapPixelX / MapsFile.TileDim) + "_" + (mapPixelY / MapsFile.TileDim) + ".png")));
-                int[,] climate = new int[MapsFile.TileDim, MapsFile.TileDim];
+                ImageConversion.LoadImage(textureTiles, File.ReadAllBytes(path));
                 PoliticData.ConvertToMatrix(textureTiles, out climate);
-
-                return climate[mapPixelX % MapsFile.TileDim, mapPixelY % MapsFile.TileDim];
             }
+
+            if (climateTileCache.Count > 64)
+                climateTileCache.Clear();
+            climateTileCache[key] = climate;
+            return climate;
         }
 
         public static void ConvertToMatrix(Texture2D imageToTranslate, out int[,] matrix, bool isTrail = false)

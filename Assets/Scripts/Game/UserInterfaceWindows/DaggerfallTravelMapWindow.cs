@@ -26,7 +26,6 @@ using DaggerfallWorkshop.Game.Utility;
 using DaggerfallWorkshop.Game.Serialization;
 using DaggerfallWorkshop.Utility.AssetInjection;
 using DaggerfallWorkshop.Game.Questing;
-using UnityEditor.Localization.UI;
 using Newtonsoft.Json;
 
 namespace DaggerfallWorkshop.Game.UserInterfaceWindows
@@ -77,20 +76,51 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         protected DFBitmap regionPickerBitmap;
         protected Color32[] dynamicTravelMap;
-        protected const int dynamicMapWidth = 40;
-        protected const int dynamicMapHeight = 25;
-        protected DFRegion[] currentDFRegion;
-        protected int[][,] currentPolitic;
-        protected int[][,] currentClimate;
-        protected byte[][,] currentHeightmap;
-        protected (int, int) tilesLoaded;
-        protected (int, int) tileZero;
-        protected (int, int) tileOmega;
-        protected int mouseInRelTile;
+        protected int[] borderRegionBuffer;
+        protected bool[] borderLandBuffer;
+        protected const int travelMapWidth = 320;
+        protected const int travelMapHeight = 200;
+        protected const int mapViewHeight = 200;
+        protected const int tileCacheCapacity = 128;
+        protected DFRegion mouseRegion;
+        protected DFRegion searchRegion;
+        protected int searchRegionIndex = -1;
         protected int currentDFRegionIndex = -1;
         protected int lastQueryLocationIndex = -1;
+        protected int lastQueryLocationTile = -1;
         protected string lastQueryLocationName;
         protected MapSummary locationSummary;
+        protected readonly Dictionary<int, MapSummary> screenLocationIndex = new Dictionary<int, MapSummary>();
+
+        // Detailed tile cache. Only the tiles under the viewport are loaded.
+        protected readonly Dictionary<int, TravelMapTileData> tileCache = new Dictionary<int, TravelMapTileData>();
+        protected long tileAccessCounter;
+        protected Texture2D tileDecodeTexture;
+
+        // Cached low-resolution overview sampled at zoomed-out scales.
+        protected Color32[] overviewPoliticPixels;
+        protected Color32[] overviewClimatePixels;
+        protected Color32[] overviewHeightPixels;
+        protected int overviewWidth;
+        protected int overviewHeight;
+        protected bool overviewAvailable;
+
+        // Global location index used to draw dots without scanning every screen pixel.
+        protected Dictionary<ulong, MapSummary> globalLocationIndex;
+        protected bool globalLocationIndexLoaded;
+
+        // View state. mapScale is world pixels per screen pixel.
+        protected float mapScale = 0.5f;
+        protected float minMapScale = 0.125f;
+        protected float maxMapScale = 30.72f;
+        protected float zoomStep = 1.25f;
+        protected bool mapDirty = true;
+        protected bool lastRevealState;
+        protected bool isPanning;
+        protected bool panMoved;
+        protected Vector2 panStartMouse;
+        protected Vector2 panLastMouse;
+        protected bool lastMapWasOverview;
 
         protected KeyCode toggleClosedBinding;
 
@@ -163,8 +193,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected Color32[] climateBuffer;
 
         protected DFPosition mapCenter;
-        protected int zoomfactor                  = 4;
-        protected int maxZoomFactor               = 100;
         protected int mouseOverRegion             = -1;
         protected int selectedRegion              = -1;
         protected int mapIndex                    = 0;        // Current index of loaded map from selectedRegionMapNames
@@ -355,31 +383,25 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // borderPanel.BackgroundTexture = borderTexture;
             // borderPanel.Enabled = false;
 
-            // Load native overworld texture
-            mapCenter = TravelTimeCalculator.GetPlayerTravelPosition();
-            JustifyMapCenter();
-            UpdateTilesLoaded();
-            SetupTravelMap();
-
-            // Setup pixel buffer and texture for region/location identify
-            identifyPixelBuffer = new Color32[(int)regionTextureOverlayPanelRect.width * (int)regionTextureOverlayPanelRect.height];
-            identifyTexture = new Texture2D((int)regionTextureOverlayPanelRect.width, (int)regionTextureOverlayPanelRect.height, TextureFormat.ARGB32, false);
-            identifyTexture.filterMode = FilterMode.Point;
-
-            // Setup pixel buffer and texture for location dots overlay
+            // Setup all reusable map buffers and textures before first render.
             SetupPixelBuffer();
             SetupRegionBuffer();
             SetupClimateBuffer();
 
-            // Load map names for player region
-            // selectedRegionMapNames = GetRegionMapNames(GetPlayerRegion());
+            // Load the low-resolution world overview and global location index.
+            LoadOverview();
+            LoadGlobalLocationIndex();
+            UpdateMapScaleLimits();
+
+            // Load native overworld texture
+            mapCenter = TravelTimeCalculator.GetPlayerTravelPosition();
+            ClampMapCenter();
+            SetupTravelMap();
 
             // Identify current region
             // StartIdentify();
             // UpdateIdentifyTextureForPlayerRegion();
-            UpdateMapLocationDotsTexture();
-            UpdateRegionAreaTexture();
-            UpdateClimateAreaTexture();
+            RenderMapIfDirty();
             SetupButtons();
         }
 
@@ -391,6 +413,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (IsSetup)
             {
+                MarkMapDirty();
+                lastRevealState = revealUndiscoveredLocations;
                 // StartIdentify();
                 // UpdateIdentifyTextureForPlayerRegion();
                 // CloseRegionPanel();
@@ -412,49 +436,33 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             base.Update();
 
-            UpdateTilesLoaded();
-
             // Toggle window closed with same hotkey used to open it
             if (InputManager.Instance.GetKeyUp(toggleClosedBinding) || InputManager.Instance.GetBackButtonUp())
             {
                 CloseWindow();
             }
 
+            if (lastRevealState != revealUndiscoveredLocations)
+            {
+                lastRevealState = revealUndiscoveredLocations;
+                MarkMapDirty();
+            }
+
             // Input handling
             HotkeySequence.KeyModifiers keyModifiers = HotkeySequence.GetKeyboardKeyModifiers();
             Vector2 currentMousePos = new Vector2((NativePanel.ScaledMousePosition.x), (NativePanel.ScaledMousePosition.y));
 
-            if (currentMousePos != lastMousePos)
+            bool viewChanged = mapDirty;
+            HandleMapInput(currentMousePos);
+            viewChanged |= mapDirty;
+            RenderMapIfDirty();
+
+            if (viewChanged || currentMousePos != lastMousePos)
             {
                 lastMousePos = currentMousePos;
-                UpdateTilesLoaded();
                 UpdateMouseOverRegion();
                 UpdateMouseOverTile();
-                UpdateMouseOverLocation();                
-            }
-
-            if (InputManager.Instance.GetMouseButtonUp(1))
-            {
-                // Zoom to mouse position
-                zoomPosition = GetCoordinates();
-                mapCenter = new DFPosition((int)zoomPosition.x, (int)zoomPosition.y);
-
-                JustifyMapCenter();
-                UpdateTilesLoaded();
-                SetupTravelMap();
-                SetupPixelBuffer();
-                SetupRegionBuffer();
-                SetupClimateBuffer();
-                UpdateMapLocationDotsTexture();
-                UpdateRegionAreaTexture();
-                UpdateClimateAreaTexture();
-                // ZoomMapTextures();
-            }
-            else if ((Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)) && zoom && NativePanel.MouseOverComponent)
-            {
-                // Scrolling while zoomed in
-                zoomPosition = currentMousePos;
-                // ZoomMapTextures();
+                UpdateMouseOverLocation();
             }
 
             UpdateRegionLabel();
@@ -462,7 +470,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (DaggerfallShortcut.GetBinding(DaggerfallShortcut.Buttons.TravelMapList).IsUpWith(keyModifiers))
             {
 
-                if (currentDFRegion[mouseInRelTile].LocationCount < 1)
+                if (GetSearchRegion().LocationCount < 1)
                     return;
 
                 string[] locations = GetCurrentRegionLocalizedMapNames().OrderBy(p => p).ToArray();
@@ -489,7 +497,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 // Get localized name for search with fallback to canonical name
                 string localizedGotoPlaceName = TextManager.Instance.GetLocalizedLocationName(gotoPlace.SiteDetails.mapId, gotoPlace.SiteDetails.locationName);
 
-                // Open region and search for localizedGotoPlaceName
+                // Open the destination tile and search for localizedGotoPlaceName.
+                int tileIndex = gotoPlace.SiteDetails.tileIndex;
+                if (tileIndex >= 0 && tileIndex < MapsFile.TileX * MapsFile.TileY)
+                    mouseRegion = GetTileData(tileIndex % MapsFile.TileX, tileIndex / MapsFile.TileX).Region;
                 mouseOverRegion = MapsFile.PatchRegionIndex(gotoPlace.SiteDetails.regionIndex, gotoPlace.SiteDetails.regionName);
                 // OpenRegionPanel(mouseOverRegion);
                 // UpdateRegionLabel();
@@ -514,8 +525,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             findButton.BackgroundTexture = findButtonTexture;
             findButton.OnMouseClick += FindlocationButtonClickHandler;
 
-            // I'm At button
-            if (GameManager.Instance.PlayerGPS.CheckSurvivalSkillPresence(GameManager.Instance.PlayerEntity.Career.ClimateSurvival))
+            // I'm At button: Explorer always has it, ProjectN keeps the
+            // existing Climate Survival requirement.
+            if (DaggerfallUnity.Settings.WorldMapSystem == 1 ||
+                GameManager.Instance.PlayerGPS.CheckSurvivalSkillPresence(GameManager.Instance.PlayerEntity.Career.ClimateSurvival))
             {
                 atButton = DaggerfallUI.AddButton(new Rect(3, 186, atButtonRect.width, atButtonRect.height), NativePanel);
                 atButton.BackgroundTexture = atButtonTexture;
@@ -640,235 +653,710 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         protected virtual void SetupPixelBuffer()
         {
-            locationDotsOutlinePixelBuffer = new Color32[(int)regionTextureOverlayPanelRect.width * (int)regionTextureOverlayPanelRect.height];
-            locationDotsPixelBuffer = new Color32[(dynamicMapWidth * zoomfactor) * (dynamicMapHeight * zoomfactor)];
-            locationDotsOutlineTexture = new Texture2D((int)regionTextureOverlayPanelRect.width, (int)regionTextureOverlayPanelRect.height, TextureFormat.ARGB32, false);
+            int pixelCount = travelMapWidth * travelMapHeight;
+
+            locationDotsOutlinePixelBuffer = new Color32[pixelCount];
+            locationDotsPixelBuffer = new Color32[pixelCount];
+            identifyPixelBuffer = new Color32[pixelCount];
+
+            locationDotsOutlineTexture = new Texture2D(travelMapWidth, travelMapHeight, TextureFormat.ARGB32, false);
             locationDotsOutlineTexture.filterMode = FilterMode.Point;
-            locationDotsTexture = new Texture2D(dynamicMapWidth * zoomfactor, dynamicMapHeight * zoomfactor, TextureFormat.ARGB32, false);
+            locationDotsTexture = new Texture2D(travelMapWidth, travelMapHeight, TextureFormat.ARGB32, false);
             locationDotsTexture.filterMode = FilterMode.Point;
+            identifyTexture = new Texture2D(travelMapWidth, travelMapHeight, TextureFormat.ARGB32, false);
+            identifyTexture.filterMode = FilterMode.Point;
+            overworldTexture = new Texture2D(travelMapWidth, travelMapHeight, TextureFormat.ARGB32, false);
+            overworldTexture.filterMode = FilterMode.Point;
+            dynamicTravelMap = new Color32[pixelCount];
+            borderRegionBuffer = new int[pixelCount];
+            borderLandBuffer = new bool[pixelCount];
         }
 
+        // Kept as a compatibility hook for existing call sites. The map now renders
+        // from the viewport and a bounded tile cache, so this only marks a redraw.
         protected virtual void UpdateTilesLoaded()
         {
-            (int, int) prevTilesLoaded = tilesLoaded;
-            (int, int) prevTileZero = tileZero;
-            (int, int) prevTileOmega = tileOmega;
-            // Debug.Log("Phase1 - tilesLoaded: " + tilesLoaded + ", tileZero: " + tileZero + ", tileOmega: " + tileOmega);
-            tileZero = ((mapCenter.X - zoomfactor * dynamicMapWidth / 2) / MapsFile.TileDim, (mapCenter.Y - zoomfactor * dynamicMapHeight / 2) / MapsFile.TileDim);
-            tileOmega = ((mapCenter.X + zoomfactor * dynamicMapWidth / 2) / MapsFile.TileDim, (mapCenter.Y + zoomfactor * dynamicMapHeight / 2) / MapsFile.TileDim);
-            tilesLoaded = ((tileOmega.Item1 - tileZero.Item1 + 1), (tileOmega.Item2 - tileZero.Item2 + 1));
-            // Debug.Log("Phase2 - tilesLoaded: " + tilesLoaded + ", tileZero: " + tileZero + ", tileOmega: " + tileOmega);
-            Vector2 coordinates = GetCoordinates();
-            int x = (int)(coordinates.x);
-            int y = (int)(coordinates.y);
-            // int sampleRegion = WorldMaps.GetRelativeTile(x, y);
-            if (!tilesLoaded.Equals(prevTilesLoaded) || !tileZero.Equals(prevTileZero) || !tileOmega.Equals(prevTileOmega))
+            ClampMapCenter();
+            MarkMapDirty();
+        }
+
+        protected virtual void MarkMapDirty()
+        {
+            mapDirty = true;
+        }
+
+        protected virtual void RenderMapIfDirty()
+        {
+            if (!mapDirty)
+                return;
+
+            mapDirty = false;
+            ClampMapCenter();
+            RenderBaseMap();
+            UpdateRegionAreaTexture();
+            UpdateClimateAreaTexture();
+            UpdateMapLocationDotsTexture();
+        }
+
+        protected virtual void UpdateMapScaleLimits()
+        {
+            // Match the old map's maximum viewport. The old renderer showed a
+            // 4000x2500 world crop at its furthest zoom, stretched to 320x200.
+            // Keeping the same view size avoids both letterboxing and loading
+            // a much larger overview view than the original map needed.
+            maxMapScale = overviewAvailable ? 12.5f : 2f;
+            minMapScale = 0.125f;
+            mapScale = Mathf.Clamp(mapScale, minMapScale, maxMapScale);
+        }
+
+        protected virtual bool UseOverview
+        {
+            get
             {
-                currentDFRegion = ConvertWorldMapsToDFRegion(tilesLoaded);
-                currentPolitic = ConvertWorldMapsToPolitic(tilesLoaded);
-                currentClimate = ConvertWorldMapsToClimate(tilesLoaded);
-                currentHeightmap = ConvertWorldMapsToHeightmap(tilesLoaded);
+                float threshold = Mathf.Clamp(DaggerfallUnity.Settings.WorldMapDetailThreshold, 0.25f, 4f);
+                return overviewAvailable && mapScale >= threshold;
             }
         }
 
-        // Updates location dots
-        protected virtual void UpdateMapLocationDotsTexture()
+        protected virtual Rect MapInputRect
         {
-            // Get map and dimensions
-            // string mapName = selectedRegionMapNames[mapIndex];
-            Vector2 origin = new Vector2(0, 0);
-            int width = dynamicMapWidth * zoomfactor;
-            int height = dynamicMapHeight * zoomfactor;
-            int originX = mapCenter.X - (width / 2);
-            int originY = mapCenter.Y - (height / 2);
+            get { return new Rect(0, 0, travelMapWidth, 174); }
+        }
 
-            // Plot locations to color array
-            Array.Clear(locationDotsPixelBuffer, 0, locationDotsPixelBuffer.Length);
-            // Array.Clear(locationDotsOutlinePixelBuffer, 0, locationDotsOutlinePixelBuffer.Length);
-            for (int y = 0; y < height; y++)
+        protected virtual int MapOriginX
+        {
+            get { return Mathf.RoundToInt(mapCenter.X - (travelMapWidth * mapScale * 0.5f)); }
+        }
+
+        protected virtual int MapOriginY
+        {
+            get { return Mathf.RoundToInt(mapCenter.Y - (mapViewHeight * mapScale * 0.5f)); }
+        }
+
+        protected virtual int ScreenToWorldX(int screenX)
+        {
+            return MapOriginX + (int)(screenX * mapScale);
+        }
+
+        protected virtual int ScreenToWorldY(int screenY)
+        {
+            return MapOriginY + (int)(screenY * mapScale);
+        }
+
+        protected virtual void ClampMapCenter()
+        {
+            float halfWidth = travelMapWidth * mapScale * 0.5f;
+            float halfHeight = mapViewHeight * mapScale * 0.5f;
+
+            if (halfWidth * 2f >= MapsFile.WorldWidth)
+                mapCenter.X = MapsFile.WorldWidth / 2;
+            else
+                mapCenter.X = Mathf.Clamp(mapCenter.X, Mathf.CeilToInt(halfWidth), Mathf.FloorToInt(MapsFile.WorldWidth - halfWidth));
+
+            if (halfHeight * 2f >= MapsFile.WorldHeight)
+                mapCenter.Y = MapsFile.WorldHeight / 2;
+            else
+                mapCenter.Y = Mathf.Clamp(mapCenter.Y, Mathf.CeilToInt(halfHeight), Mathf.FloorToInt(MapsFile.WorldHeight - halfHeight));
+        }
+
+        protected virtual void HandleMapInput(Vector2 mouse)
+        {
+            bool mapHovered = MapInputRect.Contains(mouse);
+
+            bool panButtonDown = InputManager.Instance.GetMouseButtonDown(1) || InputManager.Instance.GetMouseButtonDown(2);
+            bool panButtonHeld = InputManager.Instance.GetMouseButton(1) || InputManager.Instance.GetMouseButton(2);
+
+            if (!isPanning && mapHovered && panButtonDown)
             {
-                for (int x = 0; x < width; x++)
+                isPanning = true;
+                panMoved = false;
+                panStartMouse = mouse;
+                panLastMouse = mouse;
+            }
+
+            if (isPanning)
+            {
+                if (panButtonHeld)
                 {
-                    int offset = (((height - y - 1) * width) + x);
-                    if (offset >= (width * height))
-                        continue;
-                    // int sampleRegion = PoliticData.GetPoliticValue(originX + x, originY + y);
+                    Vector2 totalDelta = mouse - panStartMouse;
+                    if (totalDelta.sqrMagnitude > 4f)
+                        panMoved = true;
 
-                    MapSummary summary;
-                    if (HasLocation(originX + x, originY + y))
+                    if (panMoved)
                     {
-                        HasLocation(originX + x, originY + y, out summary);
-                        if (!checkLocationDiscovered(summary))
-                            continue;
-
-                        int index = GetPixelColorIndex(summary.LocationType);
-                        if (index == -1)
-                            continue;
-                        else
-                        {
-                            if (DaggerfallUnity.Settings.TravelMapLocationsOutline)
-                                locationDotsOutlinePixelBuffer[offset] = dotOutlineColor;
-                            locationDotsPixelBuffer[offset] = locationPixelColors[index];
-                        }
+                        Vector2 delta = mouse - panLastMouse;
+                        mapCenter.X -= Mathf.RoundToInt(delta.x * mapScale);
+                        mapCenter.Y -= Mathf.RoundToInt(delta.y * mapScale);
+                        ClampMapCenter();
+                        MarkMapDirty();
                     }
-                    else locationDotsPixelBuffer[offset] = new Color32(0, 0, 0, 0);
+                    panLastMouse = mouse;
+                }
+                else
+                {
+                    // Preserve the old right-click jump-to-point when it was a click,
+                    // not a drag.
+                    if (!panMoved && InputManager.Instance.GetMouseButtonUp(1) && mapHovered)
+                    {
+                        Vector2 target = GetCoordinates();
+                        mapCenter = new DFPosition((int)target.x, (int)target.y);
+                        ClampMapCenter();
+                        MarkMapDirty();
+                    }
+                    isPanning = false;
                 }
             }
 
-            // Apply updated color array to texture
+            float scroll = Input.GetAxis("Mouse ScrollWheel");
+            if (mapHovered && Mathf.Abs(scroll) > 0.0001f)
+                ZoomAt(mouse, scroll > 0f ? 1f / zoomStep : zoomStep);
+        }
+
+        protected virtual void ZoomAt(Vector2 mouse, float factor)
+        {
+            Vector2 world = new Vector2(
+                MapOriginX + mouse.x * mapScale,
+                MapOriginY + mouse.y * mapScale);
+
+            float newScale = Mathf.Clamp(mapScale * factor, minMapScale, maxMapScale);
+            if (Mathf.Approximately(newScale, mapScale))
+                return;
+
+            mapScale = newScale;
+            mapCenter.X = Mathf.RoundToInt(world.x - (mouse.x - travelMapWidth * 0.5f) * mapScale);
+            mapCenter.Y = Mathf.RoundToInt(world.y - (mouse.y - mapViewHeight * 0.5f) * mapScale);
+            ClampMapCenter();
+            MarkMapDirty();
+        }
+
+        // Updates location dots. This iterates the location index instead of
+        // testing every pixel in the viewport.
+        protected virtual void UpdateMapLocationDotsTexture()
+        {
+            int width = travelMapWidth;
+            int height = mapViewHeight;
+            int originX = MapOriginX;
+            int originY = MapOriginY;
+
+            Array.Clear(locationDotsPixelBuffer, 0, locationDotsPixelBuffer.Length);
+            Array.Clear(locationDotsOutlinePixelBuffer, 0, locationDotsOutlinePixelBuffer.Length);
+            screenLocationIndex.Clear();
+
+            EnsureGlobalLocationIndex();
+
+            foreach (MapSummary globalSummary in globalLocationIndex.Values)
+            {
+                MapSummary summary = globalSummary;
+                DFPosition pos = MapsFile.GetPixelFromPixelID(summary.ID);
+                if (pos.X < originX || pos.Y < originY ||
+                    pos.X >= originX + (width * mapScale) ||
+                    pos.Y >= originY + (height * mapScale))
+                    continue;
+
+                if (!IsLocationDiscoveredFast(summary))
+                    continue;
+
+                int colorIndex = GetPixelColorIndex(summary.LocationType);
+                if (colorIndex == -1)
+                    continue;
+
+                int screenX = Mathf.FloorToInt((pos.X - originX) / mapScale);
+                int screenY = Mathf.FloorToInt((pos.Y - originY) / mapScale);
+                if (screenX < 0 || screenX >= width || screenY < 0 || screenY >= height)
+                    continue;
+
+                summary.TileIndex = (pos.X / MapsFile.TileDim) + (pos.Y / MapsFile.TileDim) * MapsFile.TileX;
+                summary.RegionIndex = GetPoliticValue(pos.X, pos.Y, true);
+
+                int offset = (height - 1 - screenY) * width + screenX;
+                locationDotsPixelBuffer[offset] = locationPixelColors[colorIndex];
+                screenLocationIndex[offset] = summary;
+
+                if (DaggerfallUnity.Settings.TravelMapLocationsOutline)
+                {
+                    PlotDotOutline(offset, screenX, screenY, width, height);
+                }
+            }
+
             if (DaggerfallUnity.Settings.TravelMapLocationsOutline)
             {
                 locationDotsOutlineTexture.SetPixels32(locationDotsOutlinePixelBuffer);
-                locationDotsOutlineTexture.Apply();
+                locationDotsOutlineTexture.Apply(false);
             }
-            locationDotsTexture.SetPixels32(locationDotsPixelBuffer);
-            locationDotsTexture.Apply();
 
-            // Present texture
-            if (DaggerfallUnity.Settings.TravelMapLocationsOutline)
-                for (int i = 0; i < outlineDisplacements.Length; i++)
+            locationDotsTexture.SetPixels32(locationDotsPixelBuffer);
+            locationDotsTexture.Apply(false);
+
+            if (DaggerfallUnity.Settings.TravelMapLocationsOutline && regionLocationDotsOutlinesOverlayPanel != null)
+                for (int i = 0; i < regionLocationDotsOutlinesOverlayPanel.Length; i++)
                     regionLocationDotsOutlinesOverlayPanel[i].BackgroundTexture = locationDotsOutlineTexture;
             regionLocationDotsOverlayPanel.BackgroundTexture = locationDotsTexture;
+        }
+
+        protected virtual void PlotDotOutline(int offset, int x, int y, int width, int height)
+        {
+            if (x > 0) locationDotsOutlinePixelBuffer[offset - 1] = dotOutlineColor;
+            if (x < width - 1) locationDotsOutlinePixelBuffer[offset + 1] = dotOutlineColor;
+            if (y > 0) locationDotsOutlinePixelBuffer[offset + width] = dotOutlineColor;
+            if (y < height - 1) locationDotsOutlinePixelBuffer[offset - width] = dotOutlineColor;
         }
 
         /// <summary>
         /// Determines if the current WorldCoord has a location.
         /// </summary>
-        /// <param name="mapPixelX">Map pixel X.</param>
-        /// <param name="mapPixelY">Map pixel Y.</param>
-        /// <returns>True if there is a location at this map pixel.</returns>
         public bool HasLocation(int mapPixelX, int mapPixelY, out MapSummary locationSummary)
         {
-            ulong id = MapsFile.GetMapPixelID(mapPixelX, mapPixelY);
-            (int, int) tile = (mapPixelX / MapsFile.TileDim, mapPixelY / MapsFile.TileDim);
-            // (int, int) tileZero = ((mapCenter.X - zoomfactor * dynamicMapWidth / 2) / MapsFile.TileDim, (mapCenter.Y - zoomfactor * dynamicMapHeight / 2) / MapsFile.TileDim);            
-            int relTile = tile.Item1 - tileZero.Item1 + tilesLoaded.Item1 * (tile.Item2 - tileZero.Item2);
-
-            if (relTile < 0 || relTile >= currentDFRegion.Length)
-            {
-                locationSummary = new MapSummary();
-                return false;
-            }
-
-            if (currentDFRegion[relTile].MapIdLookup.ContainsKey(id))
-            {
-                int index = currentDFRegion[relTile].MapIdLookup[id];
-                locationSummary.ID = currentDFRegion[relTile].MapTable[index].MapId;
-                locationSummary.MapID = currentDFRegion[relTile].MapTable[index].MapId;
-                locationSummary.RegionIndex = GetPoliticValue(mapPixelX, mapPixelY, true);
-                locationSummary.TileIndex = tile.Item1 + tile.Item2 * MapsFile.TileX;
-                locationSummary.MapIndex = index;
-                locationSummary.LocationType = currentDFRegion[relTile].MapTable[index].LocationType;
-                locationSummary.DungeonType = currentDFRegion[relTile].MapTable[index].DungeonType;
-                locationSummary.Discovered = currentDFRegion[relTile].MapTable[index].Discovered;
-                return true;
-            }
-
             locationSummary = new MapSummary();
-            return false;
-        }
+            if (mapPixelX < 0 || mapPixelY < 0 || mapPixelX >= MapsFile.WorldWidth || mapPixelY >= MapsFile.WorldHeight)
+                return false;
 
-        protected virtual (int, int) GetCentralTile()
-        {
-            (int, int) midTile = (mapCenter.X / MapsFile.TileDim, mapCenter.Y / MapsFile.TileDim);
-            return midTile;
+            int tileX = mapPixelX / MapsFile.TileDim;
+            int tileY = mapPixelY / MapsFile.TileDim;
+            TravelMapTileData tile = GetTileData(tileX, tileY);
+            ulong id = MapsFile.GetMapPixelID(mapPixelX, mapPixelY);
+
+            if (tile.Region.MapIdLookup == null || !tile.Region.MapIdLookup.ContainsKey(id))
+                return false;
+
+            int index = tile.Region.MapIdLookup[id];
+            locationSummary.ID = tile.Region.MapTable[index].MapId;
+            locationSummary.MapID = tile.Region.MapTable[index].MapId;
+            locationSummary.RegionIndex = GetPoliticValue(mapPixelX, mapPixelY, true);
+            locationSummary.TileIndex = tileX + tileY * MapsFile.TileX;
+            locationSummary.MapIndex = index;
+            locationSummary.LocationType = tile.Region.MapTable[index].LocationType;
+            locationSummary.DungeonType = tile.Region.MapTable[index].DungeonType;
+            locationSummary.Discovered = tile.Region.MapTable[index].Discovered;
+            return true;
         }
 
         public bool HasLocation(int mapPixelX, int mapPixelY)
         {
-            ulong id = MapsFile.GetMapPixelID(mapPixelX, mapPixelY);
-            (int, int) tile = (mapPixelX / MapsFile.TileDim, mapPixelY / MapsFile.TileDim);
-            // (int, int) tileZero = ((mapCenter.X - zoomfactor * dynamicMapWidth / 2) / MapsFile.TileDim, (mapCenter.Y - zoomfactor * dynamicMapHeight / 2) / MapsFile.TileDim);            
-            int relTile = tile.Item1 - tileZero.Item1 + tilesLoaded.Item2 * (tile.Item2 - tileZero.Item2);
-            // Debug.Log("relTile: " + relTile + ", tilesLoaded: " + tilesLoaded);
+            MapSummary summary;
+            return HasLocation(mapPixelX, mapPixelY, out summary);
+        }
 
-            if (currentDFRegion[relTile].MapIdLookup.ContainsKey(id))
+        protected virtual TravelMapTileData GetTileData(int tileX, int tileY)
+        {
+            if (tileX < 0 || tileY < 0 || tileX >= MapsFile.TileX || tileY >= MapsFile.TileY)
+                return TravelMapTileData.Empty(tileX, tileY);
+
+            int key = tileX + tileY * MapsFile.TileX;
+            TravelMapTileData tile;
+            if (tileCache.TryGetValue(key, out tile))
             {
-                return true;
+                tile.LastAccess = ++tileAccessCounter;
+                return tile;
             }
-            return false;
+
+            tile = LoadTileData(tileX, tileY);
+            tile.LastAccess = ++tileAccessCounter;
+            tileCache[key] = tile;
+
+            if (tileCache.Count > tileCacheCapacity)
+                EvictOldestTile();
+
+            return tile;
+        }
+
+        protected virtual DFRegion GetSearchRegion()
+        {
+            int region = mouseOverRegion >= 0 ? mouseOverRegion : selectedRegion;
+            if (searchRegionIndex == region && searchRegion.MapNames != null)
+                return searchRegion;
+
+            searchRegionIndex = region;
+            List<string> names = new List<string>();
+            List<DFRegion.RegionMapTable> table = new List<DFRegion.RegionMapTable>();
+            Dictionary<string, int> nameLookup = new Dictionary<string, int>();
+            Dictionary<ulong, int> idLookup = new Dictionary<ulong, int>();
+
+            // Region 31 is the ocean/sea-coast bucket in this map. It has no
+            // searchable locations and its tile list covers most of the world.
+            if (region >= 0 && region != 31)
+            {
+                List<int> tiles;
+                if (WorldMaps.regionTiles != null &&
+                    WorldMaps.regionTiles.TryGetValue(region, out tiles) && tiles != null)
+                {
+                    foreach (int tileIndex in tiles)
+                    {
+                        if (tileIndex < 0 || tileIndex >= MapsFile.TileX * MapsFile.TileY)
+                            continue;
+
+                        TravelMapTileData tile = GetTileData(tileIndex % MapsFile.TileX, tileIndex / MapsFile.TileX);
+                        AddSearchLocations(tile.Region, region, names, table, nameLookup, idLookup);
+                    }
+                }
+
+                if (names.Count == 0)
+                    AddSearchLocations(mouseRegion, region, names, table, nameLookup, idLookup);
+            }
+
+            searchRegion.Name = region >= 0 && region < WorldData.WorldSetting.RegionNames.Length ? GetRegionName(region) : string.Empty;
+            searchRegion.LocationCount = table.Count;
+            searchRegion.MapNames = names.ToArray();
+            searchRegion.MapTable = table.ToArray();
+            searchRegion.MapNameLookup = nameLookup;
+            searchRegion.MapIdLookup = idLookup;
+            return searchRegion;
+        }
+
+        protected virtual void AddSearchLocations(DFRegion source, int region, List<string> names, List<DFRegion.RegionMapTable> table,
+            Dictionary<string, int> nameLookup, Dictionary<ulong, int> idLookup)
+        {
+            if (source.MapNames == null || source.MapTable == null)
+                return;
+
+            for (int i = 0; i < source.MapNames.Length && i < source.MapTable.Length; i++)
+            {
+                DFPosition pos = MapsFile.GetPixelFromPixelID(source.MapTable[i].MapId);
+                if (GetPoliticValue(pos.X, pos.Y, true) != region)
+                    continue;
+
+                int newIndex = names.Count;
+                names.Add(source.MapNames[i]);
+                table.Add(source.MapTable[i]);
+                if (!nameLookup.ContainsKey(source.MapNames[i]))
+                    nameLookup.Add(source.MapNames[i], newIndex);
+                if (!idLookup.ContainsKey(source.MapTable[i].MapId))
+                    idLookup.Add(source.MapTable[i].MapId, newIndex);
+            }
+        }
+
+        protected virtual void EvictOldestTile()
+        {
+            int oldestKey = -1;
+            long oldestAccess = long.MaxValue;
+            foreach (KeyValuePair<int, TravelMapTileData> pair in tileCache)
+            {
+                if (pair.Value.LastAccess < oldestAccess)
+                {
+                    oldestAccess = pair.Value.LastAccess;
+                    oldestKey = pair.Key;
+                }
+            }
+            if (oldestKey != -1)
+                tileCache.Remove(oldestKey);
+        }
+
+        protected virtual TravelMapTileData LoadTileData(int tileX, int tileY)
+        {
+            TravelMapTileData tile = TravelMapTileData.Empty(tileX, tileY);
+
+            if (tileDecodeTexture == null)
+                tileDecodeTexture = new Texture2D(MapsFile.TileDim, MapsFile.TileDim, TextureFormat.ARGB32, false);
+
+            tile.Politic = LoadTileMatrix("politic", tileX, tileY, out tile.HasPolitic);
+            tile.Climate = LoadTileMatrix("climate", tileX, tileY, out tile.HasClimate);
+            tile.Height = LoadTileHeight(tileX, tileY, out tile.HasHeight);
+
+            int tileIndex = tileX + tileY * MapsFile.TileX;
+            string locationFile = Path.Combine(WorldMaps.locationPath, "map" + tileIndex.ToString("00000") + ".json");
+            if (File.Exists(locationFile))
+            {
+                try
+                {
+                    WorldMap wMap = JsonConvert.DeserializeObject<WorldMap>(File.ReadAllText(locationFile));
+                    tile.Region.Name = wMap.Name;
+                    tile.Region.LocationCount = wMap.LocationCount;
+                    tile.Region.MapNames = wMap.MapNames ?? new string[0];
+                    tile.Region.MapTable = wMap.MapTable ?? new DFRegion.RegionMapTable[0];
+                    tile.Region.MapIdLookup = wMap.MapIdLookup ?? new Dictionary<ulong, int>();
+                    tile.Region.MapNameLookup = wMap.MapNameLookup ?? new Dictionary<string, int>();
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning("Travel map: failed to load " + locationFile + ": " + ex.Message);
+                }
+            }
+
+            return tile;
+        }
+
+        protected virtual int[,] LoadTileMatrix(string matrixType, int tileX, int tileY, out bool loaded)
+        {
+            loaded = false;
+            string path = Path.Combine(WorldMaps.tilesPath, matrixType + "_" + tileX + "_" + tileY + ".png");
+            if (!File.Exists(path))
+                return new int[MapsFile.TileDim, MapsFile.TileDim];
+
+            int[,] matrix;
+            if (!ImageConversion.LoadImage(tileDecodeTexture, File.ReadAllBytes(path)))
+                return new int[MapsFile.TileDim, MapsFile.TileDim];
+
+            if (matrixType == "climate")
+                ClimateData.ConvertToMatrix(tileDecodeTexture, out matrix);
+            else
+                PoliticData.ConvertToMatrix(tileDecodeTexture, out matrix);
+
+            loaded = true;
+            return matrix;
+        }
+
+        protected virtual byte[,] LoadTileHeight(int tileX, int tileY, out bool loaded)
+        {
+            loaded = false;
+            string path = Path.Combine(WorldMaps.tilesPath, "woods_" + tileX + "_" + tileY + ".png");
+            if (!File.Exists(path))
+                return new byte[MapsFile.TileDim, MapsFile.TileDim];
+
+            if (!ImageConversion.LoadImage(tileDecodeTexture, File.ReadAllBytes(path)))
+                return new byte[MapsFile.TileDim, MapsFile.TileDim];
+
+            byte[,] matrix;
+            WoodsData.ConvertToMatrix(tileDecodeTexture, out matrix);
+            loaded = true;
+            return matrix;
+        }
+
+        protected virtual void LoadOverview()
+        {
+            string overviewPath = Path.Combine(WorldMaps.mapPath, "Overviews");
+            Color32[] politic;
+            Color32[] climate;
+            Color32[] height;
+            int pw, ph, cw, ch, hw, hh;
+
+            bool ok = TryLoadOverviewPixels(Path.Combine(overviewPath, "overview_politic.png"), out politic, out pw, out ph);
+            ok &= TryLoadOverviewPixels(Path.Combine(overviewPath, "overview_climate.png"), out climate, out cw, out ch);
+            ok &= TryLoadOverviewPixels(Path.Combine(overviewPath, "overview_height.png"), out height, out hw, out hh);
+
+            ok &= pw == cw && pw == hw && ph == ch && ph == hh;
+            ok &= politic != null && politic.Length == pw * ph;
+            ok &= climate != null && climate.Length == cw * ch;
+            ok &= height != null && height.Length == hw * hh;
+
+            overviewAvailable = ok;
+            if (!ok)
+            {
+                Debug.LogWarning("Travel map overview textures missing or mismatched. Falling back to a limited zoom-out range.");
+                overviewPoliticPixels = null;
+                overviewClimatePixels = null;
+                overviewHeightPixels = null;
+                maxMapScale = 2f;
+                return;
+            }
+
+            overviewWidth = pw;
+            overviewHeight = ph;
+            overviewPoliticPixels = politic;
+            overviewClimatePixels = climate;
+            overviewHeightPixels = height;
+        }
+
+        protected virtual bool TryLoadOverviewPixels(string path, out Color32[] pixels, out int width, out int height)
+        {
+            pixels = null;
+            width = 0;
+            height = 0;
+            if (!File.Exists(path))
+                return false;
+
+            Texture2D texture = new Texture2D(2, 2, TextureFormat.ARGB32, false);
+            if (!ImageConversion.LoadImage(texture, File.ReadAllBytes(path)))
+            {
+                UnityEngine.Object.Destroy(texture);
+                return false;
+            }
+
+            width = texture.width;
+            height = texture.height;
+            pixels = texture.GetPixels32();
+            UnityEngine.Object.Destroy(texture);
+            return true;
+        }
+
+        protected virtual Color32 GetOverviewPixel(Color32[] pixels, int worldX, int worldY)
+        {
+            int x = Mathf.Clamp((int)((worldX + 0.5f) * overviewWidth / MapsFile.WorldWidth), 0, overviewWidth - 1);
+            int y = Mathf.Clamp((int)((worldY + 0.5f) * overviewHeight / MapsFile.WorldHeight), 0, overviewHeight - 1);
+            // Texture2D pixel row 0 is the bottom of the image. The overview PNG
+            // is stored with world y=0 at the top, so flip the row here.
+            int row = overviewHeight - 1 - y;
+            return pixels[row * overviewWidth + x];
+        }
+
+        protected virtual int DecodePoliticColour(Color32 color)
+        {
+            if (color.g == color.r && color.g == color.b)
+                return color.g;
+            if (color.g == 255 && color.b == 255)
+                return 255 + color.r;
+            if (color.r == 255 && color.b == 255)
+                return color.g + 509;
+            return 0;
+        }
+
+        protected virtual int GetPoliticValue(int x, int y, bool convertToRegionIndex = false)
+        {
+            if (x < 0 || y < 0 || x >= MapsFile.WorldWidth || y >= MapsFile.WorldHeight)
+                return -1;
+
+            int value;
+            if (UseOverview)
+            {
+                value = DecodePoliticColour(GetOverviewPixel(overviewPoliticPixels, x, y));
+            }
+            else
+            {
+                int tileX = x / MapsFile.TileDim;
+                int tileY = y / MapsFile.TileDim;
+                TravelMapTileData tile = GetTileData(tileX, tileY);
+                value = tile.HasPolitic ? tile.Politic[x % MapsFile.TileDim, y % MapsFile.TileDim] : 0;
+            }
+
+            if (value == 0)
+                return 31;
+            return convertToRegionIndex ? value - 128 : value;
+        }
+
+        protected virtual int GetClimateValue(int x, int y)
+        {
+            if (x < 0 || y < 0 || x >= MapsFile.WorldWidth || y >= MapsFile.WorldHeight)
+                return 223;
+
+            if (UseOverview)
+                return GetOverviewPixel(overviewClimatePixels, x, y).g;
+
+            int tileX = x / MapsFile.TileDim;
+            int tileY = y / MapsFile.TileDim;
+            TravelMapTileData tile = GetTileData(tileX, tileY);
+            return tile.HasClimate ? tile.Climate[x % MapsFile.TileDim, y % MapsFile.TileDim] : 223;
+        }
+
+        protected virtual int GetHeightValue(int x, int y)
+        {
+            if (x < 0 || y < 0 || x >= MapsFile.WorldWidth || y >= MapsFile.WorldHeight)
+                return 0;
+
+            if (UseOverview)
+                return GetOverviewPixel(overviewHeightPixels, x, y).g;
+
+            int tileX = x / MapsFile.TileDim;
+            int tileY = y / MapsFile.TileDim;
+            TravelMapTileData tile = GetTileData(tileX, tileY);
+            return tile.HasHeight ? tile.Height[x % MapsFile.TileDim, y % MapsFile.TileDim] : 0;
+        }
+
+        protected virtual void EnsureGlobalLocationIndex()
+        {
+            if (globalLocationIndexLoaded)
+                return;
+
+            LoadGlobalLocationIndex();
+            globalLocationIndexLoaded = true;
+        }
+
+        protected virtual void LoadGlobalLocationIndex()
+        {
+            if (globalLocationIndexLoaded)
+                return;
+
+            globalLocationIndex = new Dictionary<ulong, MapSummary>();
+            string path = Path.Combine(WorldMaps.mapPath, "mapDictOld.json");
+            if (File.Exists(path))
+            {
+                try
+                {
+                    Dictionary<string, MapSummary> raw = JsonConvert.DeserializeObject<Dictionary<string, MapSummary>>(File.ReadAllText(path));
+                    foreach (KeyValuePair<string, MapSummary> pair in raw)
+                    {
+                        ulong id;
+                        if (ulong.TryParse(pair.Key, out id))
+                            globalLocationIndex[id] = pair.Value;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning("Travel map: failed to load global location index: " + ex.Message);
+                }
+            }
+
+            if (globalLocationIndex.Count == 0 && WorldMaps.mapDict != null)
+            {
+                foreach (KeyValuePair<ulong, MapSummary> pair in WorldMaps.mapDict)
+                    globalLocationIndex[pair.Key] = pair.Value;
+            }
+
+            globalLocationIndexLoaded = true;
+        }
+
+        protected virtual bool IsLocationDiscoveredFast(MapSummary summary)
+        {
+            return DaggerfallUnity.Settings.WorldMapSystem == 1 ||
+                   revealUndiscoveredLocations ||
+                   summary.Discovered ||
+                   GameManager.Instance.PlayerGPS.HasDiscoveredLocation(summary.ID);
         }
 
         protected virtual void SetupRegionBuffer()
         {
-            regionBuffer = new Color32[(dynamicMapWidth * zoomfactor) * (dynamicMapHeight * zoomfactor)];
-            regionTexture = new Texture2D(dynamicMapWidth * zoomfactor, dynamicMapHeight * zoomfactor, TextureFormat.ARGB32, false);
+            regionBuffer = new Color32[travelMapWidth * travelMapHeight];
+            regionTexture = new Texture2D(travelMapWidth, travelMapHeight, TextureFormat.ARGB32, false);
             regionTexture.filterMode = FilterMode.Point;
+            regionPanel.BackgroundTexture = regionTexture;
         }
 
         protected virtual void SetupClimateBuffer()
         {
-            climateBuffer = new Color32[(dynamicMapWidth * zoomfactor) * (dynamicMapHeight * zoomfactor)];
-            climateTexture = new Texture2D(dynamicMapWidth * zoomfactor, dynamicMapHeight * zoomfactor, TextureFormat.ARGB32, false);
+            climateBuffer = new Color32[travelMapWidth * travelMapHeight];
+            climateTexture = new Texture2D(travelMapWidth, travelMapHeight, TextureFormat.ARGB32, false);
             climateTexture.filterMode = FilterMode.Point;
+            climatePanel.BackgroundTexture = climateTexture;
         }
 
         protected virtual void UpdateClimateAreaTexture()
         {
-            Vector2 origin = new Vector2(0, 0);
-            int width = dynamicMapWidth * zoomfactor;
-            int height = dynamicMapHeight * zoomfactor;
-            int originX = mapCenter.X - (width / 2);
-            int originY = mapCenter.Y - (height / 2);
-
-            Color32[] colours = new Color32[width * height];
-            Array.Clear(climateBuffer, 0, climateBuffer.Length);
-
             if (!climateToggle)
                 return;
 
-            for (int x = 0; x < width; x++)
+            int width = travelMapWidth;
+            int height = mapViewHeight;
+            int originX = MapOriginX;
+            int originY = MapOriginY;
+
+            for (int y = 0; y < height; y++)
             {
-                for (int y = 0; y < height; y++)
+                int worldY = originY + (int)(y * mapScale);
+                for (int x = 0; x < width; x++)
                 {
-                    DFPosition area = new DFPosition(mapCenter.X + x - (width / 2), mapCenter.Y + y - (height / 2));
-                    int index = (area.X / MapsFile.TileDim - tileZero.Item1) + (area.Y / MapsFile.TileDim - tileZero.Item2) * tilesLoaded.Item1;
-                    int value = currentClimate[index][(mapCenter.X + x - (width / 2)) % MapsFile.TileDim, (mapCenter.Y + y - (height / 2)) % MapsFile.TileDim];
+                    int worldX = originX + (int)(x * mapScale);
+                    int value = GetClimateValue(worldX, worldY);
 
                     Color32 colour;
-
                     switch (value)
                     {
-                        case 223:   // Ocean 
+                        case 223:   // Ocean
                             colour = new Color32(0, 0, 0, 0);
                             break;
-
                         case 224:   // Desert
                             colour = new Color32(217, 217, 217, mapAlphaChannel);
                             break;
-
                         case 225:   // Savannah
                             colour = new Color32(255, 255, 255, mapAlphaChannel);
                             break;
-
                         case 226:   // Mountains
                             colour = new Color32(230, 196, 230, mapAlphaChannel);
                             break;
-
                         case 227:   // RainForest
                             colour = new Color32(0, 152, 25, mapAlphaChannel);
                             break;
-
                         case 228:   // Swamp
                             colour = new Color32(115, 153, 141, mapAlphaChannel);
                             break;
-
                         case 229:   // Sub tropical
                             colour = new Color32(180, 180, 179, mapAlphaChannel);
                             break;
-
                         case 230:   // Woodland hills (aka Mountain Woods)
                             colour = new Color32(191, 143, 191, mapAlphaChannel);
                             break;
-
                         case 231:   // TemperateWoodland (aka Woodlands)
                             colour = new Color32(0, 190, 0, mapAlphaChannel);
                             break;
-
                         case 232:   // Haunted woodland
                             colour = new Color32(190, 166, 143, mapAlphaChannel);
                             break;
-
                         default:
                             colour = new Color32(0, 0, 0, 0);
                             break;
@@ -877,309 +1365,73 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     climateBuffer[(height - 1 - y) * width + x] = colour;
                 }
             }
-            
+
             climateTexture.SetPixels32(climateBuffer);
-            climateTexture.Apply();
-            climatePanel.BackgroundTexture = climateTexture;
+            climateTexture.Apply(false);
         }
 
         protected virtual void UpdateRegionAreaTexture()
         {
-            Vector2 origin = new Vector2(0, 0);
-            int width = dynamicMapWidth * zoomfactor;
-            int height = dynamicMapHeight * zoomfactor;
-            int originX = mapCenter.X - (width / 2);
-            int originY = mapCenter.Y - (height / 2);
-
-            // int index = (tilesLoaded.Item1 / 2 + 1) + (tilesLoaded.Item2 / 2 * tilesLoaded.Item1);
-            int actualPolitic = GetPoliticValue(mapCenter.X, mapCenter.Y, true);
-            Color32[] colours = new Color32[width * height];
-            Array.Clear(regionBuffer, 0, regionBuffer.Length);
-
             if (!regionToggle)
                 return;
 
-            for (int x = 0; x < width; x++)
+            int width = travelMapWidth;
+            int height = mapViewHeight;
+            int originX = MapOriginX;
+            int originY = MapOriginY;
+            int actualPolitic = GetPoliticValue(mapCenter.X, mapCenter.Y, true);
+
+            for (int y = 0; y < height; y++)
             {
-                for (int y = 0; y < height; y++)
+                int worldY = originY + (int)(y * mapScale);
+                for (int x = 0; x < width; x++)
                 {
-                    // DFPosition area = new DFPosition(mapCenter.X + x - (width / 2), mapCenter.Y + y - (height / 2));
-                    // index = (area.X / MapsFile.TileDim - tileZero.Item1) + (area.Y / MapsFile.TileDim - tileZero.Item2) * tilesLoaded.Item1;
-                    int value = GetPoliticValue(mapCenter.X + x - (width / 2), mapCenter.Y + y - (height / 2), true);
+                    int worldX = originX + (int)(x * mapScale);
+                    int value = GetPoliticValue(worldX, worldY, true);
 
-                    Color32 colour;
-
-                    if (value == actualPolitic)
-                    {
+                    if (value == 31)
                         value = -1;
-                    }
-                    else{
-                        value = value % 10;
-                    }
-
-                    switch (value)
-                    {
-                        case 0:     // The Alik'r Desert
-                            colour = new Color32(236, 42, 50, (byte)mapAlphaChannel);
-                            break;
-
-                        case 1:     // The Dragontail Mountains
-                            colour = new Color32(149, 43, 29, (byte)mapAlphaChannel);
-                            break;
-
-                        // case 2:     // Glenpoint Foothills - unused
-                        //     colour = new Color32(123, 156, 118, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 3:     // Daggerfall Bluffs - unused
-                        //     colour = new Color32(107, 144, 109, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 4:     // Yeorth Burrowland - unused
-                        //     colour = new Color32(93, 130, 94, (byte)mapAlphaChannel);
-                        //     break;
-
-                        case 2:     // Dwynnen
-                            colour = new Color32(212, 180, 105, (byte)mapAlphaChannel);
-                            break;
-
-                        // case 6:     // Ravennian Forest - unused
-                        //     colour = new Color32(77, 110, 78, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 7:     // Devilrock - unused
-                        //     colour = new Color32(68, 99, 67, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 8:     // Malekna Forest - unused
-                        //     colour = new Color32(61, 89, 53, (byte)mapAlphaChannel);
-                        //     break;
-
-                        case 3:     // The Isle of Balfiera
-                            colour = new Color32(158, 0, 0, (byte)mapAlphaChannel);
-                            break;
-
-                        // case 10:    // Bantha - unused
-                        //     colour = new Color32(34, 51, 34, (byte)mapAlphaChannel);
-                        //     break;
-
-                        case 4:    // Dak'fron
-                            colour = new Color32(36, 116, 84, (byte)mapAlphaChannel);
-                            break;
-
-                        // case 12:    // The Islands in the Western Iliac Bay - unused
-                        //     colour = new Color32(36, 116, 84, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 13:    // Tamarilyn Point - unused
-                        //     colour = new Color32(36, 116, 84, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 14:    // Lainlyn Cliffs - unused
-                        //     colour = new Color32(36, 116, 84, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 15:    // Bjoulsae River - unused
-                        //     colour = new Color32(36, 116, 84, (byte)mapAlphaChannel);
-                        //     break;
-
-                        case 5:    // The Wrothgarian Mountains
-                            colour = new Color32(250, 201, 11, (byte)mapAlphaChannel);
-                            break;
-
-                        case 6:    // Daggerfall
-                            colour = new Color32(0, 126, 13, (byte)mapAlphaChannel);
-                            break;
-
-                        case 7:    // Glenpoint
-                            colour = new Color32(152, 152, 152, (byte)mapAlphaChannel);
-                            break;
-
-                        case 8:    // Betony
-                            colour = new Color32(31, 55, 132, (byte)mapAlphaChannel);
-                            break;
-
-                        case 9:    // Sentinel
-                            colour = new Color32(158, 134, 17, (byte)mapAlphaChannel);
-                            break;
-
-                        // case 21:    // Anticlere
-                        //     colour = new Color32(30, 30, 30, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 22:    // Lainlyn
-                        //     colour = new Color32(38, 127, 0, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 23:    // Wayrest
-                        //     colour = new Color32(0, 248, 255, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 24:    // Gen Tem High Rock village - unused
-                        //     colour = new Color32(158, 134, 17, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 25:    // Gen Rai Hammerfell village - unused
-                        //     colour = new Color32(158, 134, 17, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 26:    // The Orsinium Area
-                        //     colour = new Color32(0, 99, 46, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 27:    // Skeffington Wood - unused
-                        //     colour = new Color32(0, 99, 46, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 28:    // Hammerfell bay coast - unused
-                        //     colour = new Color32(0, 99, 46, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 29:    // Hammerfell sea coast - unused
-                        //     colour = new Color32(0, 99, 46, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 30:    // High Rock bay coast - unused
-                        //     colour = new Color32(0, 99, 46, (byte)mapAlphaChannel);
-                        //     break;
-
-                        case 31:    // High Rock sea coast
-                            colour = new Color32(0, 0, 0, 0);
-                            break;
-
-                        // case 32:    // Northmoor
-                        //     colour = new Color32(127, 127, 127, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 33:    // Menevia
-                        //     colour = new Color32(229, 115, 39, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 34:    // Alcaire
-                        //     colour = new Color32(238, 90, 0, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 35:    // Koegria
-                        //     colour = new Color32(0, 83, 165, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 36:    // Bhoriane
-                        //     colour = new Color32(255, 124, 237, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 37:    // Kambria
-                        //     colour = new Color32(0, 19, 127, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 38:    // Phrygias
-                        //     colour = new Color32(81, 46, 26, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 39:    // Urvaius
-                        //     colour = new Color32(246, 207, 74, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 40:    // Ykalon
-                        //     colour = new Color32(87, 0, 127, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 41:    // Daenia
-                        //     colour = new Color32(32, 142, 142, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 42:    // Shalgora
-                        //     colour = new Color32(202, 0, 0, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 43:    // Abibon-Gora
-                        //     colour = new Color32(142, 74, 173, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 44:    // Kairou
-                        //     colour = new Color32(68, 27, 0, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 45:    // Pothago
-                        //     colour = new Color32(207, 20, 43, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 46:    // Myrkwasa
-                        //     colour = new Color32(119, 108, 59, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 47:    // Ayasofya
-                        //     colour = new Color32(74, 35, 1, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 48:    // Tigonus
-                        //     colour = new Color32(255, 127, 127, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 49:    // Kozanset
-                        //     colour = new Color32(127, 127, 127, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 50:    // Satakalaam
-                        //     colour = new Color32(255, 46, 0, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 51:    // Totambu
-                        //     colour = new Color32(193, 77, 0, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 52:    // Mournoth
-                        //     colour = new Color32(153, 28, 0, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 53:    // Ephesus
-                        //     colour = new Color32(253, 103, 0, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 54:    // Santaki
-                        //     colour = new Color32(1, 255, 144, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 55:    // Antiphyllos
-                        //     colour = new Color32(229, 182, 64, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 56:    // Bergama
-                        //     colour = new Color32(196, 169, 37, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 57:    // Gavaudon
-                        //     colour = new Color32(240, 8, 47, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 58:    // Tulune
-                        //     colour = new Color32(0, 73, 126, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 59:    // Glenumbra Moors
-                        //     colour = new Color32(15, 0, 61, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 60:    // Ilessan Hills
-                        //     colour = new Color32(236, 42, 50, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case 61:    // Cybiades
-                        //     colour = new Color32(255, 255, 255, (byte)mapAlphaChannel);
-                        //     break;
-
-                        // case -1:
-                        default:
-                            colour = new Color32(0, 0, 0, 0);
-                            break;
-                    }
-
-                    regionBuffer[(height - 1 - y) * width + x] = colour;
+                    else if (value == actualPolitic)
+                        value = -1;
+                    else
+                        value %= 10;
+
+                    regionBuffer[(height - 1 - y) * width + x] = GetRegionColour(value);
                 }
             }
-            
+
             regionTexture.SetPixels32(regionBuffer);
-            regionTexture.Apply();
-            regionPanel.BackgroundTexture = regionTexture;
+            regionTexture.Apply(false);
+        }
+
+        protected virtual Color32 GetRegionColour(int value)
+        {
+            switch (value)
+            {
+                case 0:     // The Alik'r Desert
+                    return new Color32(236, 42, 50, (byte)mapAlphaChannel);
+                case 1:     // The Dragontail Mountains
+                    return new Color32(149, 43, 29, (byte)mapAlphaChannel);
+                case 2:     // Dwynnen
+                    return new Color32(212, 180, 105, (byte)mapAlphaChannel);
+                case 3:     // The Isle of Balfiera
+                    return new Color32(158, 0, 0, (byte)mapAlphaChannel);
+                case 4:     // Dak'fron
+                    return new Color32(36, 116, 84, (byte)mapAlphaChannel);
+                case 5:     // The Wrothgarian Mountains
+                    return new Color32(250, 201, 11, (byte)mapAlphaChannel);
+                case 6:     // Daggerfall
+                    return new Color32(0, 126, 13, (byte)mapAlphaChannel);
+                case 7:     // Glenpoint
+                    return new Color32(152, 152, 152, (byte)mapAlphaChannel);
+                case 8:     // Betony
+                    return new Color32(31, 55, 132, (byte)mapAlphaChannel);
+                case 9:     // Sentinel
+                    return new Color32(158, 134, 17, (byte)mapAlphaChannel);
+                case 31:    // High Rock sea coast
+                default:
+                    return new Color32(0, 0, 0, 0);
+            }
         }
 
         protected virtual void UpdateCrosshair()
@@ -1200,45 +1452,36 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         // Set location crosshair for identify overlay
         protected virtual void UpdateIdentifyTextureForPosition(int mapPixelX, int mapPixelY, int regionIndex)
         {
-            // Only for regions
-            // if (!RegionSelected)
-            //     return;
+            int width = travelMapWidth;
+            int height = mapViewHeight;
 
-            int zoomedWidth = dynamicMapWidth * zoomfactor;
-            int zoomedHeight = dynamicMapHeight * zoomfactor;
+            int screenX = Mathf.FloorToInt((mapPixelX - MapOriginX) / mapScale);
+            int screenY = Mathf.FloorToInt((mapPixelY - MapOriginY) / mapScale);
 
-            if (mapPixelX < mapCenter.X - (zoomedWidth / 2) || mapPixelX > mapCenter.X + (zoomedWidth / 2) ||
-                mapPixelY < mapCenter.Y - (zoomedHeight / 2) || mapPixelY > mapCenter.Y + (zoomedHeight / 2))
+            if (screenX < 0 || screenX >= width || screenY < 0 || screenY >= height)
             {
                 mapCenter = new DFPosition(mapPixelX, mapPixelY);
-                JustifyMapCenter();
-                SetupTravelMap();
-                UpdateMapLocationDotsTexture();
-                UpdateRegionAreaTexture();
-                UpdateClimateAreaTexture();
+                ClampMapCenter();
+                MarkMapDirty();
+                RenderMapIfDirty();
+
+                screenX = Mathf.FloorToInt((mapPixelX - MapOriginX) / mapScale);
+                screenY = Mathf.FloorToInt((mapPixelY - MapOriginY) / mapScale);
             }
 
-            identifyTexture = new Texture2D(zoomedWidth, zoomedHeight);
-
-            // Clear existing pixel buffer
-            identifyPixelBuffer = new Color32[zoomedWidth * zoomedHeight];
             Array.Clear(identifyPixelBuffer, 0, identifyPixelBuffer.Length);
 
-            // float scale = GetRegionMapScale(regionIndex);
-
-            for (int x = 0; x < zoomedWidth; x++)
+            if (screenX >= 0 && screenX < width && screenY >= 0 && screenY < height)
             {
-                for (int y = 0; y < zoomedHeight; y++)
-                {
-                    if (x == (zoomedWidth / 2) + (mapPixelX - mapCenter.X) || y == (zoomedHeight / 2) + (mapPixelY - mapCenter.Y))
-                    {
-                        identifyPixelBuffer[(zoomedHeight - y - 1) * zoomedWidth + x] = identifyFlashColor;
-                    }
-                }
+                int row = height - 1 - screenY;
+                for (int x = 0; x < width; x++)
+                    identifyPixelBuffer[row * width + x] = identifyFlashColor;
+                for (int y = 0; y < height; y++)
+                    identifyPixelBuffer[(height - 1 - y) * width + screenX] = identifyFlashColor;
             }
+
             identifyTexture.SetPixels32(identifyPixelBuffer);
-            identifyTexture.filterMode = FilterMode.Point;
-            identifyTexture.Apply();
+            identifyTexture.Apply(false);
             identifyOverlayPanel.BackgroundTexture = identifyTexture;
         }
 
@@ -1251,8 +1494,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             // position.y -= regionPanelOffset;
 
-            // Ensure clicks are inside region texture
-            if (position.x < 0 || position.x > regionTextureOverlayPanelRect.width || position.y < 0 || position.y > regionTextureOverlayPanelRect.height)
+            // Ensure clicks are inside the map content area, not the HUD bar.
+            if (!MapInputRect.Contains(position))
                 return;
 
             // if (RegionSelected == false)
@@ -1292,7 +1535,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected virtual void FindlocationButtonClickHandler(BaseScreenComponent sender, Vector2 position)
         {
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
-            DaggerfallInputMessageBox findPopUp = new DaggerfallInputMessageBox(uiManager, null, 31, TextManager.Instance.GetLocalizedText("findLocationPrompt"), true, this);
+            DaggerfallInputMessageBox findPopUp = new DaggerfallInputMessageBox(uiManager, 31, 32, TextManager.Instance.GetLocalizedText("findLocationPrompt"), true, false, this);
             findPopUp.TextPanelDistanceY = 5;
             findPopUp.TextBox.WidthOverride = 308;
             findPopUp.TextBox.MaxCharacters = 32;
@@ -1318,34 +1561,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         /// </summary>
         protected virtual void ArrowButtonClickHandler(BaseScreenComponent sender, Vector2 position)
         {
-            // if (RegionSelected == false || !HasMultipleMaps)
-            //     return;
-            // int newIndex = mapIndex;
-
-            if (sender.Name == "upArrowButton" && zoomfactor < maxZoomFactor)
-            {
-                zoomfactor += 1;
-            }
-            else if (sender.Name == "downArrowButton" && zoomfactor > 1)
-            {
-                zoomfactor -= 1;
-            }
-            else
-            {
-                return;
-            }
-
-            // SetupArrowButtons();
-            JustifyMapCenter();
-            UpdateTilesLoaded();
-            SetupTravelMap();
-            SetupPixelBuffer();
-            SetupRegionBuffer();
-            SetupClimateBuffer();
-            UpdateMapLocationDotsTexture();
-            UpdateRegionAreaTexture();
-            UpdateClimateAreaTexture();
-            // UpdateCrosshair();
+            Vector2 center = new Vector2(travelMapWidth * 0.5f, mapViewHeight * 0.5f);
+            if (sender.Name == "upArrowButton")
+                ZoomAt(center, 1f / zoomStep);
+            else if (sender.Name == "downArrowButton")
+                ZoomAt(center, zoomStep);
         }
 
         /// <summary>
@@ -1391,7 +1611,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             else
                 townsFilterButton.BackgroundTexture = townsFilterButtonEnabled;
 
-            UpdateMapLocationDotsTexture();
+            MarkMapDirty();
+            RenderMapIfDirty();
         }
 
         protected virtual void ToggleButtonClickHandler(BaseScreenComponent sender, Vector2 position)
@@ -1415,28 +1636,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
             }
 
-            if (regionToggle)
-            {
-                UpdateClimateAreaTexture();
-                UpdateRegionAreaTexture();
-                climatePanel.Enabled = false;
-                regionPanel.Enabled = true;
-            }
-            else if (climateToggle)
-            {
-                UpdateRegionAreaTexture();
-                UpdateClimateAreaTexture();
-                regionPanel.Enabled = false;
-                climatePanel.Enabled = true;
-            }
-            else
-            {
-                UpdateMapLocationDotsTexture();
-                UpdateRegionAreaTexture();
-                UpdateClimateAreaTexture();
-                regionPanel.Enabled = false;
-                climatePanel.Enabled = false;
-            }
+            climatePanel.Enabled = climateToggle;
+            regionPanel.Enabled = regionToggle;
+            MarkMapDirty();
+            RenderMapIfDirty();
         }
 
         #endregion
@@ -1452,6 +1655,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             if (WorldDataReplacement.GetDFLocationReplacementData(summary.RegionIndex, summary.MapIndex, out location))
                 discovered = location.MapTableData.Discovered;
+
+            if (DaggerfallUnity.Settings.WorldMapSystem == 1)
+                return true;
 
             return GameManager.Instance.PlayerGPS.HasDiscoveredLocation(summary.ID) || discovered || revealUndiscoveredLocations == true;
         }
@@ -1472,19 +1678,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         protected Vector2 GetCoordinates()
         {
-            // string mapName = selectedRegionMapNames[mapIndex];
-            Vector2 origin = new Vector2(mapCenter.X - (dynamicMapWidth * zoomfactor) / 2, mapCenter.Y - (dynamicMapHeight * zoomfactor) / 2);
-            int height = dynamicMapHeight * zoomfactor;
-
-            Vector2 results = Vector2.zero;
-            Vector2 pos = (NativePanel.ScaledMousePosition / (8.0f / zoomfactor));
-
-            results.x = (int)Math.Floor(pos.x + origin.x);
-            results.y = (int)Math.Floor(origin.y + pos.y);
-
-            return results;
+            Vector2 mouse = NativePanel.ScaledMousePosition;
+            return new Vector2(
+                Mathf.Floor(MapOriginX + mouse.x * mapScale),
+                Mathf.Floor(MapOriginY + mouse.y * mapScale));
         }
-
 
         // Check if player mouse over valid location while region selected & not finding location
         protected virtual void UpdateMouseOverLocation()
@@ -1494,53 +1692,42 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             locationSelected = false;
 
-
-            if (lastMousePos.x < 0 ||
-                lastMousePos.x > 320 ||
-                lastMousePos.y < 0 ||
-                lastMousePos.y > 200)
+            if (!MapInputRect.Contains(lastMousePos))
                 return;
 
-            // float scale = GetRegionMapScale(selectedRegion);
             Vector2 coordinates = GetCoordinates();
-            int x = (int)(coordinates.x);
-            int y = (int)(coordinates.y);
+            int x = (int)coordinates.x;
+            int y = (int)coordinates.y;
 
-            // DFPosition relPosition = MapsFile.ConvertToRelative(x, y);
+            mouseOverRegion = GetPoliticValue(x, y, true);
 
-            // int sampleRegion = WorldMaps.GetRelativeTile(x, y);
-            // if (sampleRegion != 31)
-            // {
-                mouseOverRegion = GetPoliticValue(x, y, true);
+            int screenX = Mathf.FloorToInt(lastMousePos.x);
+            int screenY = Mathf.FloorToInt(lastMousePos.y);
+            int offset = (mapViewHeight - 1 - screenY) * travelMapWidth + screenX;
 
-                // currentDFRegion = ConvertWorldMapsToDFRegion(sampleRegion, tilesLoaded);
+            MapSummary summary;
+            if (!screenLocationIndex.TryGetValue(offset, out summary) &&
+                !HasLocation(x, y, out summary))
+                return;
 
-                // if (sampleRegion >= 0 && sampleRegion < MapsFile.TempRegionCount)
-                // {
-                //     mouseOverRegion = sampleRegion;
-                //     return;
-                // }
+            locationSummary = summary;
+            int tileX = summary.TileIndex % MapsFile.TileX;
+            int tileY = summary.TileIndex / MapsFile.TileX;
+            mouseRegion = GetTileData(tileX, tileY).Region;
 
-                if (HasLocation(x, y, out locationSummary))
-                {
-                    // // Debug.Log(x + ", " + y + " has location ID: " + locationSummary.ID + ", MapID: " + locationSummary.MapID + ", MapIndex: " + locationSummary.MapIndex + ", RegionIndex: " + locationSummary.RegionIndex + ", TileIndex: " + locationSummary.TileIndex);
+            if (locationSummary.MapIndex < 0 ||
+                mouseRegion.MapNames == null ||
+                locationSummary.MapIndex >= mouseRegion.MapNames.Length)
+                return;
 
-                    if (locationSummary.MapIndex < 0 || locationSummary.MapIndex >= currentDFRegion[mouseInRelTile].MapNames.Length)
-                        return;
-                    else
-                    {
-                        int index = GetPixelColorIndex(locationSummary.LocationType);
-                        if (index == -1)
-                            return;
+            int colorIndex = GetPixelColorIndex(locationSummary.LocationType);
+            if (colorIndex == -1)
+                return;
 
-                        // Only make location selectable if it is already discovered
-                        if (!checkLocationDiscovered(locationSummary))
-                            return;
+            if (!checkLocationDiscovered(locationSummary))
+                return;
 
-                        locationSelected = true;
-                    }
-                }
-            // }
+            locationSelected = true;
         }
 
         /// <summary>
@@ -1548,182 +1735,36 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         /// </summary>
         protected virtual void UpdateMouseOverTile()
         {
-            if (lastMousePos.x < 0 ||
-                lastMousePos.x > 320 ||
-                lastMousePos.y < 0 ||
-                lastMousePos.y > 200)
+            if (!MapInputRect.Contains(lastMousePos))
                 return;
 
-            // float scale = GetRegionMapScale(selectedRegion);
             Vector2 coordinates = GetCoordinates();
-            int x = (int)(coordinates.x);
-            int y = (int)(coordinates.y);
-            (int, int) tile = (x / MapsFile.TileDim, y / MapsFile.TileDim);
-            // (int, int) tileZero = ((mapCenter.X - zoomfactor * dynamicMapWidth / 2) / MapsFile.TileDim, (mapCenter.Y - zoomfactor * dynamicMapHeight / 2) / MapsFile.TileDim);
-            // (int, int) centralTile = (mapCenter.X / MapsFile.TileDim, mapCenter.Y / MapsFile.TileDim);
-            // // Debug.Log("x: " + x + ", y: " + y + ", tile: " + tile + ", tileZero: " + tileZero + "tilesLoaded: " + tilesLoaded);
-            
-            mouseInRelTile = tile.Item1 - tileZero.Item1 + tilesLoaded.Item2 * (tile.Item2 - tileZero.Item2);
-            return;            
-        }
-
-        /// <summary>
-        /// Converts a certain number of tiles to DFRegion for use in Travel Map.
-        /// <param name="regionSize">Radius of the area to load.
-        protected virtual DFRegion[] ConvertWorldMapsToDFRegion((int, int) regionSize)
-        {
-            int tilesToLoad = regionSize.Item1 * regionSize.Item2;
-
-            // DFPosition center = TravelTimeCalculator.GetPlayerTravelPosition();
-
-            DFRegion[] dfRegion = new DFRegion[tilesToLoad];
-
-            if (tilesToLoad < MapsFile.TileX * MapsFile.TileY)
+            int x = (int)coordinates.x;
+            int y = (int)coordinates.y;
+            if (x < 0 || y < 0 || x >= MapsFile.WorldWidth || y >= MapsFile.WorldHeight)
             {
-                (int, int) centralTile = GetCentralTile();
-                WorldMap tileToLoad;
-                for (int y = 0; y < regionSize.Item2; y++)
-                {
-                    for (int x = 0; x < regionSize.Item1; x++)
-                    {
-                        int index = x + y * regionSize.Item1;
-                        string tileName = ((centralTile.Item1 + (x - regionSize.Item1 / 2)) + (centralTile.Item2 + (y - regionSize.Item2 / 2)) * MapsFile.TileX).ToString("00000");
-                        tileToLoad = JsonConvert.DeserializeObject<WorldMap>(File.ReadAllText(Path.Combine(WorldMaps.locationPath, "map" + tileName + ".json")));
-
-                        dfRegion[index].Name = tileToLoad.Name;
-                        dfRegion[index].LocationCount = tileToLoad.LocationCount;
-                        if (tileToLoad.LocationCount == 0)
-                        {
-                            dfRegion[index].MapNames = new string[0];
-                            dfRegion[index].MapTable = new DFRegion.RegionMapTable[0];
-                            dfRegion[index].MapIdLookup = new Dictionary<ulong, int>();
-                            dfRegion[index].MapNameLookup = new Dictionary<string, int>();
-                        }
-                        else
-                        {
-                            dfRegion[index].MapNames = tileToLoad.MapNames;
-                            dfRegion[index].MapTable = tileToLoad.MapTable;
-                            dfRegion[index].MapIdLookup = tileToLoad.MapIdLookup;
-                            dfRegion[index].MapNameLookup = tileToLoad.MapNameLookup;
-                        }
-                    }
-                }
+                mouseRegion = TravelMapTileData.Empty(0, 0).Region;
+                return;
             }
-            return dfRegion;
-        }
 
-        /// <summary>
-        /// Converts a certain number of tiles to Politic matrix for use in Travel Map.
-        /// <param name="regionSize">Radius of the area to load.
-        protected virtual int[][,] ConvertWorldMapsToPolitic((int, int) regionSize)
-        {
-            int tilesToLoad = regionSize.Item1 * regionSize.Item2;
-
-            // DFPosition center = TravelTimeCalculator.GetPlayerTravelPosition();
-
-            int[][,] politicTiles = new int[tilesToLoad][,];
-            Texture2D textureTile = new Texture2D(MapsFile.TileDim, MapsFile.TileDim);
-
-            if (tilesToLoad < MapsFile.TileX * MapsFile.TileY)
-            {
-                (int, int) centralTile = GetCentralTile();
-                for (int y = 0; y < regionSize.Item2; y++)
-                {
-                    for (int x = 0; x < regionSize.Item1; x++)
-                    {
-                        int index = x + y * regionSize.Item1;
-                        string tileName = "politic_" + (centralTile.Item1 + (x - regionSize.Item1 / 2)) + "_" + (centralTile.Item2 + (y - regionSize.Item2 / 2)) + ".png";
-                        ImageConversion.LoadImage(textureTile, File.ReadAllBytes(Path.Combine(WorldMaps.tilesPath, tileName)));
-                        PoliticData.ConvertToMatrix(textureTile, out int[,] politicMatrix);
-
-                        politicTiles[index] = politicMatrix;
-                    }
-                }
-            }
-            return politicTiles;
-        }
-
-        /// <summary>
-        /// Converts a certain number of tiles to Climate matrix for use in Travel Map.
-        /// <param name="regionSize">Radius of the area to load.
-        protected virtual int[][,] ConvertWorldMapsToClimate((int, int) regionSize)
-        {
-            int tilesToLoad = regionSize.Item1 * regionSize.Item2;
-
-            // DFPosition center = TravelTimeCalculator.GetPlayerTravelPosition();
-
-            int[][,] climateTiles = new int[tilesToLoad][,];
-            Texture2D textureTile = new Texture2D(MapsFile.TileDim, MapsFile.TileDim);
-
-            if (tilesToLoad < MapsFile.TileX * MapsFile.TileY)
-            {
-                (int, int) centralTile = GetCentralTile();
-                for (int y = 0; y < regionSize.Item2; y++)
-                {
-                    for (int x = 0; x < regionSize.Item1; x++)
-                    {
-                        int index = x + y * regionSize.Item1;
-                        string tileName = "climate_" + (centralTile.Item1 + (x - regionSize.Item1 / 2)) + "_" + (centralTile.Item2 + (y - regionSize.Item2 / 2)) + ".png";
-                        ImageConversion.LoadImage(textureTile, File.ReadAllBytes(Path.Combine(WorldMaps.tilesPath, tileName)));
-                        ClimateData.ConvertToMatrix(textureTile, out int[,] climateMatrix);
-
-                        climateTiles[index] = climateMatrix;
-                    }
-                }
-            }
-            return climateTiles;
-        }
-
-        /// <summary>
-        /// Converts a certain number of tiles to Heightmap matrix for use in Travel Map.
-        /// <param name="regionSize">Radius of the area to load.
-        protected virtual byte[][,] ConvertWorldMapsToHeightmap((int, int) regionSize)
-        {
-            int tilesToLoad = regionSize.Item1 * regionSize.Item2;
-
-            // DFPosition center = TravelTimeCalculator.GetPlayerTravelPosition();
-
-            byte[][,] heightmapTiles = new byte[tilesToLoad][,];
-            Texture2D textureTile = new Texture2D(MapsFile.TileDim, MapsFile.TileDim);
-
-            if (tilesToLoad < MapsFile.TileX * MapsFile.TileY)
-            {
-                (int, int) centralTile = GetCentralTile();
-                for (int y = 0; y < regionSize.Item2; y++)
-                {
-                    for (int x = 0; x < regionSize.Item1; x++)
-                    {
-                        int index = x + y * regionSize.Item1;
-                        string tileName = "woods_" + (centralTile.Item1 + (x - regionSize.Item1 / 2)) + "_" + (centralTile.Item2 + (y - regionSize.Item2 / 2)) + ".png";
-                        ImageConversion.LoadImage(textureTile, File.ReadAllBytes(Path.Combine(WorldMaps.tilesPath, tileName)));
-                        WoodsData.ConvertToMatrix(textureTile, out byte[,] heightmapMatrix);
-
-                        heightmapTiles[index] = heightmapMatrix;
-                    }
-                }
-            }
-            return heightmapTiles;
+            mouseRegion = GetTileData(x / MapsFile.TileDim, y / MapsFile.TileDim).Region;
         }
 
         // Check if mouse over a region
         protected virtual void UpdateMouseOverRegion()
         {
+            if (!MapInputRect.Contains(lastMousePos))
+                return;
+
             mouseOverRegion = -1;
 
             Vector2 pos = GetCoordinates();
             int x = (int)pos.x;
             int y = (int)pos.y;
 
-            // int index = (tilesLoaded.Item1 / 2 + 1) + (tilesLoaded.Item2 / 2 * tilesLoaded.Item1);
-            // DFPosition area = new DFPosition(mapCenter.X + x - (zoomedWidth / 2), mapCenter.Y + y - (zoomedHeight / 2));
-
-            int sampleRegion = GetPoliticValue(x, y);
-            if (sampleRegion == 64)
-            {
-                return;
-            }
-
-            mouseOverRegion = sampleRegion;
+            int sampleRegion = GetPoliticValue(x, y, true);
+            if (sampleRegion >= 0)
+                mouseOverRegion = sampleRegion;
         }
 
         // Updates the text label at top of screen
@@ -1737,15 +1778,27 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 Vector2 coordinates = GetCoordinates();
                 int x = (int)(coordinates.x);
                 int y = (int)(coordinates.y);
-                regionLabel.Text = string.Format("{0} : {1}", GetRegionName(GetPoliticValue(x, y, true)), GetLocationNameInCurrentRegion(locationSummary.MapIndex, true));
+                int region = GetPoliticValue(x, y, true);
+                string regionName = region >= 0 && region < WorldData.WorldSetting.RegionNames.Length ? GetRegionName(region) : string.Empty;
+                regionLabel.Text = string.Format("{0} : {1}", regionName, GetLocationNameInCurrentRegion(locationSummary.MapIndex, true));
             }
             // else if (MouseOverOtherRegion)
             //     regionLabel.Text = string.Format(TextManager.Instance.GetLocalizedText("switchToRegion"), GetRegionName(mouseOverRegion));
             else
             {
                 Vector2 mousePos = GetCoordinates();
-                string pos = (mousePos.x + ", " + mousePos.y);
-                regionLabel.Text = string.Format("{0}, {1}", mousePos.x, mousePos.y);
+                int x = (int)mousePos.x;
+                int y = (int)mousePos.y;
+
+                if (DaggerfallUnity.Settings.WorldMapShowCoordinates)
+                {
+                    regionLabel.Text = string.Format("{0}, {1}", x, y);
+                }
+                else
+                {
+                    int region = GetPoliticValue(x, y, true);
+                    regionLabel.Text = region >= 0 && region < WorldData.WorldSetting.RegionNames.Length ? GetRegionName(region) : string.Empty;
+                }
             }
         }
 
@@ -1825,6 +1878,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             popUp.TravelShip = data.travelShip;
 
             UpdateSearchButtons();
+            MarkMapDirty();
         }
         #endregion
 
@@ -1930,12 +1984,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected string[] GetCurrentRegionLocalizedMapNames()
         {
             localizedMapNameLookup.Clear();
-            List<string> localizedNames = new List<string>(currentDFRegion[mouseInRelTile].MapNames.Length);
-            for (int l = 0; l < currentDFRegion[mouseInRelTile].MapNames.Length; l++)
+            DFRegion region = GetSearchRegion();
+            List<string> localizedNames = new List<string>(region.MapNames.Length);
+            HashSet<string> seen = new HashSet<string>();
+            for (int l = 0; l < region.MapNames.Length; l++)
             {
                 // Handle duplicate names in same way as Region.MapNameLookup
-                string name = TextManager.Instance.GetLocalizedLocationName(currentDFRegion[mouseInRelTile].MapTable[l].MapId, currentDFRegion[mouseInRelTile].MapNames[l]);
-                if (!localizedNames.Contains(name))
+                string name = TextManager.Instance.GetLocalizedLocationName(region.MapTable[l].MapId, region.MapNames[l]);
+                if (seen.Add(name))
                 {
                     localizedNames.Add(name);
                     localizedMapNameLookup.Add(name, l);
@@ -1953,12 +2009,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return false;
             }
 
-            if (distanceRegionName != currentDFRegion[mouseInRelTile].Name)
+            DFRegion region = GetSearchRegion();
+            string[] localizedNames = GetCurrentRegionLocalizedMapNames();
+            if (distanceRegionName != region.Name || distance == null)
             {
-                distanceRegionName = currentDFRegion[mouseInRelTile].Name;
+                distanceRegionName = region.Name;
                 distance = DaggerfallDistance.GetDistance();
-                distance.SetDictionary(GetCurrentRegionLocalizedMapNames());
             }
+            distance.SetDictionary(localizedNames);
 
             DistanceMatch[] bestMatches = distance.FindBestMatches(name, maxMatchingResults);
 
@@ -1975,7 +2033,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     continue;
                 }
                 int index = localizedMapNameLookup[match.text];
-                DFRegion.RegionMapTable locationInfo = currentDFRegion[mouseInRelTile].MapTable[index];
+                DFRegion.RegionMapTable locationInfo = region.MapTable[index];
                 DFPosition pos = MapsFile.LongitudeLatitudeToMapPixel((int)locationInfo.Longitude, (int)locationInfo.Latitude);
                 if (HasLocation(pos.X, pos.Y, out findLocationSummary))
                 {
@@ -2033,7 +2091,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 {
                     // Must have called GetCurrentRegionLocalizedMapNames() prior to this point
                     int index = localizedMapNameLookup[locations[i]];
-                    if (GetPixelColorIndex(currentDFRegion[mouseInRelTile].MapTable[index].LocationType) == -1)
+                    if (GetPixelColorIndex(GetSearchRegion().MapTable[index].LocationType) == -1)
                         continue;
                 }
                 locationPicker.ListBox.AddItem(locations[i]);
@@ -2044,7 +2102,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         public void HandleLocationPickEvent(int index, string locationName)
         {
-            if (!RegionSelected || currentDFRegion[mouseInRelTile].LocationCount < 1)
+            if (GetSearchRegion().LocationCount < 1)
                 return;
 
             CloseWindow();
@@ -2081,27 +2139,44 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // if (currentDFRegionIndex == -1)
             //     return string.Empty;
 
-            // Cache the last location index when requested and only update it when index changes
-            if (cacheName && lastQueryLocationIndex == locationIndex)
+            // Cache the last location when requested and only update it when the
+            // location or its tile changes.
+            if (cacheName && lastQueryLocationIndex == locationIndex &&
+                lastQueryLocationTile == locationSummary.TileIndex)
                 return lastQueryLocationName;
 
             // Localized name has first priority if one exists
             string localizedName = TextManager.Instance.GetLocalizedLocationName(locationSummary.ID, string.Empty);
             if (!string.IsNullOrEmpty(localizedName))
+            {
+                lastQueryLocationName = localizedName;
+                lastQueryLocationIndex = locationIndex;
+                lastQueryLocationTile = locationSummary.TileIndex;
                 return localizedName;
+            }
 
             // Get location name from world data replacement if available or fall back to MAPS.BSA cached names
             DFLocation location;
-            if (WorldDataReplacement.GetDFLocationReplacementData(currentDFRegionIndex, locationIndex, out location))
+            if (WorldDataReplacement.GetDFLocationReplacementData(locationSummary.RegionIndex, locationIndex, out location))
             {
                 lastQueryLocationName = location.Name;
                 lastQueryLocationIndex = locationIndex;
+                lastQueryLocationTile = locationSummary.TileIndex;
                 return location.Name;
             }
             else
             {
-                // // Debug.Log("currentDFRegion.Name: " + currentDFRegion[mouseInRelTile].Name + ", mouseInRelTile: " + mouseInRelTile + ", locationSummary.MapIndex: " + locationSummary.MapIndex);
-                return currentDFRegion[mouseInRelTile].MapNames[locationSummary.MapIndex];
+                int tileX = locationSummary.TileIndex % MapsFile.TileX;
+                int tileY = locationSummary.TileIndex / MapsFile.TileX;
+                DFRegion region = GetTileData(tileX, tileY).Region;
+                if (region.MapNames != null && locationSummary.MapIndex >= 0 && locationSummary.MapIndex < region.MapNames.Length)
+                {
+                    lastQueryLocationName = region.MapNames[locationSummary.MapIndex];
+                    lastQueryLocationIndex = locationIndex;
+                    lastQueryLocationTile = locationSummary.TileIndex;
+                    return lastQueryLocationName;
+                }
+                return string.Empty;
             }
         }
 
@@ -2151,151 +2226,102 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         protected virtual void JustifyMapCenter()
         {
-            // Debug.Log("1 - mapCenter: " + mapCenter.X + ", " + mapCenter.Y);
-            // Debug.Log("1 - currentTile: " + GameManager.Instance.PlayerGPS.CurrentTile.Item1 + ", " + GameManager.Instance.PlayerGPS.CurrentTile.Item2);
-            if ((mapCenter.X - (dynamicMapWidth * zoomfactor / 2) - 1) < MapsFile.MinMapPixelX)
-                mapCenter.X = dynamicMapWidth * zoomfactor / 2;
-            else if ((mapCenter.X + (dynamicMapWidth * zoomfactor / 2) + 1) > MapsFile.MaxMapPixelX)
-                mapCenter.X = MapsFile.MaxMapPixelX - (dynamicMapWidth * zoomfactor / 2);
-
-            if ((mapCenter.Y - (dynamicMapHeight * zoomfactor / 2) - 1) < MapsFile.MinMapPixelY)
-                mapCenter.Y = dynamicMapHeight * zoomfactor / 2;
-            else if ((mapCenter.Y + (dynamicMapHeight * zoomfactor / 2) + 1) > MapsFile.MaxMapPixelY)
-                mapCenter.Y = MapsFile.MaxMapPixelY - (dynamicMapHeight * zoomfactor / 2);
-
-            // Debug.Log("2 - mapCenter: " + mapCenter.X + ", " + mapCenter.Y);
-            // Debug.Log("2 - currentTile: " + GameManager.Instance.PlayerGPS.CurrentTile.Item1 + ", " + GameManager.Instance.PlayerGPS.CurrentTile.Item2);
+            ClampMapCenter();
         }
 
         protected virtual void SetupTravelMap()
         {
             selectedRegion = GetPlayerRegion();
-            overworldTexture = new Texture2D(dynamicMapWidth * zoomfactor, dynamicMapHeight * zoomfactor, TextureFormat.ARGB32, false);
-            overworldTexture.filterMode = FilterMode.Point;
-            dynamicTravelMap = new Color32[(dynamicMapWidth * zoomfactor) * (dynamicMapHeight * zoomfactor)];
-            dynamicTravelMap = CreateDynamicTravelMap();
-            overworldTexture.SetPixels32(dynamicTravelMap);
-            overworldTexture.Apply();
+            mouseRegion = GetTileData(mapCenter.X / MapsFile.TileDim, mapCenter.Y / MapsFile.TileDim).Region;
+            RenderMapIfDirty();
             NativePanel.BackgroundTexture = overworldTexture;
-            NativePanel.BackgroundTextureLayout = BackgroundLayout.ScaleToFit;
+            NativePanel.BackgroundTextureLayout = BackgroundLayout.StretchToFill;
         }
 
-        protected virtual Color32[] CreateDynamicTravelMap()
+        protected virtual void RenderBaseMap()
         {
-            int zoomedWidth = dynamicMapWidth * zoomfactor;
-            int zoomedHeight = dynamicMapHeight * zoomfactor;
+            int width = travelMapWidth;
+            int height = mapViewHeight;
+            int originX = MapOriginX;
+            int originY = MapOriginY;
+            bool useBorders = DaggerfallUnity.Settings.WorldMapShowBorders;
+            int actualPolitic = useBorders ? GetPoliticValue(mapCenter.X, mapCenter.Y, true) : -1;
 
-            int index = (tilesLoaded.Item1 / 2 + 1) + (tilesLoaded.Item2 / 2 * tilesLoaded.Item1);
-            int actualPolitic = GetPoliticValue(mapCenter.X, mapCenter.Y, true);
-            Color32[] colours = new Color32[zoomedWidth * zoomedHeight];
-
-            for (int x = 0; x < zoomedWidth; x++)
+            // First pass: terrain and a screen-space region map.
+            for (int y = 0; y < height; y++)
             {
-                for (int y = 0; y < zoomedHeight; y++)
+                int worldY = originY + (int)(y * mapScale);
+                for (int x = 0; x < width; x++)
                 {
-                    DFPosition area = new DFPosition(mapCenter.X + x - (zoomedWidth / 2), mapCenter.Y + y - (zoomedHeight / 2));
-                    index = (area.X / MapsFile.TileDim - tileZero.Item1) + (area.Y / MapsFile.TileDim - tileZero.Item2) * tilesLoaded.Item1;
-                    // Debug.Log("index: " + index + "mapCenter: (" + mapCenter.X + ", " + mapCenter.Y + "), area: " + area + ", tileZero: " + tileZero + ", currentHeightmap.Length: " + currentHeightmap.Length);
-                    byte value = currentHeightmap[index][(mapCenter.X + x - (zoomedWidth / 2)) % MapsFile.TileDim, (mapCenter.Y + y - (zoomedHeight / 2)) % MapsFile.TileDim];
+                    int worldX = originX + (int)(x * mapScale);
+                    int index = y * width + x;
                     int terrain;
-                    Color32 colour;
-                    MapSummary location;
 
-                    if (value < 3)
+                    if (worldX < 0 || worldY < 0 || worldX >= MapsFile.WorldWidth || worldY >= MapsFile.WorldHeight)
+                    {
                         terrain = -1;
+                        borderLandBuffer[index] = false;
+                        borderRegionBuffer[index] = -1;
+                    }
+                    else
+                    {
+                        int value = GetHeightValue(worldX, worldY);
+                        terrain = value < 3 ? -1 : value;
+                        borderLandBuffer[index] = value > 3;
+                        borderRegionBuffer[index] = useBorders ? GetPoliticValue(worldX, worldY, true) : -1;
+                    }
 
-                    else if (IsBorderPixel(area.X, area.Y, actualPolitic))
-                        terrain = -2;
-
-                    else terrain = value;
-
-                    colour = GetElevationColour(terrain);
-                    colours[(zoomedHeight - 1 - y) * zoomedWidth + x] = colour;
+                    dynamicTravelMap[(height - 1 - y) * width + x] = GetElevationColour(terrain);
                 }
             }
 
-            return colours;
-        }
-
-        protected virtual bool IsBorderPixel(int x, int y, int actualPolitic)
-        {
-            int index = (x / MapsFile.TileDim - tileZero.Item1) + (y / MapsFile.TileDim - tileZero.Item2) * tilesLoaded.Item1;
-            int politicIndex = GetPoliticValue(x, y, true);
-            // // Debug.Log("x: " + x + ", y: " + y + ", index: " + index);
-            int modIndex;
-
-            for (int i = -1; i < 2; i++)
+            // Second pass: mark a pixel as border when any adjacent screen
+            // pixel belongs to another region. This avoids the gaps produced by
+            // sampling a fixed world-space border mask at different zooms.
+            if (useBorders)
             {
-                for (int j = -1; j < 2; j++)
+                for (int y = 0; y < height; y++)
                 {
-                    x %= MapsFile.TileDim;
-                    y %= MapsFile.TileDim;
-                    int X = x + i;
-                    int Y = y + j;
-
-                    if ((i == 0 && j == 0) || 
-                        (X < 0 && index % tilesLoaded.Item1 == 0) || 
-                        (X >= MapsFile.TileDim && index % tilesLoaded.Item1 == tilesLoaded.Item1 - 1) ||
-                        (Y < 0 && index / tilesLoaded.Item1 == 0) ||
-                        (Y >= MapsFile.TileDim && index / tilesLoaded.Item1 == tilesLoaded.Item2 - 1))
-                        continue;
-
-                    modIndex = FixXY(X, Y, index, out X, out Y);
-
-                    int comparedPoliticIndex = currentPolitic[modIndex][X, Y] - 128;
-
-                    if (politicIndex != comparedPoliticIndex && 
-                        politicIndex != actualPolitic &&
-                        (currentHeightmap[index][x, y] > 3) && 
-                        (currentHeightmap[modIndex][X, Y] > 3))
+                    for (int x = 0; x < width; x++)
                     {
-                        // // Debug.Log("politicIndex: " + politicIndex + ", comparedPoliticIndex: " + comparedPoliticIndex + "; returning TRUE");
-                        return true;
+                        int index = y * width + x;
+                        int region = borderRegionBuffer[index];
+                        if (!borderLandBuffer[index] || region == -1 || region == actualPolitic)
+                            continue;
+
+                        bool border = false;
+                        for (int oy = -1; oy <= 1 && !border; oy++)
+                        {
+                            int ny = y + oy;
+                            if (ny < 0 || ny >= height)
+                                continue;
+
+                            for (int ox = -1; ox <= 1; ox++)
+                            {
+                                if (ox == 0 && oy == 0)
+                                    continue;
+
+                                int nx = x + ox;
+                                if (nx < 0 || nx >= width)
+                                    continue;
+
+                                int nindex = ny * width + nx;
+                                if (borderLandBuffer[nindex] && borderRegionBuffer[nindex] != region)
+                                {
+                                    border = true;
+                                    break;
+                                }
+                            }
+                        }
+
+                        if (border)
+                            dynamicTravelMap[(height - 1 - y) * width + x] = GetElevationColour(-2);
                     }
                 }
             }
-            return false;
-        }
 
-        protected virtual int FixXY(int x, int y, int index, out int X, out int Y)
-        {
-            X = x;
-            Y= y;
-
-            if (x < 0)
-            {
-                X = MapsFile.TileDim - 1;
-                index--;
-            }
-            else if (x >= MapsFile.TileDim)
-            {
-                X = 0;
-                index++;
-            }
-            if (y < 0)
-            {
-                Y = MapsFile.TileDim - 1;
-                index -= tilesLoaded.Item1;
-            }
-            else if (y >= MapsFile.TileDim)
-            {
-                Y = 0;
-                index += tilesLoaded.Item1;
-            }
-
-            return index;
-        }
-
-        protected virtual int GetPoliticValue(int x, int y, bool convertToRegionIndex = false)
-        {
-            (int, int) tile = (x / MapsFile.TileDim, y / MapsFile.TileDim);
-            // // Debug.Log("tile: " + tile + ", tileZero: " + tileZero + ", tilesLoaded: " + tilesLoaded);
-            int index = (tile.Item1 - tileZero.Item1) + (tile.Item2 - tileZero.Item2) * tilesLoaded.Item1;
-            if (index < 0 || index >= currentPolitic.Length)
-                return -1;
-            if (convertToRegionIndex)
-                return currentPolitic[index][x % MapsFile.TileDim, y % MapsFile.TileDim] - 128;
-            else return currentPolitic[index][x % MapsFile.TileDim, y % MapsFile.TileDim];
+            overworldTexture.SetPixels32(dynamicTravelMap);
+            overworldTexture.Apply(false);
         }
 
         // protected virtual int GetRelIndex(int x, int y)
@@ -2484,5 +2510,40 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         }
 
         #endregion
+    }
+
+    public class TravelMapTileData
+    {
+        public int TileX;
+        public int TileY;
+        public int[,] Politic;
+        public int[,] Climate;
+        public byte[,] Height;
+        public DFRegion Region;
+        public bool HasPolitic;
+        public bool HasClimate;
+        public bool HasHeight;
+        public long LastAccess;
+
+        public static TravelMapTileData Empty(int tileX, int tileY)
+        {
+            return new TravelMapTileData
+            {
+                TileX = tileX,
+                TileY = tileY,
+                Politic = new int[MapsFile.TileDim, MapsFile.TileDim],
+                Climate = new int[MapsFile.TileDim, MapsFile.TileDim],
+                Height = new byte[MapsFile.TileDim, MapsFile.TileDim],
+                Region = new DFRegion
+                {
+                    Name = string.Empty,
+                    LocationCount = 0,
+                    MapNames = new string[0],
+                    MapTable = new DFRegion.RegionMapTable[0],
+                    MapIdLookup = new Dictionary<ulong, int>(),
+                    MapNameLookup = new Dictionary<string, int>(),
+                },
+            };
+        }
     }
 }

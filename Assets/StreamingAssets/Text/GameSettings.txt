@@ -95,7 +95,7 @@ dungeonExitWagonPromptInfo,                         Prompt for wagon access on d
 travelMapLocationsOutline,                          Outline regional map locations
 travelMapLocationsOutlineInfo,                      Draw an outline around locations on regional maps to improve visibility
 vanillaMapAccess,                                   Classic map access
-vanillaMapAccessInfo,                               Open the local map in towns without needing a town map or Settlement skill
+vanillaMapAccessInfo,                               Open the local map in towns without a town map or Settlement skill.
 guildQuestListBox,                                  Guild quest player selection
 guildQuestListBoxInfo,                              Presents eligible guild quests in a list box
 bowLeftHandWithSwitching,                           Equip bows in left hand only
