@@ -521,7 +521,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (WorldMaps.regionTiles == null || WorldMaps.regionTiles.Count == 0 ||
                 WorldMaps.mapDict == null || WorldMaps.mapDict.Count == 0)
             {
-                startingData.primaryPosition = new DFPosition(732, 2271);
+                startingData.primaryPosition = new DFPosition(10668, 4285);
                 startingData.startsFromPrimary = true;
                 startingData.startingHouse = false;
                 return startingData;
@@ -919,8 +919,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
                 else
                 {
-                    startingData.primaryPosition.X = 732;
-                    startingData.primaryPosition.Y = 2271;
+                    startingData.primaryPosition.X = 10668;
+                    startingData.primaryPosition.Y = 4285;
                     startingData.startsFromPrimary = true;
                     startingData.startingHouse = false;
                 }
