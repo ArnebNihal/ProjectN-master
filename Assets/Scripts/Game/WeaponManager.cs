@@ -703,6 +703,15 @@ namespace DaggerfallWorkshop.Game
             if (usingRightHand && holdingShield)
                 return;
 
+            // Do not switch to a hand that has no weapon. This can happen
+            // immediately after character creation or when the left hand is
+            // empty and caused a null dereference in the original code.
+            if (currentLeftHandWeapon == null)
+            {
+                usingRightHand = true;
+                return;
+            }
+
             usingRightHand = !usingRightHand;
             if (usingRightHand)
             {
