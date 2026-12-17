@@ -700,11 +700,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         protected virtual void UpdateMapScaleLimits()
         {
-            // Match the old map's maximum viewport. The old renderer showed a
-            // 4000x2500 world crop at its furthest zoom, stretched to 320x200.
-            // Keeping the same view size avoids both letterboxing and loading
-            // a much larger overview view than the original map needed.
-            maxMapScale = overviewAvailable ? 12.5f : 2f;
+            // Allow zooming out far enough to show the entire current world.
+            // The old 12.5 limit only covered a 4000x2500 crop, which is too
+            // small for the full 27008x13504 map.
+            float worldFitScale = Mathf.Max(
+                (float)MapsFile.WorldWidth / travelMapWidth,
+                (float)MapsFile.WorldHeight / mapViewHeight);
+            maxMapScale = overviewAvailable ? Mathf.Max(12.5f, worldFitScale) : 2f;
             minMapScale = 0.125f;
             mapScale = Mathf.Clamp(mapScale, minMapScale, maxMapScale);
         }
