@@ -389,6 +389,15 @@ namespace DaggerfallWorkshop
                     found = true;
             }
 
+            // Look for the project-root GameFiles folder next to Assets (editor)
+            // or next to the player executable (standalone builds).
+            if (Application.isPlaying && !found)
+            {
+                path = TestArena2Exists(Path.Combine(Application.dataPath, "..", "GameFiles"));
+                if (!string.IsNullOrEmpty(path))
+                    found = true;
+            }
+
             // Finally, look for arena2 folder in StreamingAssets/GameFiles
             if (Application.isPlaying && !found)
             { 
