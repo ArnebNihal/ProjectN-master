@@ -532,8 +532,13 @@ namespace DaggerfallConnect.Arena2
                     DFRegion.RegionMapTable mapTable = dfRegion.MapTable[location];
                     summary.ID = mapTable.MapId;
                     summary.MapID = mapTable.MapId;
-                    // summary.MapID = WorldMaps.WorldMap[region].Locations[location].Exterior.RecordElement.Header.LocationId;
-                    summary.RegionIndex = Array.IndexOf(WorldData.WorldSetting.RegionNames, WorldMaps.WorldMap[region].Locations[location].RegionName);
+                    // Marker-only location data has MapTable entries but no
+                    // DFLocation records yet. Fall back to -1 instead of
+                    // indexing an empty Locations array while loading.
+                    summary.RegionIndex = -1;
+                    DFLocation[] tileLocations = WorldMaps.WorldMap[region].Locations;
+                    if (tileLocations != null && location < tileLocations.Length)
+                        summary.RegionIndex = Array.IndexOf(WorldData.WorldSetting.RegionNames, tileLocations[location].RegionName);
                     summary.TileIndex = int.Parse(dfRegion.Name);
                     summary.MapIndex = location;
 
