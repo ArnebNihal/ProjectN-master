@@ -375,7 +375,10 @@ namespace DaggerfallWorkshop.Game.Entity
             uint gameMinutes = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToClassicDaggerfallTime();
             if (gameMinutes < lastGameMinutes)
             {
-                throw new Exception(string.Format("lastGameMinutes {0} greater than gameMinutes: {1}", lastGameMinutes, gameMinutes));
+                // Time can move backwards when loading an older save or after correcting date/time calculations.
+                // Re-sync instead of throwing every frame.
+                lastGameMinutes = gameMinutes;
+                return;
             }
 
             // Wait until game has started and the game time has been set.
@@ -819,6 +822,7 @@ namespace DaggerfallWorkshop.Game.Entity
             rentedRooms.Clear();
             crimeCommitted = Crimes.None;
             DaedraSummonDay = DaedraSummonIndex = 0;
+            lastGameMinutes = 0;
             if (skillUses != null)
                 System.Array.Clear(skillUses, 0, skillUses.Length);
 

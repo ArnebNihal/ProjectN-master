@@ -12,6 +12,7 @@ accessibility,                                      Accessibility
 
 game,                                               Game
 controls,                                           Controls
+rations,                                            Rations & Water
 audio,                                              Audio
 spells,                                             Spells
 tooltips,                                           Tooltips
@@ -27,6 +28,10 @@ dungeonmicromap,                                 	Dungeon Micro-Map
 
 startInDungeon,                                     Start In Dungeon
 startInDungeonInfo,                                 Start new game inside the first dungeon
+enableRations,                                      Enable Rations & Water
+enableRationsInfo,                                  Give starting rations and a waterskin and enable hunger, ration, thirst, and waterskin systems
+autoEatRations,                                     Auto Rations & Water
+autoEatRationsInfo,                                 Automatically eat rations when starving and drink from your waterskin when thirsty (requires Enable Rations & Water)
 smallerDungeons,                                    Smaller Dungeons
 smallerDungeonsInfo,                                Random dungeons will have only one interior block and four border blocks
 randomDungeonTextures,                              Dungeon Textures

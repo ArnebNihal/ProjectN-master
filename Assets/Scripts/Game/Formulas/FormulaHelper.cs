@@ -1494,13 +1494,16 @@ namespace DaggerfallWorkshop.Game.Formulas
             {
                 criticalStrikeSuccessful = true;
 
-                if (weapon.GetWeaponSkillID() == DFCareer.Skills.LongBlade)
-                    damageMod = damageMod * 13 / 10;
-                else if (weapon.GetWeaponSkillID() == DFCareer.Skills.Axe ||
-                         weapon.GetWeaponSkillID() == DFCareer.Skills.Archery)
-                    damageMod = damageMod * 15 / 10;
-                else if (weapon.GetWeaponSkillID() == DFCareer.Skills.BluntWeapon)
-                    damageMod = damageMod * 2;
+                if (weapon != null)
+                {
+                    if (weapon.GetWeaponSkillID() == DFCareer.Skills.LongBlade)
+                        damageMod = damageMod * 13 / 10;
+                    else if (weapon.GetWeaponSkillID() == DFCareer.Skills.Axe ||
+                             weapon.GetWeaponSkillID() == DFCareer.Skills.Archery)
+                        damageMod = damageMod * 15 / 10;
+                    else if (weapon.GetWeaponSkillID() == DFCareer.Skills.BluntWeapon)
+                        damageMod = damageMod * 2;
+                }
 
                 if (attacker is EnemyEntity)
                 {
@@ -1759,7 +1762,7 @@ namespace DaggerfallWorkshop.Game.Formulas
                 amount = damage / resilienceFactor;
             }
             else{
-                resilienceFactor = GetWeaponResilience(weapon);
+                resilienceFactor = weapon != null ? GetWeaponResilience(weapon) : 10;
                 amount = damage * resilienceFactor;
             }
                 
@@ -1773,6 +1776,9 @@ namespace DaggerfallWorkshop.Game.Formulas
 
         public static int GetWeaponResilience(DaggerfallUnityItem weapon)
         {
+            if (weapon == null)
+                return 10;
+
             switch (weapon.GetWeaponSkillID())
             {
                 case DFCareer.Skills.ShortBlade:

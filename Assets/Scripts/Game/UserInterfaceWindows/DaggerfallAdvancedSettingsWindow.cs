@@ -87,6 +87,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         // GamePlay
         Checkbox startInDungeon;
+        Checkbox enableRations;
+        Checkbox autoEatRations;
         Checkbox smallerDungeons;
         HorizontalSlider randomDungeonTextures;
         HorizontalSlider cameraRecoilStrength;
@@ -273,6 +275,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             musicVolume.DisplayUnits = 100;
             musicVolume.OnScroll += MusicVolume_OnScroll;
 
+            // Rations
+            AddSectionTitle(rightPanel, "rations");
+            enableRations = AddCheckbox(rightPanel, "enableRations", DaggerfallUnity.Settings.EnableRations);
+            autoEatRations = AddCheckbox(rightPanel, "autoEatRations", DaggerfallUnity.Settings.AutoEatRations);
+            enableRations.OnToggleState += EnableRations_OnToggleState;
+            EnableRations_OnToggleState();
+
             // Spells
             AddSectionTitle(rightPanel, "spells");
             spellLighting = AddCheckbox(rightPanel, "spellLighting", DaggerfallUnity.Settings.EnableSpellLighting);
@@ -438,6 +447,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 DaggerfallUnity.Settings.WeaponAttackThreshold = Mathf.Clamp(weaponAttackThresholdValue, 0.001f, 1.0f);
             DaggerfallUnity.Settings.BowDrawback = bowDrawback.IsChecked;
             DaggerfallUnity.Settings.ToggleSneak = toggleSneak.IsChecked;
+            DaggerfallUnity.Settings.EnableRations = enableRations.IsChecked;
+            DaggerfallUnity.Settings.AutoEatRations = autoEatRations.IsChecked;
 
             DaggerfallUnity.Settings.AlternateMusic = alternateMusic.IsChecked;
             DaggerfallUnity.Settings.SoundVolume = soundVolume.GetValue() / 100f;
@@ -822,6 +833,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         private void QualityLevel_OnScroll()
         {
             applyScreenChanges = true;
+        }
+
+        private void EnableRations_OnToggleState()
+        {
+            autoEatRations.Enabled = enableRations.IsChecked;
         }
 
         private void Fullscreen_OnToggleState()

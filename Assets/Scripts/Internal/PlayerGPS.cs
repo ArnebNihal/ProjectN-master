@@ -56,7 +56,7 @@ namespace DaggerfallWorkshop
         string regionName;
         bool hasCurrentLocation;
         bool isPlayerInLocationRect;
-        DFRegion.LocationTypes currentLocationType;
+        DFRegion.LocationTypes currentLocationType = DFRegion.LocationTypes.None;
 
         int locationWorldRectMinX;
         int locationWorldRectMaxX;
@@ -411,6 +411,7 @@ namespace DaggerfallWorkshop
         void ResetState()
         {
             isPlayerInLocationRect = false;
+            currentLocationType = DFRegion.LocationTypes.None;
         }
 
         #endregion
@@ -732,14 +733,26 @@ namespace DaggerfallWorkshop
             MapSummary mapSummary;
             if (WorldMaps.HasLocation(x, y, out mapSummary))
             {
-                currentLocation = WorldMaps.GetLocation(WorldMaps.GetRelativeTile(x, y), mapSummary.MapIndex);
-                hasCurrentLocation = true;
-                CalculateWorldLocationRect();
+                DFLocation location = WorldMaps.GetLocation(WorldMaps.GetRelativeTile(x, y), mapSummary.MapIndex);
+                if (location.Loaded)
+                {
+                    currentLocation = location;
+                    hasCurrentLocation = true;
+                    CalculateWorldLocationRect();
+                }
+                else
+                {
+                    currentLocation = new DFLocation();
+                    hasCurrentLocation = false;
+                    currentLocationType = DFRegion.LocationTypes.None;
+                    ClearWorldLocationRect();
+                }
             }
             else
             {
                 currentLocation = new DFLocation();
                 hasCurrentLocation = false;
+                currentLocationType = DFRegion.LocationTypes.None;
                 ClearWorldLocationRect();
             }
 

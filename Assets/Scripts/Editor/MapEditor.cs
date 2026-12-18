@@ -2184,7 +2184,7 @@ namespace MapEditor
                     climate.WorldClimate = 233;
                     climate.ClimateType = (DFLocation.ClimateBaseType)1100;
                     climate.NatureSet = (DFLocation.ClimateTextureSet)1030;
-                    climate.GroundArchive = 402;
+                    climate.GroundArchive = 302;
                     climate.NatureArchive = 1030;
                     climate.SkyBase = 24;
                     climate.People = (FactionFile.FactionRaces)3;

@@ -561,9 +561,6 @@ namespace DaggerfallWorkshop.Utility
             Texture2D atlasAlbedoMap = new Texture2D(settings.atlasMaxSize, settings.atlasMaxSize, ParseTextureFormat(alphaTextureFormat), MipMaps);
             Rect[] rects = atlasAlbedoMap.PackTextures(albedoTextures.ToArray(), settings.atlasPadding, settings.atlasMaxSize, !stayReadable);
 
-            if (settings.archive >= 1000)
-                rects = GetCustomRects(textureFile);
-
             // Pack normal textures into atlas
             Texture2D atlasNormalMap = null;
             if (hasNormalMaps)
@@ -611,23 +608,6 @@ namespace DaggerfallWorkshop.Utility
             results.isEmissive = hasEmissionMaps;
 
             return results;
-        }
-
-        public Rect[] GetCustomRects(TextureFile textureFile)
-        {
-            List<Rect> rects = new List<Rect>();
-            for (int i = 0; i < textureFile.RecordCount; i++)
-            {
-                DFSize size = textureFile.GetSize(i);
-                if (textureFile.GetFrameCount(i) <= 0)
-                    rects.Add(new Rect(0, 0, size.Width, size.Height));
-                else
-                {
-                    for (int j = 0; j < textureFile.GetFrameCount(i); j++)
-                        rects.Add(new Rect(0, 0, size.Width, size.Height));
-                }
-            }
-            return rects.ToArray();
         }
 
         ///// <summary>

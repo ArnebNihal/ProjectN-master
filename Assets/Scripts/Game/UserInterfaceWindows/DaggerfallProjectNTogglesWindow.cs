@@ -9,6 +9,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
     public class DaggerfallProjectNTogglesWindow : DaggerfallPopupWindow
     {
         protected Panel togglesPanel;
+        protected Panel mapPage;
+        protected Panel rationsPage;
+        protected Button mapTabButton;
+        protected Button rationsTabButton;
         protected Checkbox projectNMap;
         protected Checkbox explorerMap;
         protected Checkbox performanceDetail;
@@ -18,6 +22,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected Checkbox showOutlines;
         protected Checkbox showCoordinates;
         protected Checkbox vanillaMapAccess;
+        protected Checkbox enableRations;
+        protected Checkbox autoRations;
 
         public DaggerfallProjectNTogglesWindow(IUserInterfaceManager uiManager, IUserInterfaceWindow previousWindow = null)
             : base(uiManager, previousWindow)
@@ -44,39 +50,58 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             title.HorizontalAlignment = HorizontalAlignment.Center;
             title.ShadowPosition = Vector2.zero;
 
+            mapTabButton = AddTabButton(10, 18, "Map");
+            rationsTabButton = AddTabButton(74, 18, "Rations");
+            mapTabButton.OnMouseClick += MapTabButton_OnMouseClick;
+            rationsTabButton.OnMouseClick += RationsTabButton_OnMouseClick;
+
+            mapPage = AddPage();
+            rationsPage = AddPage();
+            rationsPage.Enabled = false;
+
             // World map mode
-            AddSectionLabel("World Map", 10, 18);
-            projectNMap = AddCheckbox(10, 32, "ProjectN", DaggerfallUnity.Settings.WorldMapSystem == 0);
-            explorerMap = AddCheckbox(10, 44, "Explorer", DaggerfallUnity.Settings.WorldMapSystem == 1);
-            AddInfoLabel("ProjectN shows discovered locations. Explorer shows every location.", 10, 56, 140);
+            AddSectionLabel(mapPage, "World Map", 10, 18);
+            projectNMap = AddCheckbox(mapPage, 10, 32, "ProjectN", DaggerfallUnity.Settings.WorldMapSystem == 0);
+            explorerMap = AddCheckbox(mapPage, 10, 44, "Explorer", DaggerfallUnity.Settings.WorldMapSystem == 1);
+            AddInfoLabel(mapPage, "ProjectN shows discovered locations. Explorer shows every location.", 10, 56, 140);
             projectNMap.OnToggleState += ProjectNMap_OnToggleState;
             explorerMap.OnToggleState += ExplorerMap_OnToggleState;
 
             // Detail level
-            AddSectionLabel("Map Detail", 10, 78);
-            performanceDetail = AddCheckbox(10, 92, "Performance", DaggerfallUnity.Settings.WorldMapDetailThreshold < 0.9f);
-            balancedDetail = AddCheckbox(10, 104, "Balanced", DaggerfallUnity.Settings.WorldMapDetailThreshold >= 0.9f && DaggerfallUnity.Settings.WorldMapDetailThreshold < 1.5f);
-            highDetail = AddCheckbox(10, 116, "High", DaggerfallUnity.Settings.WorldMapDetailThreshold >= 1.5f);
-            AddInfoLabel("Performance loads fewer tiles. High is sharper but loads more detail.", 10, 128, 140);
+            AddSectionLabel(mapPage, "Map Detail", 10, 78);
+            performanceDetail = AddCheckbox(mapPage, 10, 92, "Performance", DaggerfallUnity.Settings.WorldMapDetailThreshold < 0.9f);
+            balancedDetail = AddCheckbox(mapPage, 10, 104, "Balanced", DaggerfallUnity.Settings.WorldMapDetailThreshold >= 0.9f && DaggerfallUnity.Settings.WorldMapDetailThreshold < 1.5f);
+            highDetail = AddCheckbox(mapPage, 10, 116, "High", DaggerfallUnity.Settings.WorldMapDetailThreshold >= 1.5f);
+            AddInfoLabel(mapPage, "Performance loads fewer tiles. High is sharper but loads more detail.", 10, 128, 140);
             performanceDetail.OnToggleState += PerformanceDetail_OnToggleState;
             balancedDetail.OnToggleState += BalancedDetail_OnToggleState;
             highDetail.OnToggleState += HighDetail_OnToggleState;
 
             // Display options
-            AddSectionLabel("Display", 160, 18);
-            showBorders = AddCheckbox(160, 32, "Region borders", DaggerfallUnity.Settings.WorldMapShowBorders);
-            showOutlines = AddCheckbox(160, 44, "Location outlines", DaggerfallUnity.Settings.TravelMapLocationsOutline);
-            showCoordinates = AddCheckbox(160, 56, "Cursor coordinates", DaggerfallUnity.Settings.WorldMapShowCoordinates);
-            AddInfoLabel("Borders show political boundaries. Coordinates replace the region label.", 160, 68, 140);
+            AddSectionLabel(mapPage, "Display", 160, 18);
+            showBorders = AddCheckbox(mapPage, 160, 32, "Region borders", DaggerfallUnity.Settings.WorldMapShowBorders);
+            showOutlines = AddCheckbox(mapPage, 160, 44, "Location outlines", DaggerfallUnity.Settings.TravelMapLocationsOutline);
+            showCoordinates = AddCheckbox(mapPage, 160, 56, "Cursor coordinates", DaggerfallUnity.Settings.WorldMapShowCoordinates);
+            AddInfoLabel(mapPage, "Borders show political boundaries. Coordinates replace the region label.", 160, 68, 140);
 
             // Local map options
-            AddSectionLabel("Local Map", 160, 100);
+            AddSectionLabel(mapPage, "Local Map", 160, 100);
             vanillaMapAccess = AddCheckbox(
+                mapPage,
                 160,
                 114,
                 TextManager.Instance.GetText("GameSettings", "vanillaMapAccess"),
                 DaggerfallUnity.Settings.VanillaMapAccess);
-            AddInfoLabel(TextManager.Instance.GetText("GameSettings", "vanillaMapAccessInfo"), 160, 126, 140);
+            AddInfoLabel(mapPage, TextManager.Instance.GetText("GameSettings", "vanillaMapAccessInfo"), 160, 126, 140);
+
+            // Ration and water options
+            AddSectionLabel(rationsPage, "Rations & Water", 10, 18);
+            enableRations = AddCheckbox(rationsPage, 10, 34, "Enable Rations & Water", DaggerfallUnity.Settings.EnableRations);
+            autoRations = AddCheckbox(rationsPage, 10, 48, "Auto Rations & Water", DaggerfallUnity.Settings.AutoEatRations);
+            AddInfoLabel(rationsPage, "Enable Rations & Water gives starting rations and a waterskin and enables hunger, ration, thirst, and waterskin systems. Auto Rations & Water eats rations when starving and drinks from your waterskin when thirsty.", 10, 64, 280);
+            enableRations.OnToggleState += EnableRations_OnToggleState;
+            EnableRations_OnToggleState();
+            SelectTab(true);
 
             Button closeButton = new Button();
             closeButton.Size = new Vector2(30, 10);
@@ -88,40 +113,87 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             togglesPanel.Components.Add(closeButton);
         }
 
-        Checkbox AddCheckbox(int x, int y, string label, bool isChecked)
+        Button AddTabButton(int x, int y, string label)
         {
-            Checkbox checkbox = DaggerfallUI.AddCheckbox(new Vector2(x, y), isChecked, togglesPanel);
+            Button button = new Button();
+            button.Size = new Vector2(60, 10);
+            button.Position = new Vector2(x, y);
+            button.BackgroundColor = new Color(0.18f, 0.18f, 0.18f, 1f);
+            button.Outline.Enabled = true;
+            button.Label.Text = label;
+            button.Label.TextColor = DaggerfallUI.DaggerfallDefaultTextColor;
+            button.Label.ShadowPosition = Vector2.zero;
+            togglesPanel.Components.Add(button);
+            return button;
+        }
+
+        Panel AddPage()
+        {
+            Panel page = new Panel();
+            page.Position = new Vector2(0, 28);
+            page.Size = new Vector2(310, 150);
+            page.BackgroundColor = Color.clear;
+            togglesPanel.Components.Add(page);
+            return page;
+        }
+
+        Checkbox AddCheckbox(Panel page, int x, int y, string label, bool isChecked)
+        {
+            Checkbox checkbox = DaggerfallUI.AddCheckbox(new Vector2(x, y), isChecked, page);
             checkbox.Label.Text = label;
             checkbox.Label.TextColor = DaggerfallUI.DaggerfallDefaultTextColor;
             checkbox.Label.ShadowPosition = Vector2.zero;
             return checkbox;
         }
 
-        void AddSectionLabel(string text, int x, int y)
+        void AddSectionLabel(Panel page, string text, int x, int y)
         {
             TextLabel label = DaggerfallUI.AddTextLabel(
                 DaggerfallUI.DefaultFont,
                 new Vector2(x, y),
                 text,
-                togglesPanel);
+                page);
             label.TextColor = DaggerfallUI.DaggerfallDefaultTextColor;
             label.ShadowPosition = Vector2.zero;
             label.TextScale = 0.85f;
         }
 
-        void AddInfoLabel(string text, int x, int y, int maxWidth)
+        void AddInfoLabel(Panel page, string text, int x, int y, int maxWidth)
         {
             TextLabel label = DaggerfallUI.AddTextLabel(
                 DaggerfallUI.DefaultFont,
                 new Vector2(x, y),
                 text,
-                togglesPanel);
+                page);
             label.TextColor = new Color(0.75f, 0.75f, 0.75f, 1f);
             label.ShadowPosition = Vector2.zero;
             label.TextScale = 0.66f;
             label.WrapText = true;
             label.WrapWords = true;
             label.MaxWidth = maxWidth;
+        }
+
+        void MapTabButton_OnMouseClick(BaseScreenComponent sender, Vector2 position)
+        {
+            SelectTab(true);
+        }
+
+        void RationsTabButton_OnMouseClick(BaseScreenComponent sender, Vector2 position)
+        {
+            SelectTab(false);
+        }
+
+        void SelectTab(bool mapSelected)
+        {
+            mapPage.Enabled = mapSelected;
+            rationsPage.Enabled = !mapSelected;
+            mapTabButton.BackgroundColor = mapSelected ? new Color(0.25f, 0.45f, 0.25f, 1f) : new Color(0.18f, 0.18f, 0.18f, 1f);
+            rationsTabButton.BackgroundColor = mapSelected ? new Color(0.18f, 0.18f, 0.18f, 1f) : new Color(0.25f, 0.45f, 0.25f, 1f);
+        }
+
+        void EnableRations_OnToggleState()
+        {
+            autoRations.Enabled = enableRations.IsChecked;
         }
 
         void ProjectNMap_OnToggleState()
@@ -181,6 +253,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 DaggerfallUnity.Settings.WorldMapShowCoordinates = showCoordinates.IsChecked;
             if (vanillaMapAccess != null)
                 DaggerfallUnity.Settings.VanillaMapAccess = vanillaMapAccess.IsChecked;
+            if (enableRations != null)
+                DaggerfallUnity.Settings.EnableRations = enableRations.IsChecked;
+            if (autoRations != null)
+                DaggerfallUnity.Settings.AutoEatRations = autoRations.IsChecked;
 
             DaggerfallUnity.Settings.SaveSettings();
         }

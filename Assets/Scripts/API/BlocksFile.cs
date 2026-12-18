@@ -284,7 +284,20 @@ namespace DaggerfallConnect.Arena2
             // if (blockIndex != -1)
             //     return blockIndex;
 
-            // Otherwise find and store index by searching for name
+            // Prefer an exact block name match. Characters other than 0-3 in the
+            // fourth position identify distinct block variants (e.g. RES!0020,
+            // RES#0020, RES$0020), not rotations of the same block.
+            for (int i = 0; i < Count; i++)
+            {
+                string blockName = GetBlockName(i);
+                if (blockName == name)
+                {
+                    blockNameLookup.Add(name, i);
+                    return i;
+                }
+            }
+
+            // Otherwise find base block and rotation by prefix/suffix
             for (int i = 0; i < Count; i++)
             {
                 string blockName = GetBlockName(i);

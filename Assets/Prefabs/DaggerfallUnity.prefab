@@ -112,7 +112,7 @@ MonoBehaviour:
     Minute: 0
     Second: 0
   RaiseTimeInSeconds: 0
-  TimeScale: 12
+  TimeScale: 1
   ShowDebugString: 0
 --- !u!114 &11400000
 MonoBehaviour:

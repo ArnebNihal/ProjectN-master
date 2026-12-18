@@ -14,8 +14,10 @@ using DaggerfallConnect;
 using DaggerfallConnect.Arena2;
 using DaggerfallConnect.Utility;
 using DaggerfallWorkshop.Utility;
+using Unity.Burst;
 using Unity.Jobs;
 using Unity.Collections;
+using System.Collections.Generic;
 using DaggerfallWorkshop.Game;
 
 namespace DaggerfallWorkshop
@@ -42,6 +44,137 @@ namespace DaggerfallWorkshop
         public const float maxTerrainScale = 10.0f;
         public const float defaultTerrainScale = 1.5f;
         public static PlayerGPS LocalPlayerGPS = GameManager.Instance.PlayerGPS;
+
+        public struct LocationBlendInfo
+        {
+            public float TargetHeight;
+            public Rect Rect;
+        }
+
+        public struct NeighbourBlend
+        {
+            public bool Active;
+            public byte Side;
+            public byte Side2;
+            public float TargetHeight;
+            public float OrthMin;
+            public float OrthMax;
+            public float OrthMin2;
+            public float OrthMax2;
+        }
+
+        static readonly Dictionary<int, LocationBlendInfo> locationBlendCache = new Dictionary<int, LocationBlendInfo>();
+
+        public static void ClearLocationBlendCache()
+        {
+            locationBlendCache.Clear();
+        }
+
+        public static void CacheLocationBlend(MapPixelData mapPixel)
+        {
+            if (!mapPixel.hasLocation)
+                return;
+
+            int key = mapPixel.mapPixelX + mapPixel.mapPixelY * MapsFile.MaxMapPixelX;
+            locationBlendCache[key] = new LocationBlendInfo
+            {
+                TargetHeight = mapPixel.averageHeight,
+                Rect = mapPixel.locationRect,
+            };
+        }
+
+        static bool TryGetLocationBlend(int mapPixelX, int mapPixelY, out LocationBlendInfo info)
+        {
+            int key = mapPixelX + mapPixelY * MapsFile.MaxMapPixelX;
+            return locationBlendCache.TryGetValue(key, out info);
+        }
+
+        static NeighbourBlend MakeNeighbourBlend(int cityX, int cityY, byte side)
+        {
+            NeighbourBlend blend = new NeighbourBlend();
+            LocationBlendInfo info;
+            if (!TryGetLocationBlend(cityX, cityY, out info))
+                return blend;
+
+            float edgeMin, edgeMax;
+            if (side == 0 || side == 1)
+            {
+                edgeMin = Mathf.Clamp01(info.Rect.yMin / MapsFile.WorldMapTileDim);
+                edgeMax = Mathf.Clamp01(info.Rect.yMax / MapsFile.WorldMapTileDim);
+            }
+            else
+            {
+                edgeMin = Mathf.Clamp01(info.Rect.xMin / MapsFile.WorldMapTileDim);
+                edgeMax = Mathf.Clamp01(info.Rect.xMax / MapsFile.WorldMapTileDim);
+            }
+
+            blend.Active = edgeMax > edgeMin;
+            blend.Side = side;
+            blend.Side2 = 255;
+            blend.TargetHeight = info.TargetHeight;
+            blend.OrthMin = edgeMin;
+            blend.OrthMax = edgeMax;
+            return blend;
+        }
+
+        static NeighbourBlend GetDiagonalNeighbourBlend(int cityX, int cityY, byte sideA, byte sideB)
+        {
+            LocationBlendInfo info;
+            if (!TryGetLocationBlend(cityX, cityY, out info))
+                return new NeighbourBlend();
+
+            // Only blend diagonal corners for locations that fill the tile.
+            if (info.Rect.xMin > 0 || info.Rect.xMax < MapsFile.WorldMapTileDim ||
+                info.Rect.yMin > 0 || info.Rect.yMax < MapsFile.WorldMapTileDim)
+                return new NeighbourBlend();
+
+            NeighbourBlend blend = new NeighbourBlend();
+            blend.Active = true;
+            blend.Side = sideA;
+            blend.Side2 = sideB;
+            blend.TargetHeight = info.TargetHeight;
+            blend.OrthMin = 0f;
+            blend.OrthMax = 1f;
+            blend.OrthMin2 = 0f;
+            blend.OrthMax2 = 1f;
+            return blend;
+        }
+
+        static NeighbourBlend GetWestNeighbourBlend(int mapPixelX, int mapPixelY)
+        {
+            LocationBlendInfo info;
+            if (!TryGetLocationBlend(mapPixelX - 1, mapPixelY, out info) ||
+                info.Rect.xMax < MapsFile.WorldMapTileDim)
+                return new NeighbourBlend();
+            return MakeNeighbourBlend(mapPixelX - 1, mapPixelY, 0);
+        }
+
+        static NeighbourBlend GetEastNeighbourBlend(int mapPixelX, int mapPixelY)
+        {
+            LocationBlendInfo info;
+            if (!TryGetLocationBlend(mapPixelX + 1, mapPixelY, out info) ||
+                info.Rect.xMin > 0)
+                return new NeighbourBlend();
+            return MakeNeighbourBlend(mapPixelX + 1, mapPixelY, 1);
+        }
+
+        static NeighbourBlend GetNorthNeighbourBlend(int mapPixelX, int mapPixelY)
+        {
+            LocationBlendInfo info;
+            if (!TryGetLocationBlend(mapPixelX, mapPixelY - 1, out info) ||
+                info.Rect.yMax < MapsFile.WorldMapTileDim)
+                return new NeighbourBlend();
+            return MakeNeighbourBlend(mapPixelX, mapPixelY - 1, 2);
+        }
+
+        static NeighbourBlend GetSouthNeighbourBlend(int mapPixelX, int mapPixelY)
+        {
+            LocationBlendInfo info;
+            if (!TryGetLocationBlend(mapPixelX, mapPixelY + 1, out info) ||
+                info.Rect.yMin > 0)
+                return new NeighbourBlend();
+            return MakeNeighbourBlend(mapPixelX, mapPixelY + 1, 3);
+        }
 
         /// <summary>
         /// Gets the Terrain name for a given map pixel
@@ -80,7 +213,22 @@ namespace DaggerfallWorkshop
                 tileIndex = mapSummary.TileIndex;
                 mapIndex = mapSummary.MapIndex;
                 DFLocation location = WorldMaps.GetLocation(WorldMaps.GetRelativeTile(mapPixelX, mapPixelY), mapIndex);
-                locationName = location.Name;
+                if (location.Loaded)
+                {
+                    locationName = location.Name;
+                    Debug.LogFormat("[LocDebug] terrain {0},{1} -> {2} loaded={3} type={4} size={5}x{6}", mapPixelX, mapPixelY, location.Name, location.Loaded, location.MapTableData.LocationType, location.Exterior.ExteriorData.Width, location.Exterior.ExteriorData.Height);
+                }
+                else
+                {
+                    // Marker-only placeholder: keep the travel-map marker but
+                    // do not create a terrain location for it.
+                    Debug.LogFormat("[LocDebug] terrain {0},{1} -> placeholder index {2} loaded=False", mapPixelX, mapPixelY, mapIndex);
+                    hasLocation = false;
+                    id = 0;
+                    mapIndex = -1;
+                    tileIndex = -1;
+                    locationName = string.Empty;
+                }
             }
 
             // Create map pixel data
@@ -97,7 +245,7 @@ namespace DaggerfallWorkshop
                 mapLocationIndex = mapIndex,
                 locationID = id,
                 locationName = locationName,
-                LocationType = mapSummary.LocationType
+                LocationType = hasLocation ? mapSummary.LocationType : DFRegion.LocationTypes.None
             };
 
             return mapPixel;
@@ -172,8 +320,11 @@ namespace DaggerfallWorkshop
                                 if (ypos < ymin) ymin = ypos;
                                 if (ypos > ymax) ymax = ypos;
 
-                                // Store texture data from block
-                                mapPixel.tilemapData[JobA.Idx(xpos, ypos, MapsFile.WorldMapTileDim)] = tile.TileBitfield == 0 ? byte.MaxValue : tile.TileBitfield;
+                                // Only copy real ground tiles (records 0-55) into the terrain tilemap.
+                                // Records 56-66 are blend/boundary markers and have no valid terrain tile
+                                // texture; writing them produces invalid tilemap indices.
+                                if (tile.TextureRecord < 56)
+                                    mapPixel.tilemapData[JobA.Idx(xpos, ypos, MapsFile.WorldMapTileDim)] = tile.TileBitfield == 0 ? byte.MaxValue : tile.TileBitfield;
                             }
                         }
                     }
@@ -188,9 +339,98 @@ namespace DaggerfallWorkshop
             locationRect.yMin = ymin - extraClearance;
             locationRect.yMax = ymax + extraClearance;
             mapPixel.locationRect = locationRect;
+            Debug.LogFormat("[LocDebug] location rect {0},{1} to {2},{3} for {4}", locationRect.xMin, locationRect.yMin, locationRect.xMax, locationRect.yMax, location.Name);
         }
 
         #region Terrain Jobs - Schedulers
+
+        [BurstCompile]
+        struct BlendNeighbourLocationTerrainJob : IJob
+        {
+            public NativeArray<float> heightmapData;
+            public int hDim;
+            public float margin;
+            public NeighbourBlend west;
+            public NeighbourBlend east;
+            public NeighbourBlend north;
+            public NeighbourBlend south;
+            public NeighbourBlend northWest;
+            public NeighbourBlend northEast;
+            public NeighbourBlend southWest;
+            public NeighbourBlend southEast;
+
+            public void Execute()
+            {
+                float inv = 1f / (hDim - 1f);
+                for (int y = 0; y < hDim; y++)
+                {
+                    float v = y * inv;
+                    for (int x = 0; x < hDim; x++)
+                    {
+                        float u = x * inv;
+                        int idx = JobA.Idx(y, x, hDim);
+                        float height = heightmapData[idx];
+                        height = Apply(height, u, v, west);
+                        height = Apply(height, u, v, east);
+                        height = Apply(height, u, v, north);
+                        height = Apply(height, u, v, south);
+                        height = Apply(height, u, v, northWest);
+                        height = Apply(height, u, v, northEast);
+                        height = Apply(height, u, v, southWest);
+                        height = Apply(height, u, v, southEast);
+                        heightmapData[idx] = height;
+                    }
+                }
+            }
+
+            float Apply(float height, float u, float v, NeighbourBlend blend)
+            {
+                if (!blend.Active)
+                    return height;
+
+                if (blend.Side2 != 255)
+                {
+                    // Diagonal neighbours only meet at a corner. Blend a small
+                    // corner patch, not the full two sides facing the city.
+                    bool east = blend.Side == 1 || blend.Side2 == 1;
+                    bool north = blend.Side == 2 || blend.Side2 == 2;
+                    float cornerU = east ? 1f : 0f;
+                    float cornerV = north ? 1f : 0f;
+                    float du = Mathf.Abs(u - cornerU);
+                    float dv = Mathf.Abs(v - cornerV);
+                    float d = Mathf.Max(du, dv);
+                    if (d < margin)
+                    {
+                        float t = Mathf.Clamp01(d / margin);
+                        t = t * t * (3f - 2f * t);
+                        height = blend.TargetHeight + (height - blend.TargetHeight) * t;
+                    }
+                    return height;
+                }
+
+                return ApplySide(height, u, v, blend.Side, blend.OrthMin, blend.OrthMax, blend.TargetHeight);
+            }
+
+            float ApplySide(float height, float u, float v, byte side, float orthMin, float orthMax, float targetHeight)
+            {
+                float d;
+                float orth;
+                switch (side)
+                {
+                    case 0: d = u; orth = v; break;       // city west of this tile
+                    case 1: d = 1f - u; orth = v; break;  // city east of this tile
+                    case 2: d = 1f - v; orth = u; break; // city north of this tile
+                    default: d = v; orth = u; break;      // city south of this tile
+                }
+
+                if (orth < orthMin || orth > orthMax || d >= margin)
+                    return height;
+
+                float t = Mathf.Clamp01(d / margin);
+                t = t * t * (3f - 2f * t);
+                return targetHeight + (height - targetHeight) * t;
+            }
+        }
 
         public static JobHandle ScheduleCalcAvgMaxHeightJob(ref MapPixelData mapPixel, JobHandle dependencies)
         {
@@ -220,6 +460,47 @@ namespace DaggerfallWorkshop
                 blendLocationTerrainJob.locationRect.yMax += extraBlendSpace;
             }
             return blendLocationTerrainJob.Schedule(dependencies);
+        }
+
+        public static JobHandle ScheduleBlendNeighbourLocationTerrainJob(ref MapPixelData mapPixel, JobHandle dependencies)
+        {
+            if (mapPixel.hasLocation)
+                return dependencies;
+
+            int x = mapPixel.mapPixelX;
+            int y = mapPixel.mapPixelY;
+            NeighbourBlend west = GetWestNeighbourBlend(x, y);
+            NeighbourBlend east = GetEastNeighbourBlend(x, y);
+            NeighbourBlend north = GetNorthNeighbourBlend(x, y);
+            NeighbourBlend south = GetSouthNeighbourBlend(x, y);
+            NeighbourBlend northWest = GetDiagonalNeighbourBlend(x - 1, y - 1, 0, 2);
+            NeighbourBlend northEast = GetDiagonalNeighbourBlend(x + 1, y - 1, 1, 2);
+            NeighbourBlend southWest = GetDiagonalNeighbourBlend(x - 1, y + 1, 0, 3);
+            NeighbourBlend southEast = GetDiagonalNeighbourBlend(x + 1, y + 1, 1, 3);
+
+            if (!west.Active && !east.Active && !north.Active && !south.Active &&
+                !northWest.Active && !northEast.Active && !southWest.Active && !southEast.Active)
+                return dependencies;
+
+            int hDim = DaggerfallUnity.Instance.TerrainSampler.HeightmapDimension;
+            if (hDim < 2)
+                return dependencies;
+
+            BlendNeighbourLocationTerrainJob job = new BlendNeighbourLocationTerrainJob()
+            {
+                heightmapData = mapPixel.heightmapData,
+                hDim = hDim,
+                margin = 24f / (hDim - 1f),
+                west = west,
+                east = east,
+                north = north,
+                south = south,
+                northWest = northWest,
+                northEast = northEast,
+                southWest = southWest,
+                southEast = southEast,
+            };
+            return job.Schedule(dependencies);
         }
 
         public static JobHandle ScheduleUpdateTileMapDataJob(ref MapPixelData mapPixel, JobHandle dependencies)

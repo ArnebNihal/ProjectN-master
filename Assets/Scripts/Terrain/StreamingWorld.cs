@@ -686,6 +686,21 @@ namespace DaggerfallWorkshop
 
             // Update terrain heights and nature billboards
             CollectTerrains();
+
+            // Build location tiles first so their flattened target heights are
+            // available to the neighbour-edge blend used by surrounding tiles.
+            for (int i = 0; i < terrainArray.Length; i++)
+            {
+                if (terrainArray[i].active && terrainArray[i].updateData && terrainArray[i].hasLocation)
+                {
+                    if (init)
+                        UpdateTerrainData(terrainArray[i]);
+                    else
+                        yield return StartCoroutine(UpdateTerrainDataCoroutine(terrainArray[i]));
+                    terrainArray[i].updateData = false;
+                }
+            }
+
             for (int i = 0; i < terrainArray.Length; i++)
             {
                 if (terrainArray[i].active)
@@ -1040,6 +1055,7 @@ namespace DaggerfallWorkshop
 
             // Clear lists
             terrainIndexDict.Clear();
+            TerrainHelper.ClearLocationBlendCache();
 
             // Raise event
             RaiseOnClearStreamingWorldEvent();
@@ -1220,19 +1236,21 @@ namespace DaggerfallWorkshop
 
             // Get location data
             locationOut = WorldMaps.GetLocation(WorldMaps.GetRelativeTile(dfTerrain.MapData.mapPixelX, dfTerrain.MapData.mapPixelY), dfTerrain.MapData.mapLocationIndex);
+            if (!locationOut.Loaded)
+                return null;
 
-            // Sample height of terrain at origin tile position, this is more accurate than scaled average - thanks Nystul!
-            // TODO: Daggerfall does not always position locations at exact centre as assumed.
-            // Working around this for now and will update this code later
+            // Location terrain is flattened to the tile average height. Place the
+            // location object at that same height so RMB blocks sit on the terrain.
             Terrain terrainInstance = dfTerrain.gameObject.GetComponent<Terrain>();
             float scale = terrainInstance.terrainData.heightmapScale.x;
             float xSamplePos = dfUnity.TerrainSampler.HeightmapDimension * 0.55f;
             float ySamplePos = dfUnity.TerrainSampler.HeightmapDimension * 0.55f;
             Vector3 pos = new Vector3(xSamplePos * scale, 0, ySamplePos * scale);
-            float height = terrainInstance.SampleHeight(pos + terrainArray[terrain].terrainObject.transform.position);
+            float sampledHeight = terrainInstance.SampleHeight(pos + terrainArray[terrain].terrainObject.transform.position);
+            float height = dfTerrain.MapData.averageHeight * dfUnity.TerrainSampler.MaxTerrainHeight * dfTerrain.TerrainScale;
+            Debug.LogFormat("[LocDebug] create {0} at pixel {1},{2} hasTerrainLoc={3} avgHeight={4} placedHeight={5} sampledHeight={6} mapId={7}", locationOut.Name, dfTerrain.MapData.mapPixelX, dfTerrain.MapData.mapPixelY, dfTerrain.MapData.hasLocation, dfTerrain.MapData.averageHeight, height, sampledHeight, locationOut.MapTableData.MapId);
 
             // Spawn parent game object for new location
-            //float height = dfTerrain.MapData.averageHeight * TerrainScale;
             GameObject locationObject = new GameObject(string.Format("DaggerfallLocation [Region={0}, Name={1}]", locationOut.RegionName, locationOut.Name));
             locationObject.transform.parent = StreamingTarget;
             locationObject.hideFlags = defaultHideFlags;
@@ -1764,11 +1782,13 @@ namespace DaggerfallWorkshop
 
         private void StartGameBehaviour_OnNewGame()
         {
+            TerrainHelper.ClearLocationBlendCache();
             CleanupUntrackedObjects();
         }
 
         private void SaveLoadManager_OnStartLoad(SaveData_v1 saveData)
         {
+            TerrainHelper.ClearLocationBlendCache();
             CleanupUntrackedObjects();
         }
 
