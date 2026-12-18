@@ -109,6 +109,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected Dictionary<ulong, MapSummary> globalLocationIndex;
         protected bool globalLocationIndexLoaded;
 
+        protected struct GlobalSearchLocation
+        {
+            public string Name;
+            public MapSummary Summary;
+        }
+        protected string[] globalSearchNames;
+        protected readonly Dictionary<string, int> globalSearchNameLookup = new Dictionary<string, int>();
+        protected readonly List<GlobalSearchLocation> globalSearchLocations = new List<GlobalSearchLocation>();
+
         // View state. mapScale is world pixels per screen pixel.
         protected float mapScale = 0.5f;
         protected float minMapScale = 0.125f;
@@ -263,7 +272,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         protected bool FindingLocation
         {
-            get { return identifying && findingLocation && RegionSelected; }
+            get { return identifying && findingLocation; }
         }
 
         public MapSummary LocationSummary { get => locationSummary; }
@@ -1284,6 +1293,62 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             globalLocationIndexLoaded = true;
         }
 
+        protected virtual void EnsureGlobalSearchIndex()
+        {
+            if (globalSearchNames != null)
+                return;
+
+            EnsureGlobalLocationIndex();
+            List<string> names = new List<string>();
+            HashSet<string> seenNames = new HashSet<string>();
+            HashSet<ulong> seenIds = new HashSet<ulong>();
+            globalSearchNameLookup.Clear();
+            globalSearchLocations.Clear();
+
+            foreach (MapSummary entry in globalLocationIndex.Values)
+            {
+                if (!seenIds.Add(entry.ID))
+                    continue;
+
+                int tileX = entry.TileIndex % MapsFile.TileX;
+                int tileY = entry.TileIndex / MapsFile.TileX;
+                if (tileX < 0 || tileY < 0 || tileX >= MapsFile.TileX || tileY >= MapsFile.TileY)
+                    continue;
+
+                TravelMapTileData tile = GetTileData(tileX, tileY);
+                if (tile.Region.MapNames == null || tile.Region.MapTable == null)
+                    continue;
+
+                int index = entry.MapIndex;
+                if (index < 0 || index >= tile.Region.MapNames.Length || index >= tile.Region.MapTable.Length ||
+                    tile.Region.MapTable[index].MapId != entry.ID)
+                {
+                    if (tile.Region.MapIdLookup == null || !tile.Region.MapIdLookup.TryGetValue(entry.ID, out index))
+                        continue;
+                    if (index < 0 || index >= tile.Region.MapNames.Length || index >= tile.Region.MapTable.Length)
+                        continue;
+                }
+
+                DFRegion.RegionMapTable table = tile.Region.MapTable[index];
+                DFPosition pos = MapsFile.GetPixelFromPixelID(table.MapId);
+                MapSummary summary;
+                if (!HasLocation(pos.X, pos.Y, out summary))
+                    continue;
+
+                string localizedName = TextManager.Instance.GetLocalizedLocationName(table.MapId, tile.Region.MapNames[index]);
+                if (string.IsNullOrEmpty(localizedName))
+                    localizedName = tile.Region.MapNames[index];
+                if (!seenNames.Add(localizedName))
+                    continue;
+
+                globalSearchNameLookup.Add(localizedName, globalSearchLocations.Count);
+                globalSearchLocations.Add(new GlobalSearchLocation { Name = localizedName, Summary = summary });
+                names.Add(localizedName);
+            }
+
+            globalSearchNames = names.ToArray();
+        }
+
         protected virtual bool IsLocationDiscoveredFast(MapSummary summary)
         {
             return DaggerfallUnity.Settings.WorldMapSystem == 1 ||
@@ -1537,7 +1602,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected virtual void FindlocationButtonClickHandler(BaseScreenComponent sender, Vector2 position)
         {
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
-            DaggerfallInputMessageBox findPopUp = new DaggerfallInputMessageBox(uiManager, 31, 32, TextManager.Instance.GetLocalizedText("findLocationPrompt"), true, false, this);
+            DaggerfallInputMessageBox findPopUp = new DaggerfallInputMessageBox(uiManager, this);
+            findPopUp.SetTextBoxLabel(TextManager.Instance.GetLocalizedText("findLocationPrompt"));
             findPopUp.TextPanelDistanceY = 5;
             findPopUp.TextBox.WidthOverride = 308;
             findPopUp.TextBox.MaxCharacters = 32;
@@ -2002,7 +2068,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             return localizedNames.ToArray();
         }
 
-        // Find location by name
+        // Find location by name across the whole world map
         protected virtual bool FindLocation(string name, out List<DistanceMatch> matching)
         {
             matching = new List<DistanceMatch>();
@@ -2011,52 +2077,48 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return false;
             }
 
-            DFRegion region = GetSearchRegion();
-            string[] localizedNames = GetCurrentRegionLocalizedMapNames();
-            if (distanceRegionName != region.Name || distance == null)
+            EnsureGlobalSearchIndex();
+            if (globalSearchNames == null || globalSearchNames.Length == 0)
+                return false;
+
+            if (distanceRegionName != "__global__" || distance == null)
             {
-                distanceRegionName = region.Name;
+                distanceRegionName = "__global__";
                 distance = DaggerfallDistance.GetDistance();
             }
-            distance.SetDictionary(localizedNames);
+            distance.SetDictionary(globalSearchNames);
 
             DistanceMatch[] bestMatches = distance.FindBestMatches(name, maxMatchingResults);
 
             // Check if selected locations actually exist/are visible
             MatchesCutOff cutoff = null;
-            MapSummary findLocationSummary;
 
             foreach (DistanceMatch match in bestMatches)
             {
-                // Must have called GetCurrentRegionLocalizedMapNames() prior to this point
-                if (!localizedMapNameLookup.ContainsKey(match.text))
-                {
-                    // Debug.LogWarningFormat("Error: location name '{0}' key not found in localizedMapNameLookup dictionary for this region.", match.text);
+                int index;
+                if (!globalSearchNameLookup.TryGetValue(match.text, out index) ||
+                    index < 0 || index >= globalSearchLocations.Count)
                     continue;
-                }
-                int index = localizedMapNameLookup[match.text];
-                DFRegion.RegionMapTable locationInfo = region.MapTable[index];
-                DFPosition pos = MapsFile.LongitudeLatitudeToMapPixel((int)locationInfo.Longitude, (int)locationInfo.Latitude);
-                if (HasLocation(pos.X, pos.Y, out findLocationSummary))
+
+                MapSummary findLocationSummary = globalSearchLocations[index].Summary;
+
+                // only make location searchable if it is already discovered
+                if (!checkLocationDiscovered(findLocationSummary))
+                    continue;
+
+                if (cutoff == null)
                 {
-                    // only make location searchable if it is already discovered
-                    if (!checkLocationDiscovered(findLocationSummary))
-                        continue;
+                    cutoff = new MatchesCutOff(match.relevance);
 
-                    if (cutoff == null)
-                    {
-                        cutoff = new MatchesCutOff(match.relevance);
-
-                        // Set locationSummary to first result's MapSummary in case we skip the location list picker step
-                        locationSummary = findLocationSummary;
-                    }
-                    else
-                    {
-                        if (!cutoff.Keep(match.relevance))
-                            break;
-                    }
-                    matching.Add(match);
+                    // Set locationSummary to first result's MapSummary in case we skip the location list picker step
+                    locationSummary = findLocationSummary;
                 }
+                else
+                {
+                    if (!cutoff.Keep(match.relevance))
+                        break;
+                }
+                matching.Add(match);
             }
 
             return matching.Count > 0;

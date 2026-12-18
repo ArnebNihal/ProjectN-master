@@ -1060,8 +1060,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         // Get location data for town
                         DFLocation location = WorldMaps.GetLocation(tile.ToString("00000"), regionData.MapNames[locationIndex]);
 
-                        // Discard it if it's not in the region selected by the player
-                        if (region != location.RegionIndex)
+                        // Discard marker-only entries and locations outside the selected region
+                        if (!location.Loaded || region != location.RegionIndex)
                             continue;
 
                         // Get list of valid sites
@@ -1088,6 +1088,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     {
                         // Get location data for town
                         DFLocation location = WorldMaps.GetLocation(tile.ToString("00000"), regionData.MapNames[suitableLoc[tile][index]]);
+                        if (!location.Loaded)
+                            continue;
 
                         DFBlock[] blocks = RMBLayout.GetLocationBuildingData(location);
                         for (int block = 0; block < blocks.Length; block++)

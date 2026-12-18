@@ -551,6 +551,8 @@ namespace DaggerfallWorkshop.Game.Items
                 else
                     data.maskTexture = maskTexture;
             }
+            else if (TextureReplacement.TryImportCustomTexture(archive, record, 0, item.dyeColor, TextureMap.Mask, out maskTexture))
+                data.maskTexture = maskTexture;
             else if (TextureReplacement.TryImportTexture(archive, record, 0, item.dyeColor, TextureMap.Mask, out maskTexture))
                 data.maskTexture = maskTexture;
             else

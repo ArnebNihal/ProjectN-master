@@ -29,7 +29,7 @@ namespace DaggerfallWorkshop
         [HideInInspector]
         public DaggerfallDateTime DaggerfallDateTime = new DaggerfallDateTime();
         public float RaiseTimeInSeconds = 0;
-        public float TimeScale = 12f;
+        public float TimeScale = 1f;
         public bool ShowDebugString = false;
 
         int lastDailyMinute;

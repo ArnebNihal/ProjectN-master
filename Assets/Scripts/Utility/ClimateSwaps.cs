@@ -476,7 +476,7 @@ namespace DaggerfallWorkshop.Utility
                     archive = 402;
                     break;
                 case ClimateBases.Maquis:
-                    archive = 402;
+                    archive = 302;
                     break;
                 default:
                     archive = 302;

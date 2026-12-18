@@ -167,6 +167,8 @@ DunMicMapBorderColor=FAB403FF
 StartCellX=109
 StartCellY=158
 StartInDungeon=True
+EnableRations=True
+AutoEatRations=True
 
 [Experimental]
 TerrainDistance=3

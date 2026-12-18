@@ -270,9 +270,19 @@ namespace DaggerfallWorkshop.Game
         {
             if (item.TemplateIndex == templateIndex_Waterskin)
             {
-                if (item.weightInKg <= 0.1)
+                if (!Hunger.RationsEnabled)
+                {
+                    DaggerfallUI.MessageBox("Rations and water are disabled in the gameplay settings.");
+                }
+                else if (item.weightInKg <= 0.1)
                 {
                     DaggerfallUI.MessageBox(string.Format("You should find a tavern or another source of water to refill the skin."));
+                }
+                else if (!Hunger.AutoEatRations)
+                {
+                    DrinkWater();
+                    thirst = 0;
+                    DaggerfallUI.MessageBox(string.Format("You drink some water from your waterskin."));
                 }
                 else if (item.weightInKg <= 1)
                 {
@@ -285,7 +295,15 @@ namespace DaggerfallWorkshop.Game
             }
             else if (item.TemplateIndex == templateIndex_Rations)
             {
-                DaggerfallUI.MessageBox(string.Format("When too hungry, you will eat some rations."));
+                if (!Hunger.RationsEnabled)
+                    DaggerfallUI.MessageBox("Rations and water are disabled in the gameplay settings.");
+                else
+                {
+                    bool enabled = Hunger.ToggleAutoRations();
+                    DaggerfallUI.MessageBox(enabled
+                        ? "Automatic ration and water use enabled. You will eat rations when starving and drink from your waterskin when thirsty."
+                        : "Automatic ration and water use disabled. Use your waterskin manually and eat at taverns.");
+                }
             }
             else if (item.TemplateIndex == templateIndex_Skillet)
             {
@@ -482,7 +500,16 @@ namespace DaggerfallWorkshop.Game
             {
                 Hunger.gameMinutes = currentTime;
                 Hunger.ateTime = playerEntity.LastTimePlayerAteOrDrankAtTavern;
-                Hunger.hunger = Hunger.gameMinutes - Hunger.ateTime;
+                Hunger.hunger = Hunger.gameMinutes >= Hunger.ateTime ? Hunger.gameMinutes - Hunger.ateTime : 0;
+                if (!Hunger.RationsEnabled)
+                {
+                    Hunger.hungry = false;
+                    Hunger.starving = false;
+                    Hunger.starvDays = 0;
+                    Hunger.rations = false;
+                    thirst = 0;
+                    return;
+                }
             }
             if (Hunger.hunger <= 239 && Hunger.hungry)
             {
@@ -536,11 +563,14 @@ namespace DaggerfallWorkshop.Game
         {
             startRound = true;
             startImmunity = true;
-            DaggerfallUnityItem rations = ItemBuilder.CreateItem(ItemGroups.UselessItems2, (int)UselessItems2.Rations);
-            DaggerfallUnityItem waterSkin = ItemBuilder.CreateItem(ItemGroups.UselessItems2, (int)UselessItems2.Waterskin);
-            rations.stackCount = 2;
-            playerEntity.Items.AddItem(rations);
-            playerEntity.Items.AddItem(waterSkin);
+            if (DaggerfallUnity.Settings.EnableRations)
+            {
+                DaggerfallUnityItem rations = ItemBuilder.CreateItem(ItemGroups.UselessItems2, (int)UselessItems2.Rations);
+                rations.stackCount = 2;
+                playerEntity.Items.AddItem(rations);
+                DaggerfallUnityItem waterSkin = ItemBuilder.CreateItem(ItemGroups.UselessItems2, (int)UselessItems2.Waterskin);
+                playerEntity.Items.AddItem(waterSkin);
+            }
             Hunger.hungry = false;
             attCount = 0;
             thirst = 0;
@@ -809,10 +839,10 @@ namespace DaggerfallWorkshop.Game
                     }
                     txtCount++;
 
-                    if (!GameManager.IsGamePaused && !isVampire && !playerEntity.IsInBeastForm)
+                    if (Hunger.RationsEnabled && !GameManager.IsGamePaused && !isVampire && !playerEntity.IsInBeastForm)
                     {
                         thirst += Math.Min(Math.Max(totalTemp - 10, 1), 30);
-                        if (thirst > 100 && Climates.gotDrink)
+                        if (thirst > 100 && Hunger.AutoEatRations && Climates.gotDrink)
                         {
                             thirst = 0;
                             DrinkWater();
@@ -1571,6 +1601,7 @@ namespace DaggerfallWorkshop.Game
                 ConsoleCommandsDatabase.RegisterCommand(GetTent.name, GetTent.description, GetTent.usage, GetTent.Execute);
                 ConsoleCommandsDatabase.RegisterCommand(AddSkillet.name, AddSkillet.description, AddSkillet.usage, AddSkillet.Execute);
                 ConsoleCommandsDatabase.RegisterCommand(AddCampEquip.name, AddCampEquip.description, AddCampEquip.usage, AddCampEquip.Execute);
+                ConsoleCommandsDatabase.RegisterCommand(ToggleRations.name, ToggleRations.description, ToggleRations.usage, ToggleRations.Execute);
             }
             catch (Exception e)
             {
@@ -1612,6 +1643,21 @@ namespace DaggerfallWorkshop.Game
                 DaggerfallUnityItem skillet = ItemBuilder.CreateItem(ItemGroups.UselessItems2, templateIndex_Skillet);
                 playerEntity.Items.AddItem(skillet);
                 return "skillet added";
+            }
+        }
+
+        private static class ToggleRations
+        {
+            public static readonly string name = "cc_rations";
+            public static readonly string description = "Toggle automatic ration eating and waterskin drinking.";
+            public static readonly string usage = "cc_rations";
+
+            public static string Execute(params string[] args)
+            {
+                if (!Hunger.RationsEnabled)
+                    return "Rations and water are disabled in the gameplay settings.";
+                bool enabled = Hunger.ToggleAutoRations();
+                return enabled ? "Automatic ration and water use enabled." : "Automatic ration and water use disabled.";
             }
         }
 

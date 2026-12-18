@@ -209,6 +209,13 @@ namespace DaggerfallWorkshop.Game.MagicAndEffects
             // Every game minute passing is another magic round, so work out how many minutes have passed
             // During normal play magic rounds will fire once every game minute like clockwork
             uint gameMinute = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToClassicDaggerfallTime();
+            if (gameMinute < lastGameMinute)
+            {
+                // Time moved backwards (e.g. loading an older save or corrected time calculation).
+                // Re-sync instead of treating the difference as billions of catch-up minutes.
+                lastGameMinute = gameMinute;
+                return;
+            }
             uint minutesPassed = gameMinute - lastGameMinute;
 
             // However, fast travel and prison time can step time forwards by potentially millions of minutes

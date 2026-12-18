@@ -633,7 +633,8 @@ namespace DaggerfallWorkshop.Utility
         /// </summary>
         public ulong ToSeconds()
         {
-            return CalculateDaysSinceYearZero() * SecondsPerDay;
+            ulong secondsIntoDay = (ulong)(Hour * SecondsPerHour + Minute * SecondsPerMinute + Second);
+            return CalculateDaysSinceYearZero() * SecondsPerDay + secondsIntoDay;
         }
 
         /// <summary>

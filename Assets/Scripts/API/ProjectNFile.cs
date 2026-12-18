@@ -264,9 +264,18 @@ namespace DaggerfallConnect.Arena2
         /// <returns>DFLocation.</returns>
         public static DFLocation GetLocation(int relTile, int location)
         {
-            // Read location
-            DFLocation dfLocation = new DFLocation();
-            dfLocation = WorldMaps.WorldMap[relTile].Locations[location];
+            // Read location. Marker-only tiles can have no location records,
+            // or placeholders that are deliberately not loaded yet.
+            if (WorldMaps.WorldMap == null ||
+                relTile < 0 || relTile >= WorldMaps.WorldMap.Length)
+                return new DFLocation();
+
+            WorldMap worldMap = WorldMaps.WorldMap[relTile];
+            if (worldMap.Locations == null ||
+                location < 0 || location >= worldMap.Locations.Length)
+                return new DFLocation();
+
+            DFLocation dfLocation = worldMap.Locations[location];
 
             // Store indices
             dfLocation.RegionIndex = dfLocation.Politic - 128;
@@ -322,8 +331,13 @@ namespace DaggerfallConnect.Arena2
             // Get location index
             int location = Array.IndexOf(wMap.MapNames, locationName);
 
-            DFLocation dfLocation = new DFLocation();
-            dfLocation = wMap.Locations[location];
+            // Marker-only tiles have MapNames but no DFLocation records yet.
+            if (location < 0 || wMap.Locations == null || location >= wMap.Locations.Length)
+                return new DFLocation();
+
+            DFLocation dfLocation = wMap.Locations[location];
+            if (!dfLocation.Loaded)
+                return new DFLocation();
 
             // Store indices
             dfLocation.RegionIndex = dfLocation.Politic - 128;
@@ -348,11 +362,14 @@ namespace DaggerfallConnect.Arena2
             wMap = JsonConvert.DeserializeObject<WorldMap>(File.ReadAllText(Path.Combine(locationPath , "map" + tileNumber.ToString("00000") + ".json")));
 
             // Check location exists
-            if (wMap.MapNames.Length <= locationIndex)
+            if (wMap.MapNames == null || locationIndex < 0 ||
+                wMap.MapNames.Length <= locationIndex ||
+                wMap.Locations == null || wMap.Locations.Length <= locationIndex)
                 return new DFLocation();
 
-            DFLocation dfLocation = new DFLocation();
-            dfLocation = wMap.Locations[locationIndex];
+            DFLocation dfLocation = wMap.Locations[locationIndex];
+            if (!dfLocation.Loaded)
+                return new DFLocation();
 
             // Store indices
             dfLocation.RegionIndex = dfLocation.Politic - 128;

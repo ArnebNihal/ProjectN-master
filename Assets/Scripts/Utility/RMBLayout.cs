@@ -34,7 +34,8 @@ namespace DaggerfallWorkshop.Utility
         public const int RMBTilesPerTerrain = 128;
         public const float RMBSide = 4096f * MeshReader.GlobalScale;
         public const float RMBTileSide = 256f * MeshReader.GlobalScale;
-        public static int[][] sceneryType = new int[36][];
+        public static int[][] sceneryType = new int[39][];
+        const int MaquisSceneryBaseIndex = 36;
 
         const float propsOffsetY = -4f;
         const float blockFlatsOffsetY = -6f;
@@ -268,6 +269,19 @@ namespace DaggerfallWorkshop.Utility
             sceneryType[33] = new int[] { 7, 8, 9, 10, 21, 22, 23, 26, 29, 30 };                                // Snow Mountain plants
             sceneryType[34] = new int[] { 1, 3, 4, 6, 12, 14, 17, 18, 27, 28, 31 };                             // Snow Mountain stones
             sceneryType[35] = new int[] { 2, 5, 11, 13, 15, 16, 19, 20, 24, 25 };                               // Snow Mountain trees
+
+            sceneryType[36] = new int[] { 0, 1, 3, 4, 5, 6, 7, 8, 9, 11, 14, 15 };                              // Maquis plants
+            sceneryType[37] = new int[] { 12, 13, 16, 17, 18, 19 };                                              // Maquis stones
+            sceneryType[38] = new int[] { 2, 10, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31 };              // Maquis trees
+        }
+
+        private static int GetSceneryTypeBaseIndex(int archive)
+        {
+            if (archive >= 500 && archive <= 511)
+                return (archive - 500) * 3;
+            if (archive == (int)DFLocation.ClimateTextureSet.Nature_Maquis)
+                return MaquisSceneryBaseIndex;
+            return -1;
         }
 
         /// <summary>
@@ -330,10 +344,20 @@ namespace DaggerfallWorkshop.Utility
         public static DFBlock.RmbGroundScenery GetRandomScenery(int oldArchive, int archive, int texture)
         {
             int sceneryTypeIndex = GetScenerySubType(oldArchive, texture);
-            // Debug.Log("Scenery Sub Type: " + sceneryTypeIndex + ", Scenery Type Index: " + ((archive - 500) * 3 + sceneryTypeIndex));
+            int baseIndex = GetSceneryTypeBaseIndex(archive);
+            if (baseIndex < 0)
+            {
+                Debug.LogWarningFormat("RMBLayout: No scenery categories for nature archive {0}; keeping record {1}.", archive, texture);
+                return new DFBlock.RmbGroundScenery { TextureRecord = texture };
+            }
+
+            int[] sceneryRecords = sceneryType[baseIndex + sceneryTypeIndex];
+            if (sceneryRecords == null || sceneryRecords.Length == 0)
+                return new DFBlock.RmbGroundScenery { TextureRecord = texture };
+
             DFBlock.RmbGroundScenery rmbGroundScenery = new DFBlock.RmbGroundScenery
             {
-                TextureRecord = sceneryType[(archive - 500) * 3 + sceneryTypeIndex][UnityEngine.Random.Range(0, sceneryType[(archive - 500) * 3 + sceneryTypeIndex].Length)]
+                TextureRecord = sceneryRecords[UnityEngine.Random.Range(0, sceneryRecords.Length)]
             };
 
             return rmbGroundScenery;
@@ -341,11 +365,14 @@ namespace DaggerfallWorkshop.Utility
 
         public static int GetScenerySubType(int archive, int record)
         { 
-            int index = (archive - 500) * 3;
+            int index = GetSceneryTypeBaseIndex(archive);
+            if (index < 0)
+                return 0;
 
             for (int i = 0; i < 3; i++)
             {
-                if (sceneryType[index + i].Contains(record))
+                int[] sceneryRecords = sceneryType[index + i];
+                if (sceneryRecords != null && sceneryRecords.Contains(record))
                     return i;
             }
 

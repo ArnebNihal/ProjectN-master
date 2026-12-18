@@ -34,7 +34,7 @@ namespace DaggerfallWorkshop
 
         public override int Version
         {
-            get { return 1; }
+            get { return 2; }
         }
 
         public DefaultTerrainSampler()

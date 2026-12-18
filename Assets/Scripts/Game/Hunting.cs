@@ -56,9 +56,12 @@ namespace DaggerfallWorkshop.Game
                                 if (enemyEntity.MobileEnemy.ID != (int)MobileTypes.GrizzlyBear && enemyEntity.MobileEnemy.ID != (int)MobileTypes.SabertoothTiger)
                                 {
                                     AbstractItemFood food = rawMeat as AbstractItemFood;
-                                    food.RotFood();
-                                    if (Dice100.SuccessRoll(50))
+                                    if (food != null)
+                                    {
                                         food.RotFood();
+                                        if (Dice100.SuccessRoll(50))
+                                            food.RotFood();
+                                    }
                                 }
                                 entityBehaviour.CorpseLootContainer.Items.AddItem(rawMeat);
                             }
@@ -181,7 +184,7 @@ namespace DaggerfallWorkshop.Game
             {
                 int rotChance = UnityEngine.Random.Range(1, 110);
                 AbstractItemFood absFood = food as AbstractItemFood;
-                if (rotChance > food.maxCondition && !absFood.RotFood())
+                if (absFood != null && rotChance > food.maxCondition && !absFood.RotFood())
                 {
                     absFood.RotFood();
                 }

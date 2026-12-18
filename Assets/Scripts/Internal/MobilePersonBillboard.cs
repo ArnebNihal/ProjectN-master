@@ -628,11 +628,11 @@ namespace DaggerfallWorkshop
             if (raceClimateIndex == 530) // Female Nord Temperate
                 randomMod = UnityEngine.Random.Range(0, 3) * 100;
 
-            int result = raceClimateIndex * 10 * 10000 + randomMod;
+            int result = raceClimateIndex * 10000 + randomMod;
             int climateIndex = raceClimateIndex % 10;
             if (faceRecord >= 72 && faceRecord <= 95)
                 return result + femaleBretonFaceBodyIndex[climateIndex, faceRecord - 72];
-            if (faceRecord >= 24 && faceRecord >= 47)
+            if (faceRecord >= 24 && faceRecord <= 47)
                 return result + femaleBretonFaceBodyIndex[climateIndex, faceRecord - 24];
             return -1;
         }

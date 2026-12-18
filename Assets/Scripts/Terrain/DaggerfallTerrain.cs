@@ -190,15 +190,18 @@ namespace DaggerfallWorkshop
             else
                 blendLocationTerrainJobHandle = generateHeightmapSamplesJobHandle;
 
+            // Blend the edge of this tile toward any adjacent flattened location.
+            JobHandle neighbourBlendJobHandle = TerrainHelper.ScheduleBlendNeighbourLocationTerrainJob(ref MapData, blendLocationTerrainJobHandle);
+
             // Assign tiles for terrain texturing.
             JobHandle assignTilesJobHandle;
             JobHandle assignTrailsJobHandle;
             if (terrainTexturing == null)
             {
-                assignTilesJobHandle = blendLocationTerrainJobHandle;
+                assignTilesJobHandle = neighbourBlendJobHandle;
             }
             else{
-                assignTilesJobHandle = terrainTexturing.ScheduleAssignTilesJob(dfUnity.TerrainSampler, ref MapData, blendLocationTerrainJobHandle);
+                assignTilesJobHandle = terrainTexturing.ScheduleAssignTilesJob(dfUnity.TerrainSampler, ref MapData, neighbourBlendJobHandle);
             }
 
             // JobHandle assignTilesJobHandle = (terrainTexturing == null) ? blendLocationTerrainJobHandle :
@@ -241,6 +244,8 @@ namespace DaggerfallWorkshop
             // Copy max and avg heights. (TODO: Are these needed? Seem to not be used anywhere)
             MapData.averageHeight = MapData.avgMaxHeight[TerrainHelper.avgHeightIdx];
             MapData.maxHeight = MapData.avgMaxHeight[TerrainHelper.maxHeightIdx];
+            if (MapData.hasLocation)
+                TerrainHelper.CacheLocationBlend(MapData);
 
             DisposeNativeMemory();
         }

@@ -29,6 +29,25 @@ namespace DaggerfallWorkshop.Game
         static public uint starvDays = 0;
         static private int starvCounter = 0;
         static public bool rations = RationsToEat();
+
+        static public bool RationsEnabled
+        {
+            get { return DaggerfallUnity.Settings.EnableRations; }
+        }
+
+        static public bool AutoEatRations
+        {
+            get { return RationsEnabled && DaggerfallUnity.Settings.AutoEatRations; }
+        }
+
+        static public bool ToggleAutoRations()
+        {
+            if (!RationsEnabled)
+                return false;
+            DaggerfallUnity.Settings.AutoEatRations = !DaggerfallUnity.Settings.AutoEatRations;
+            DaggerfallUnity.Settings.SaveSettings();
+            return DaggerfallUnity.Settings.AutoEatRations;
+        }
         static private int foodCount = 0;
         static public uint gameMinutes = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToClassicDaggerfallTime();
         static public uint ateTime = GameManager.Instance.PlayerEntity.LastTimePlayerAteOrDrankAtTavern;
@@ -44,6 +63,16 @@ namespace DaggerfallWorkshop.Game
 
         static public void Starvation()
         {
+            if (!RationsEnabled)
+            {
+                hungry = false;
+                starving = false;
+                starvDays = 0;
+                starvCounter = 0;
+                rations = false;
+                return;
+            }
+
             gameMinutes = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToClassicDaggerfallTime();
             if (playerEntity.IsInBeastForm)
                 ateTime = gameMinutes;
@@ -51,10 +80,11 @@ namespace DaggerfallWorkshop.Game
                 ateTime = gameMinutes - 250;
             else
                 ateTime = GameManager.Instance.PlayerEntity.LastTimePlayerAteOrDrankAtTavern;
-            hunger = gameMinutes - ateTime;
+            hunger = gameMinutes >= ateTime ? gameMinutes - ateTime : 0;
             starvDays = (hunger / 1440);
             starvCounter += (int)starvDays;
-            rations = RationsToEat();
+            bool hasRations = RationsToEat();
+            rations = AutoEatRations && hasRations;
             if (hunger > 240)
             {
                 hungry = true;
@@ -82,6 +112,7 @@ namespace DaggerfallWorkshop.Game
             else if (!starving)
             {
                 starvDays = 0;
+                starvCounter = 0;
             }
         }
 
@@ -213,6 +244,13 @@ namespace DaggerfallWorkshop.Game
 
         public static void FoodEffects_OnNewMagicRound()
         {
+            if (!RationsEnabled)
+            {
+                hungry = false;
+                foodCount = 0;
+                return;
+            }
+
             if (hunger < 240)
             {
                 foodCount += (240 - (int)hunger);
