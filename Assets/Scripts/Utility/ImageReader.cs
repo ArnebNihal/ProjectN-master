@@ -566,6 +566,9 @@ namespace DaggerfallWorkshop.Utility
         /// <param name="imageData">Source ImageData.</param>
         public static void UpdateMaskTexture(ref ImageData imageData)
         {
+            if (imageData.dfBitmap == null)
+                return;
+
             Color maskColor = new Color(0, 0, 0, 1);
 
             // Get colors array without mask

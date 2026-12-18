@@ -555,7 +555,7 @@ namespace DaggerfallWorkshop.Game.Items
                 data.maskTexture = maskTexture;
             else if (TextureReplacement.TryImportTexture(archive, record, 0, item.dyeColor, TextureMap.Mask, out maskTexture))
                 data.maskTexture = maskTexture;
-            else
+            else if (archive < 1000)
                 ImageReader.UpdateMaskTexture(ref data);
 
             Texture2D tex;

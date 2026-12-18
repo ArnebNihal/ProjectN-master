@@ -1147,20 +1147,18 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
         {
             bool isLinear = textureMap != null && IsLinearTextureMap(textureMap.Value);
             dfBitmap = Array.Empty<byte>();
-            if (DaggerfallUnity.Settings.AssetInjection)
+
+            // ProjectN custom archive frames are core runtime files under
+            // Maps/Textures/<archive>, not optional asset-injection overrides.
+            if (TryImportCustomTextureFromDisk(Path.Combine(path, name), false, isLinear, readOnly, out tex, out dfBitmap))
+                return true;
+
+            if (DaggerfallUnity.Settings.AssetInjection && ModManager.Instance && ModManager.Instance.TryGetAsset(name, null, out tex))
             {
-                // Seek from loose files
-                if (TryImportCustomTextureFromDisk(Path.Combine(path, name), false, isLinear, readOnly, out tex, out dfBitmap))
-                    return true;
+                if (!readOnly && !tex.isReadable)
+                    Debug.LogWarning($"Texture {name} is not readable.");
 
-                // Seek from mods
-                if (ModManager.Instance && ModManager.Instance.TryGetAsset(name, null, out tex))
-                {
-                    if (!readOnly && !tex.isReadable)
-                        Debug.LogWarning($"Texture {name} is not readable.");
-
-                    return true;
-                }
+                return true;
             }
 
             tex = null;
@@ -1170,20 +1168,18 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
         private static bool TryImportCustomTexture(string path, string name, bool readOnly, TextureMap? textureMap, out Texture2D tex)
         {
             bool isLinear = textureMap != null && IsLinearTextureMap(textureMap.Value);
-            if (DaggerfallUnity.Settings.AssetInjection)
+
+            // ProjectN custom archive frames are core runtime files under
+            // Maps/Textures/<archive>, not optional asset-injection overrides.
+            if (TryImportCustomTextureFromDisk(Path.Combine(path, name), false, isLinear, readOnly, out tex))
+                return true;
+
+            if (DaggerfallUnity.Settings.AssetInjection && ModManager.Instance && ModManager.Instance.TryGetAsset(name, null, out tex))
             {
-                // Seek from loose files
-                if (TryImportCustomTextureFromDisk(Path.Combine(path, name), false, isLinear, readOnly, out tex))
-                    return true;
+                if (!readOnly && !tex.isReadable)
+                    Debug.LogWarning($"Texture {name} is not readable.");
 
-                // Seek from mods
-                if (ModManager.Instance && ModManager.Instance.TryGetAsset(name, null, out tex))
-                {
-                    if (!readOnly && !tex.isReadable)
-                        Debug.LogWarning($"Texture {name} is not readable.");
-
-                    return true;
-                }
+                return true;
             }
 
             tex = null;
