@@ -488,12 +488,15 @@ namespace DaggerfallWorkshop.Game.Utility
             // Apply biography effects to player entity
             BiogFile.ApplyEffects(characterDocument.biographyEffects, playerEntity);
 
-            // Discover initial locations
-            // Debug.Log("startingState.primaryPosition: " + startingState.primaryPosition);
-            // Debug.Log("startingState.areaKnowledge.Item1: " + startingState.areaKnowledge.Item1);
-            // Debug.Log("(startingState.givenAnswers[5]) / 2: " + ((startingState.givenAnswers[startingState.givenAnswers.Count - 1]) / 2));
-            MapsFile.DiscoverCloseLocations(startingState.primaryPosition, startingState.areaKnowledge.Item1, AgeRanges.Infant, (AgeRanges)startingState.givenAnswers[5], startingState.givenAnswers[5] == (int)AgeRanges.OldEnough, (startingState.givenAnswers[5]) / 2);
-            MapsFile.DiscoverCloseLocations(startingState.secondaryPosition, startingState.areaKnowledge.Item2, (AgeRanges)startingState.givenAnswers[5], AgeRanges.OldEnough, startingState.givenAnswers[5] < (int)AgeRanges.Child, (int)AgeRanges.OldEnough / 2);
+            // Discover initial locations. The age answer is the last biography
+            // answer; don't assume a fixed list size because optional/skipped
+            // questions can change the number of answers.
+            int leftHomeAge = (int)AgeRanges.Infant;
+            if (startingState.givenAnswers != null && startingState.givenAnswers.Count > 0)
+                leftHomeAge = startingState.givenAnswers[startingState.givenAnswers.Count - 1];
+
+            MapsFile.DiscoverCloseLocations(startingState.primaryPosition, startingState.areaKnowledge.Item1, AgeRanges.Infant, (AgeRanges)leftHomeAge, leftHomeAge == (int)AgeRanges.OldEnough, leftHomeAge / 2);
+            MapsFile.DiscoverCloseLocations(startingState.secondaryPosition, startingState.areaKnowledge.Item2, (AgeRanges)leftHomeAge, AgeRanges.OldEnough, leftHomeAge < (int)AgeRanges.Child, (int)AgeRanges.OldEnough / 2);
 
             // Assign starting gear to player entity
             AssignStartingEquipment(playerEntity, characterDocument);
