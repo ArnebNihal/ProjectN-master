@@ -298,6 +298,8 @@ namespace DaggerfallConnect.Arena2
             }
 
             // Otherwise find base block and rotation by prefix/suffix
+            if (string.IsNullOrEmpty(name) || name.Length < 5)
+                return -1;
             for (int i = 0; i < Count; i++)
             {
                 string blockName = GetBlockName(i);

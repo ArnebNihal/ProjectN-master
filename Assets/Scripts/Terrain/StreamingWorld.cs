@@ -698,6 +698,7 @@ namespace DaggerfallWorkshop
                     else
                         yield return StartCoroutine(UpdateTerrainDataCoroutine(terrainArray[i]));
                     terrainArray[i].updateData = false;
+                    MarkNeighbourTerrainsForBlendUpdate(terrainArray[i].mapPixelX, terrainArray[i].mapPixelY);
                 }
             }
 
@@ -1262,6 +1263,29 @@ namespace DaggerfallWorkshop
             RaiseOnCreateLocationGameObjectEvent(dfLocation);
 
             return locationObject;
+        }
+
+        // Rebuild active non-location neighbours after a location tile is updated
+        // so their edge blend uses the freshly cached location height.
+        private void MarkNeighbourTerrainsForBlendUpdate(int mapPixelX, int mapPixelY)
+        {
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    if (dx == 0 && dy == 0)
+                        continue;
+
+                    int key = TerrainHelper.MakeTerrainKey(mapPixelX + dx, mapPixelY + dy);
+                    int index;
+                    if (terrainIndexDict.TryGetValue(key, out index) &&
+                        terrainArray[index].active &&
+                        !terrainArray[index].hasLocation)
+                    {
+                        terrainArray[index].updateData = true;
+                    }
+                }
+            }
         }
 
         // Update terrain data.

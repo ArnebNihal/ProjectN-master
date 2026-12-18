@@ -214,6 +214,11 @@ namespace DaggerfallWorkshop.Game
 
         public static void FoodRotter()
         {
+            if (!RationsEnabled)
+            {
+                daysRot = 0;
+                return;
+            }
             if (daysRot >= 1)
             {
                 for (int i = 0; i < daysRot; i++)
@@ -226,6 +231,12 @@ namespace DaggerfallWorkshop.Game
 
         public static void FoodRotCounter()
         {
+            if (!RationsEnabled)
+            {
+                rotCounter = 0;
+                daysRot = 0;
+                return;
+            }
             if (Climates.baseNatTemp > -30)
                 rotCounter++;
             if (Climates.baseNatTemp > 20)

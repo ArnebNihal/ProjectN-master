@@ -276,6 +276,8 @@ namespace DaggerfallConnect.Arena2
                 return new DFLocation();
 
             DFLocation dfLocation = worldMap.Locations[location];
+            if (!dfLocation.Loaded)
+                return new DFLocation();
 
             // Store indices
             dfLocation.RegionIndex = dfLocation.Politic - 128;

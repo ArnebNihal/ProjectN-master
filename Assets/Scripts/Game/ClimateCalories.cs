@@ -503,6 +503,9 @@ namespace DaggerfallWorkshop.Game
                 Hunger.hunger = Hunger.gameMinutes >= Hunger.ateTime ? Hunger.gameMinutes - Hunger.ateTime : 0;
                 if (!Hunger.RationsEnabled)
                 {
+                    Hunger.ateTime = currentTime >= 10 ? currentTime - 10 : 0;
+                    playerEntity.LastTimePlayerAteOrDrankAtTavern = Hunger.ateTime;
+                    Hunger.hunger = 10;
                     Hunger.hungry = false;
                     Hunger.starving = false;
                     Hunger.starvDays = 0;

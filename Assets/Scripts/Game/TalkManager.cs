@@ -1960,6 +1960,8 @@ namespace DaggerfallWorkshop.Game
                         if (locationToChoose == 0)
                         {
                             location = WorldMaps.GetLocation(searchOrder[t], i);
+                            if (!location.Loaded)
+                                continue;
                             details = (GetLocationDirection(gps.CurrentMapPixel, MapsFile.GetPixelFromPixelID(location.Exterior.ExteriorData.MapId)), GetRelativeDistance((int)DaggerfallDungeon.CalculateDistance(gps.CurrentMapPixel, MapsFile.GetPixelFromPixelID(location.Exterior.ExteriorData.MapId))), location.RegionName);
                             return true;
                         }
