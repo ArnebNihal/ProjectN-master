@@ -574,15 +574,22 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     // Find room rental record and get remaining time..
                     ulong mapId = playerGPS.CurrentLocation.MapTableData.MapId;
                     RoomRental_v1 room = GameManager.Instance.PlayerEntity.GetRentedRoom(mapId, buildingKey);
-                    remainingHoursRented = PlayerEntity.GetRemainingHours(room);
+                    if (room != null)
+                    {
+                        remainingHoursRented = PlayerEntity.GetRemainingHours(room);
 
-                    // Get allocated bed marker - default to 0 if out of range
-                    // We relink marker position by index as building positions are not stable, they can move from terrain mods or floating Y
-                    Vector3[] restMarkers = playerEnterExit.Interior.FindMarkers(DaggerfallInterior.InteriorMarkerTypes.Rest);
-                    int bedIndex = (room.allocatedBedIndex >= 0 && room.allocatedBedIndex < restMarkers.Length) ? room.allocatedBedIndex : 0;
-                    allocatedBed = restMarkers[bedIndex];
-                    if (remainingHoursRented > 0)
-                        return true;
+                        // Get allocated bed marker - default to 0 if out of range.
+                        // Some interiors may have no rest marker at all (for example
+                        // custom or incomplete buildings), so leave the bed unset.
+                        Vector3[] restMarkers = playerEnterExit.Interior.FindMarkers(DaggerfallInterior.InteriorMarkerTypes.Rest);
+                        if (restMarkers != null && restMarkers.Length > 0)
+                        {
+                            int bedIndex = (room.allocatedBedIndex >= 0 && room.allocatedBedIndex < restMarkers.Length) ? room.allocatedBedIndex : 0;
+                            allocatedBed = restMarkers[bedIndex];
+                        }
+                        if (remainingHoursRented > 0)
+                            return true;
+                    }
                 }
                 // Check for guild hall rest privileges (exclude taverns since they are all marked as fighters guilds in data)
                 if (playerEnterExit.BuildingDiscoveryData.buildingType != DFLocation.BuildingTypes.Tavern &&
