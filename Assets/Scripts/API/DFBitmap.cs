@@ -100,7 +100,12 @@ namespace DaggerfallConnect
             if (Palette.PaletteBuffer[0] == 0xff)
                 Palette = new DFPalette(string.Concat(WorldMaps.texturePath, "/", "ART_PAL.COL"));
                 
-            Color32[] colors = new Color32[Width * Height];
+            int pixelCount = Math.Max(0, Width * Height);
+            Color32[] colors = new Color32[pixelCount];
+
+            // Guard against malformed bitmaps or raw PNG bytes being treated as indexed pixels.
+            if (Data == null || Data.Length < pixelCount)
+                return colors;
 
             // Debug.Log("Width: " + Width + ", Height: " + Height + ", Data.Length: " + Data.Length + ", alphaIndex: " + alphaIndex + ", maskIndex: " + maskIndex);
 
