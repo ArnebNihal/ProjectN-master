@@ -1149,10 +1149,19 @@ namespace DaggerfallWorkshop
         public DFLocation DiscoverRandomLocation(DFRegion.LocationTypes locationType = DFRegion.LocationTypes.DungeonRuin)
         {
             // Get all undiscovered locations that exist in the current region
+            int relativeTile = WorldMaps.GetRelativeTile(CurrentMapPixel);
             List<int> undiscoveredLocIdxs = new List<int>();
             for (int i = 0; i < currentRegion.LocationCount; i++)
-                if (currentRegion.MapTable[i].Discovered == false && currentRegion.MapTable[i].LocationType == locationType && !HasDiscoveredLocation(currentRegion.MapTable[i].MapId & 0x000fffff))
-                    undiscoveredLocIdxs.Add(i);
+            {
+                if (currentRegion.MapTable[i].Discovered == false &&
+                    currentRegion.MapTable[i].LocationType == locationType &&
+                    !HasDiscoveredLocation(currentRegion.MapTable[i].MapId & 0x000fffff))
+                {
+                    DFLocation candidate = WorldMaps.GetLocation(relativeTile, i);
+                    if (candidate.Loaded)
+                        undiscoveredLocIdxs.Add(i);
+                }
+            }
 
             // If there aren't any left, there's nothing to find. Classic will just keep returning a particular location over and over if this happens.
             if (undiscoveredLocIdxs.Count == 0)
@@ -1160,7 +1169,9 @@ namespace DaggerfallWorkshop
 
             // Choose a random location and discover it
             int locIdx = UnityEngine.Random.Range(0, undiscoveredLocIdxs.Count);
-            DFLocation location = WorldMaps.GetLocation(WorldMaps.GetRelativeTile(CurrentMapPixel), undiscoveredLocIdxs[locIdx]);
+            DFLocation location = WorldMaps.GetLocation(relativeTile, undiscoveredLocIdxs[locIdx]);
+            if (!location.Loaded)
+                return new DFLocation();
             DiscoverLocation(CurrentRegionName, location.Name);
             return location;
         }

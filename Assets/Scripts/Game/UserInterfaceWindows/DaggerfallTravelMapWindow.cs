@@ -1727,7 +1727,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (DaggerfallUnity.Settings.WorldMapSystem == 1)
                 return true;
 
-            return GameManager.Instance.PlayerGPS.HasDiscoveredLocation(summary.ID) || discovered || revealUndiscoveredLocations == true;
+            return GameManager.Instance.PlayerGPS.HasDiscoveredLocation(summary.ID) || summary.Discovered || discovered || revealUndiscoveredLocations == true;
         }
 
         // Check if place is discovered, so it can be found on map.
@@ -2166,9 +2166,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         public void HandleLocationPickEvent(int index, string locationName)
         {
-            if (GetSearchRegion().LocationCount < 1)
-                return;
-
             CloseWindow();
             HandleLocationFindEvent(null, locationName);
         }

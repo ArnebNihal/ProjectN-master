@@ -48,7 +48,7 @@ namespace DaggerfallWorkshop.Game
 
         public static void TemperatureCalculator()
         {
-            gotDrink = WaterToDrink();
+            gotDrink = Hunger.RationsEnabled && WaterToDrink();
             baseNatTemp = Climate() + Season() + DayNight() + Weather();
             natTemp = Resist(baseNatTemp);
             armorTemp = Armors(baseNatTemp);
@@ -59,7 +59,7 @@ namespace DaggerfallWorkshop.Game
             absTemp = Mathf.Abs(totalTemp);
             cloak = Cloak();
             hood = HoodUp();
-            Hunger.rations = Hunger.RationsToEat();
+            Hunger.rations = Hunger.RationsEnabled && Hunger.AutoEatRations && Hunger.RationsToEat();
 
             AdviceText.AdviceDataUpdate();
         }

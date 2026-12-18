@@ -214,6 +214,9 @@ namespace DaggerfallWorkshop.Game.MagicAndEffects
                 // Time moved backwards (e.g. loading an older save or corrected time calculation).
                 // Re-sync instead of treating the difference as billions of catch-up minutes.
                 lastGameMinute = gameMinute;
+                if (SyntheticTimeIncrease == true)
+                    RaiseOnEndSyntheticTimeIncreaseEvent();
+                SyntheticTimeIncrease = false;
                 return;
             }
             uint minutesPassed = gameMinute - lastGameMinute;
