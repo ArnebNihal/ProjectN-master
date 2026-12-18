@@ -103,6 +103,8 @@ namespace DaggerfallConnect.Utility
             string[] maps = Directory.GetFiles(path, MapsFile.Filename);
             string[] sounds = Directory.GetFiles(path, SndFile.Filename);
             string[] woods = Directory.GetFiles(path, WoodsFile.Filename);
+            if (woods.Length == 0)
+                woods = Directory.GetFiles(path, WoodsFile.VanillaFilename);
             string[] videos = Directory.GetFiles(path, vidSearchPattern);
 
             // Validate texture count
@@ -126,8 +128,10 @@ namespace DaggerfallConnect.Utility
             if (sounds.Length >= 1)
                 results.SoundsValid = true;
 
-            // Validate woods count
-            if (woods.Length >= 1)
+            // Validate woods count. ProjectN also ships the world heightmap
+            // as tiled PNG data, so the legacy WOODS.WLD/Woods.json is optional.
+            if (woods.Length >= 1 ||
+                File.Exists(Path.Combine(path, "Maps", "Tiles", "woods_0_0.png")))
                 results.WoodsValid = true;
 
             // Validate videos count
