@@ -171,19 +171,15 @@ namespace DaggerfallWorkshop
         {
             get {
                 // Determine region from current politic index
-                int result = 0;
+                int result;
                 if (currentPoliticIndex == 0)
-                    result = 31; // High Rock sea coast
-                  else
+                    result = MapsFile.OceanRegionIndex;
+                else
                     result = currentPoliticIndex - 128;
 
-                // Patch known bad value to Wrothgarian Mountains
-                // if (result == 105)
-                //     result = 16;
-
-                // Clamp any out of range results to 0
+                // Clamp any out of range results to the ocean bucket
                 if (result < 0 || result >= WorldData.WorldSetting.RegionNames.Length)
-                    result = 31;
+                    result = MapsFile.OceanRegionIndex;
 
                 return result;
             }

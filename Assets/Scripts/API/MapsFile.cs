@@ -58,6 +58,7 @@ namespace DaggerfallConnect.Arena2
         public const int TileDim = 64; // This is the one to change when modifying MY tiles size
         public const int TileX = MaxMapPixelX / TileDim;
         public const int TileY = MaxMapPixelY / TileDim;
+        public const int OceanRegionIndex = 407; // Unused region slot reserved for ocean/sea pixels
 
         /// <summary>
         /// All region names.

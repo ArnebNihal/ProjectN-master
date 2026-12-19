@@ -860,7 +860,7 @@ namespace DaggerfallConnect.Arena2
             regionIndex = PoliticData.Politic[x, y];
 
             if (regionIndex == 0)
-                    return 31;
+                return convertToRegionIndex ? MapsFile.OceanRegionIndex : 0;
 
             if (convertToRegionIndex)
             {
@@ -876,7 +876,8 @@ namespace DaggerfallConnect.Arena2
             int[,] politic = new int[MapsFile.TileDim, MapsFile.TileDim];
             PoliticData.ConvertToMatrix(textureTiles, out politic);
 
-            return politic[x % MapsFile.TileDim, y % MapsFile.TileDim] - 128;
+            int value = politic[x % MapsFile.TileDim, y % MapsFile.TileDim];
+            return value == 0 ? MapsFile.OceanRegionIndex : value - 128;
         }
 
         public static int ConvertMapIdToRegionIndex(ulong mapId)
