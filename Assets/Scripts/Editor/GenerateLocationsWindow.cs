@@ -39,7 +39,9 @@ namespace MapEditor
         public const int lastCommonInd = 2;
         public const int lastUncommonInd = 11;
         public const int lastUnusualInd = 16;
-        public static int[] foolRegions = { 2, 3, 4, 6, 7, 8, 10, 12, 13, 14, 15, 24, 25, 27, 28, 29, 30, 31 };
+        // Legacy vanilla region indices do not match the expanded political region IDs.
+        // Keep this empty so every region loads its existing hand-authored location data.
+        public static int[] foolRegions = { };
         public static string[] regionalismAreas;
         public static string[,][] availableBlocks;
         public static BlockRotatorWindow.GeoLocations geoLocations;
@@ -50,12 +52,14 @@ namespace MapEditor
         public static BlockRotatorWindow.ReachLocNames reachLocNames;
         public static BlockRotatorWindow.MorrowindLocNames morrowindLocNames;
         public static BlockRotatorWindow.OrsiniumLocNames orsiniumLocNames;
+        public static BlockRotatorWindow.AltmerLocNames altmerLocNames;
         public const string BRETIC = "Bretic.json";
         public const string YOKU = "Yoku.json";
         public const string NORD = "Nord.json";
         public const string REACHMEN = "Reachmen.json";
         public const string DUNMER = "Dunmer.json";
         public const string ORSIMER = "Orsimer.json";
+        public const string ALTMER = "Altmer.json";
 
         public enum BreticFormulas
         {
@@ -76,6 +80,12 @@ namespace MapEditor
             NounPrefix,
             AdjectiveCiv,
             AdjectiveGeo
+        }
+
+        public enum AltmerFormulas
+        {
+            PrefixInterfixSuffix,
+            PrefixInterfixPrefix
         }
 
         public enum YokuFormulas
@@ -578,7 +588,6 @@ namespace MapEditor
             switch (regionName)
             {
                 case "Dwynnen":
-                case "Isle of Balfiera":
                 case "Wrothgarian Mountains":
                 case "Daggerfall":
                 case "Glenpoint":
@@ -601,6 +610,10 @@ namespace MapEditor
                 case "Glenumbra Moors":
                 case "Ilessan Hills":
                     return 0;
+
+                case "Balfiera":
+                case "Isle of Balfiera":
+                    return (int)LocationNamesList.NameTypes.Altmer;
 
                 case "Alik'r Desert":
                 case "DragonTail Mountains":
@@ -1364,6 +1377,15 @@ namespace MapEditor
                     do
                     {
                         tempName = OrsiniumTownName();
+                    }
+                    while (nameAlreadyPresent.Contains(tempName));
+
+                    return tempName;
+
+                case (int)LocationNamesList.NameTypes.Altmer:
+                    do
+                    {
+                        tempName = AltmerTownName();
                     }
                     while (nameAlreadyPresent.Contains(tempName));
 
@@ -2610,6 +2632,9 @@ namespace MapEditor
 
                 case (int)LocationNamesList.NameTypes.Orsinium:
                     return (int)NameHelper.BankTypes.Orc;
+
+                case (int)LocationNamesList.NameTypes.Altmer:
+                    return (int)NameHelper.BankTypes.HighElf;
 
                 default:
                     return (int)NameHelper.BankTypes.Breton;
@@ -5368,6 +5393,9 @@ namespace MapEditor
 
             path = Path.Combine(MapEditor.testPath, "LocationNames", ORSIMER);
             orsiniumLocNames = JsonConvert.DeserializeObject<BlockRotatorWindow.OrsiniumLocNames>(File.ReadAllText(path));
+
+            path = Path.Combine(MapEditor.testPath, "LocationNames", ALTMER);
+            altmerLocNames = JsonConvert.DeserializeObject<BlockRotatorWindow.AltmerLocNames>(File.ReadAllText(path));
         }
 
         protected BlockRotatorWindow.GeoLocations InitializeGeoLocation(DFPosition position, MapsFile.Climates climate, DFRegion.LocationTypes locationType)
@@ -5992,6 +6020,34 @@ namespace MapEditor
             partB = orsiniumLocNames.Interfix[randomValues[1] % orsiniumLocNames.Interfix.Length];
             partC = orsiniumLocNames.Suffix[randomValues[2] % orsiniumLocNames.Suffix.Length];
             return partA + partB + partC;
+        }
+
+        protected string AltmerTownName()
+        {
+            AltmerFormulas nameStructure = (AltmerFormulas)UnityEngine.Random.Range(0, Enum.GetNames(typeof(AltmerFormulas)).Length);
+            string partA, partB, partC;
+            partA = partB = partC = string.Empty;
+            int[] randomValues = new int[3];
+
+            for (int i = 0; i < 3; i++)
+            {
+                randomValues[i] = UnityEngine.Random.Range(0, int.MaxValue);
+            }
+
+            partA = altmerLocNames.Prefix[randomValues[0] % altmerLocNames.Prefix.Length];
+            partB = altmerLocNames.Interfix[randomValues[1] % altmerLocNames.Interfix.Length];
+
+            switch (nameStructure)
+            {
+                case AltmerFormulas.PrefixInterfixSuffix:
+                    partC = altmerLocNames.Suffix[randomValues[2] % altmerLocNames.Suffix.Length];
+                    return partA + partB + partC;
+
+                case AltmerFormulas.PrefixInterfixPrefix:
+                    partC = altmerLocNames.Prefix[randomValues[2] % altmerLocNames.Prefix.Length];
+                    return partA + partB + " " + partC;
+            }
+            return "Error";
         }
 
         protected string GetSuffix(int randomNumb)

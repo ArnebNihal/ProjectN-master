@@ -4411,7 +4411,8 @@ namespace MapEditor
             Elsweyr,
             BlackMarsh,
             Cyrodiil,
-            Orsinium
+            Orsinium,
+            Altmer
         }
 
         public enum NameParts
