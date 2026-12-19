@@ -293,6 +293,13 @@ namespace BlockRotator
             public string[] Suffix;
         }
 
+        public struct AltmerLocNames
+        {
+            public string[] Prefix;
+            public string[] Interfix;
+            public string[] Suffix;
+        }
+
         public struct DwemeriLocNames
         {
             public string[] Prefix;
