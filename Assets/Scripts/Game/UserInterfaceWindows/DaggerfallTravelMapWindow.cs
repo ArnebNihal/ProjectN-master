@@ -982,9 +982,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             Dictionary<string, int> nameLookup = new Dictionary<string, int>();
             Dictionary<ulong, int> idLookup = new Dictionary<ulong, int>();
 
-            // Region 31 is the ocean/sea-coast bucket in this map. It has no
-            // searchable locations and its tile list covers most of the world.
-            if (region >= 0 && region != 31)
+            // The ocean bucket has no searchable locations.
+            if (region >= 0 && region != MapsFile.OceanRegionIndex)
             {
                 List<int> tiles;
                 if (WorldMaps.regionTiles != null &&
@@ -1218,7 +1217,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
 
             if (value == 0)
-                return 31;
+                return convertToRegionIndex ? MapsFile.OceanRegionIndex : 0;
             return convertToRegionIndex ? value - 128 : value;
         }
 
@@ -1446,7 +1445,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             int height = mapViewHeight;
             int originX = MapOriginX;
             int originY = MapOriginY;
-            int actualPolitic = GetPoliticValue(mapCenter.X, mapCenter.Y, true);
+            int actualPolitic = GetPlayerRegion();
 
             for (int y = 0; y < height; y++)
             {
@@ -1456,7 +1455,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     int worldX = originX + (int)(x * mapScale);
                     int value = GetPoliticValue(worldX, worldY, true);
 
-                    if (value == 31)
+                    if (value == MapsFile.OceanRegionIndex)
                         value = -1;
                     else if (value == actualPolitic)
                         value = -1;
@@ -1495,7 +1494,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     return new Color32(31, 55, 132, (byte)mapAlphaChannel);
                 case 9:     // Sentinel
                     return new Color32(158, 134, 17, (byte)mapAlphaChannel);
-                case 31:    // High Rock sea coast
+                case MapsFile.OceanRegionIndex:
                 default:
                     return new Color32(0, 0, 0, 0);
             }
@@ -2175,7 +2174,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             DFPosition position = TravelTimeCalculator.GetPlayerTravelPosition();
             int region = GetPoliticValue(position.X, position.Y, true);
-            if (region < 0 || region >= WorldData.WorldSetting.RegionNames.Length)
+            if (region < 0 || region == MapsFile.OceanRegionIndex || region >= WorldData.WorldSetting.RegionNames.Length)
                 return -1;
 
             return region;
@@ -2306,7 +2305,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             int originX = MapOriginX;
             int originY = MapOriginY;
             bool useBorders = DaggerfallUnity.Settings.WorldMapShowBorders;
-            int actualPolitic = useBorders ? GetPoliticValue(mapCenter.X, mapCenter.Y, true) : -1;
+            int actualPolitic = useBorders ? GetPlayerRegion() : -1;
 
             // First pass: terrain and a screen-space region map.
             for (int y = 0; y < height; y++)
