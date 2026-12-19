@@ -28,7 +28,7 @@ namespace BlockRotator
         static BlockRotatorWindow blockRotatorWindow;
         const string windowTitle = "Function Panel";
         const string menuPath = "Daggerfall Tools/Function Panel";
-        public static string testPath { get { return MapEditor.testPath; } }
+        public static string testPath { get { return global::MapEditor.MapEditor.testPath; } }
         public static string secondPath { get { return Path.Combine(testPath, "Tamriel", "Data"); } }
         public const int regionForUnique = 62;  // To update as more regions get unique blocks
         public const int normalWallChance = 80; // To modify if I feel there are too many/too few special wall blocks
