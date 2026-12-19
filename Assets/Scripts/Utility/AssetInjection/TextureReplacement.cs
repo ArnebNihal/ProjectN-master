@@ -761,6 +761,12 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
             if (textureData.Records <= 0)
                 return false;
 
+            if (textureData.Frames == null)
+                textureData.Frames = defaultFrames;
+            if (textureData.Size == null || textureData.Scale == null ||
+                textureData.Size.Length < 2 || textureData.Scale.Length < 2)
+                return false;
+
             if (textureData.Frames.Length < textureData.Records)
                 textureData.Frames = defaultFrames;
             // This way, we can write the first and last texture size only:
