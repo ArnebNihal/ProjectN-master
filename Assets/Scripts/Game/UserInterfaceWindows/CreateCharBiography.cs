@@ -628,7 +628,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                                 List<int> validRegions = new List<int>();
                                 foreach (int candidate in regions)
                                 {
-                                    if (candidate >= 0 && candidate <= 61 &&
+                                    if (candidate >= 0 && candidate < WorldData.WorldSetting.RegionNames.Length &&
                                         WorldMaps.regionTiles.ContainsKey(candidate) &&
                                         WorldMaps.regionTiles[candidate] != null)
                                     {
@@ -643,7 +643,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                                 else
                                 {
                                     region = 0;
-                                    for (int r = 0; r <= 61; r++)
+                                    for (int r = 0; r < WorldData.WorldSetting.RegionNames.Length; r++)
                                     {
                                         if (WorldMaps.regionTiles.ContainsKey(r) && WorldMaps.regionTiles[r] != null)
                                         {
