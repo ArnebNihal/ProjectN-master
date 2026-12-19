@@ -28,8 +28,8 @@ namespace BlockRotator
         static BlockRotatorWindow blockRotatorWindow;
         const string windowTitle = "Function Panel";
         const string menuPath = "Daggerfall Tools/Function Panel";
-        public const string testPath = "C:/da_shiny_oneBU/daggerfall/DaggerfallGameFiles/arena2/Maps";
-        public const string secondPath = "C:/da_shiny_oneBU/daggerfall/DaggerfallGameFiles/arena2/Maps/Tamriel/Data";
+        public static string testPath { get { return MapEditor.testPath; } }
+        public static string secondPath { get { return Path.Combine(testPath, "Tamriel", "Data"); } }
         public const int regionForUnique = 62;  // To update as more regions get unique blocks
         public const int normalWallChance = 80; // To modify if I feel there are too many/too few special wall blocks
         public const int MAXXCOORD = 7680;
@@ -2169,7 +2169,7 @@ namespace BlockRotator
             Worldmap mapTile = new Worldmap();
 
             dungeonNamesList = new string[Enum.GetNames(typeof(DFRegion.DungeonTypes)).Length][];
-            dungeonNamesList = JsonConvert.DeserializeObject<string[][]>(File.ReadAllText(Path.Combine(testPath, "Tamriel", "DungeonEpithets.json")));
+            dungeonNamesList = JsonConvert.DeserializeObject<string[][]>(File.ReadAllText(Path.Combine(testPath, "DungeonEpithets.json")));
 
             dungeonTypeBlocks = new string[Enum.GetNames(typeof(DFRegion.DungeonTypes)).Length][];
             dungeonTypeBlocks = JsonConvert.DeserializeObject<string[][]>(File.ReadAllText(Path.Combine(testPath, "DungeonBlocks.json")));
@@ -2845,7 +2845,7 @@ namespace BlockRotator
         {
             Debug.Log("Integrating New Blocks");
             Worldmap mapTile = new Worldmap();
-            worldData = JsonConvert.DeserializeObject<WorldSettings>(File.ReadAllText(Path.Combine("C:/da_shiny_oneBU/daggerfall/DaggerfallGameFiles/arena2/Maps", "WorldData.json")));
+            worldData = JsonConvert.DeserializeObject<WorldSettings>(File.ReadAllText(Path.Combine(testPath, "WorldData.json")));
             int[][] oldBlockLimits = JsonConvert.DeserializeObject<int[][]>(File.ReadAllText(Path.Combine(testPath, "oldBlockLimits.json")));
             int[][] newBlockLimits = JsonConvert.DeserializeObject<int[][]>(File.ReadAllText(Path.Combine(testPath, "newBlockLimits.json")));
             List<string>[][] blocksUsed = JsonConvert.DeserializeObject<List<string>[][]>(File.ReadAllText(Path.Combine(testPath, "BlockUsed.json")));
@@ -2954,7 +2954,7 @@ namespace BlockRotator
 
         public static void CalculatePopulationProportion()
         {
-            WorldSettings worldData = JsonConvert.DeserializeObject<WorldSettings>(File.ReadAllText(Path.Combine("C:/da_shiny_oneBU/daggerfall/DaggerfallGameFiles/arena2/Maps", "WorldData.json")));
+            WorldSettings worldData = JsonConvert.DeserializeObject<WorldSettings>(File.ReadAllText(Path.Combine(testPath, "WorldData.json")));
 
             for (int i = 0; i < worldData.RegionNames.Length; i++)
             {
@@ -3062,7 +3062,7 @@ namespace BlockRotator
         public static void ListSimpleBorders()
         {
             // Debug.Log("Listing simple borders");
-            worldData = JsonConvert.DeserializeObject<WorldSettings>(File.ReadAllText(Path.Combine("C:/da_shiny_oneBU/daggerfall/DaggerfallGameFiles/arena2/Maps", "WorldData.json")));
+            worldData = JsonConvert.DeserializeObject<WorldSettings>(File.ReadAllText(Path.Combine(testPath, "WorldData.json")));
 
             List<int>[] borders = new List<int>[408];
             for (int h = 0; h < 408; h++)
@@ -3522,7 +3522,7 @@ namespace BlockRotator
         public static void CorrectRegionIndexes()
         {
             Worldmap mapTile = new Worldmap();
-            worldData = JsonConvert.DeserializeObject<WorldSettings>(File.ReadAllText(Path.Combine("C:/da_shiny_oneBU/daggerfall/DaggerfallGameFiles/arena2/Maps", "WorldData.json")));
+            worldData = JsonConvert.DeserializeObject<WorldSettings>(File.ReadAllText(Path.Combine(testPath, "WorldData.json")));
 
             for (int y = 0; y < MAXYCOORD / TILESIZE; y++)
             {
