@@ -5351,6 +5351,7 @@ namespace MapEditor
             worldData = new WorldSettings();
             string filePath = string.Concat(MapEditor.testPath, "WorldData.json");
             worldData = JsonConvert.DeserializeObject<WorldSettings>(File.ReadAllText(filePath));
+            BlockRotatorWindow.worldData = worldData;
         }
 
         public static ushort GenerateNewLocationId()
@@ -5473,7 +5474,7 @@ namespace MapEditor
                     region = PoliticInfo.ConvertMapPixelToRegionIndex(posToCheck.X, posToCheck.Y);
                     if (altitude < 4)
                     {
-                        if (region == 31)
+                        if (region == MapsFile.OceanRegionIndex)
                             geoLocations.Coastal = true;
                         else geoLocations.Lake = true;
                     }
