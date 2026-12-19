@@ -292,6 +292,8 @@ namespace DaggerfallWorkshop
         public override void SetPerson(Races race, Genders gender, ref int personVariant, bool isGuard, int personFaceVariant, out int faceRecordId)
         {
             faceRecordId = -1;
+            ClearPersonState();
+
             // Must specify a race
             if (race == Races.None)
                 return;
@@ -306,6 +308,8 @@ namespace DaggerfallWorkshop
 
             if (isGuard)
             {
+                if (personVariant < 0 || personVariant >= guardTextures.Length)
+                    return;
                 texture = guardTextures[personVariant];
             }
             else
@@ -315,12 +319,19 @@ namespace DaggerfallWorkshop
 
             Debug.Log("Step2 -> texture: " + texture);
             // Setup person rendering
-            CacheRecordSizesAndFrames(texture);
+            if (!CacheRecordSizesAndFrames(texture))
+                return;
             AssignMeshAndMaterial(texture);
 
             // Setup animation state
             moveAnims = GetStateAnims(AnimStates.Move);
             idleAnims = GetStateAnims(AnimStates.Idle);
+            if (moveAnims == null || idleAnims == null || moveAnims.Length == 0 || idleAnims.Length == 0)
+            {
+                ClearPersonState();
+                return;
+            }
+
             stateAnims = moveAnims;
             animSpeed = stateAnims[0].FramePerSecond;
             currentAnimState = AnimStates.Move;
@@ -713,7 +724,20 @@ namespace DaggerfallWorkshop
             }
         }
 
-        private void CacheRecordSizesAndFrames(int textureArchive)
+        private void ClearPersonState()
+        {
+            moveAnims = null;
+            idleAnims = null;
+            stateAnims = null;
+            recordSizes = null;
+            recordFrames = null;
+            animSpeed = 0f;
+            animTimer = 0f;
+            currentFrame = 0;
+            lastOrientation = -1;
+        }
+
+        private bool CacheRecordSizesAndFrames(int textureArchive)
         {
             // Open texture file
             string path;
@@ -721,9 +745,27 @@ namespace DaggerfallWorkshop
                 path = Path.Combine(DaggerfallUnity.Instance.Arena2Path, TextureFile.IndexToFileName(textureArchive));
             else path = Path.Combine(DaggerfallUnity.Instance.TexturePath, TextureFile.IndexToFileName(textureArchive));
 
-            TextureReplacement.LoadCustomMobileTexture(path, out CustomMobileTextures textureFile);
+            if (!TextureReplacement.LoadCustomMobileTexture(path, out CustomMobileTextures textureFile))
+            {
+                Debug.LogErrorFormat("Invalid mobile NPC texture metadata: {0}", path);
+                recordSizes = new Vector2[0];
+                recordFrames = new int[0];
+                return false;
+            }
             // if (textureArchive >= 1000)
             //     textureFile = new TextureFile(path, FileUsage.UseMemory, true, true);
+
+            int requiredRecords = isUsingGuardTexture ? 16 : 6;
+            if (textureFile.Records < requiredRecords ||
+                textureFile.Frames == null || textureFile.Frames.Length < requiredRecords ||
+                textureFile.Size == null || textureFile.Size.Length < textureFile.Records * 2 ||
+                textureFile.Scale == null || textureFile.Scale.Length < textureFile.Records * 2)
+            {
+                Debug.LogErrorFormat("Invalid mobile NPC texture metadata: {0} has {1} records, expected at least {2}", path, textureFile.Records, requiredRecords);
+                recordSizes = new Vector2[0];
+                recordFrames = new int[0];
+                return false;
+            }
 
             // Cache size and scale for each record
             recordSizes = new Vector2[textureFile.Records];
@@ -754,6 +796,7 @@ namespace DaggerfallWorkshop
                 recordSizes[i] = finalSize * MeshReader.GlobalScale;
                 recordFrames[i] = textureFile.Frames[i];
             }
+            return true;
         }
 
         private void AssignMeshAndMaterial(int textureArchive)
@@ -849,7 +892,11 @@ namespace DaggerfallWorkshop
 
         private void UpdatePerson(int orientation)
         {
-            if (stateAnims == null || stateAnims.Length == 0)
+            if (stateAnims == null || stateAnims.Length == 0 ||
+                recordSizes == null || recordFrames == null)
+                return;
+
+            if (orientation < 0 || orientation >= stateAnims.Length)
                 return;
 
             // Get mesh filter
@@ -862,6 +909,8 @@ namespace DaggerfallWorkshop
 
             // Get person size and scale for this state
             int record = stateAnims[orientation].Record;
+            if (record < 0 || record >= recordSizes.Length || record >= recordFrames.Length)
+                return;
             Vector2 size = recordSizes[record];
 
             // Set mesh scale for this state
@@ -945,8 +994,15 @@ namespace DaggerfallWorkshop
             }
 
             // Assign number of frames per anim
+            if (recordFrames == null || recordFrames.Length == 0)
+                return null;
             for (int i = 0; i < anims.Length; i++)
-                anims[i].NumFrames = recordFrames[anims[i].Record];
+            {
+                int record = anims[i].Record;
+                if (record < 0 || record >= recordFrames.Length || recordFrames[record] <= 0)
+                    return null;
+                anims[i].NumFrames = recordFrames[record];
+            }
 
             return anims;
         }
