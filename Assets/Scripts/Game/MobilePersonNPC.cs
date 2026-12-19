@@ -32,7 +32,7 @@ namespace DaggerfallWorkshop.Game
         const int numPersonFaceVariants = 24;   // there are 24 face variants per outfit variant
 
         int[] maleBretonFaceRecordIndex = new int[] { 192, 216, 288, 240 };     // matching texture 385, 386, 391, 394 from MobilePersonBillboard class texture definition
-        int[] femaleBretonFaceRecordIndex = new int[] { 72, 72, 24, 72 };       // matching texture 453, 454, 455, 456 from MobilePersonBillboard class texture definition
+        int[] femaleBretonFaceRecordIndex = new int[] { 72, 72, 24, 72, 72, 72 };       // matching texture 453, 454, 455, 456 from MobilePersonBillboard class texture definition
 
         int[] maleRedguardFaceRecordIndex = new int[] { 336, 312, 336, 336 };   // matching textures 381, 382, 383, 384 from MobilePersonBillboard class texture definition
         int[] femaleRedguardFaceRecordIndex = new int[] { 144, 120, 120, 96 };  // matching texture 395, 396, 397, 398 from MobilePersonBillboard class texture definition
