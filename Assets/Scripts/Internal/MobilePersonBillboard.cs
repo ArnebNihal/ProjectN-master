@@ -167,7 +167,7 @@ namespace DaggerfallWorkshop
         int[] guardTextures = { 3990100, 3990017, 3990020, 3990023, 3990200, 3990016 };
 
         int[] maleBretonFaceRecordIndex = new int[] { 192, 216, 288, 240 };     // matching texture 385, 386, 391, 394 from MobilePersonBillboard class texture definition
-        int[] femaleBretonFaceRecordIndex = new int[] { 72, 72, 24, 72 };       // matching texture 453, 454, 455, 456 from MobilePersonBillboard class texture definition
+        int[] femaleBretonFaceRecordIndex = new int[] { 72, 72, 24, 72, 72, 72 };       // matching texture 453, 454, 455, 456 from MobilePersonBillboard class texture definition
 
         int[] maleRedguardFaceRecordIndex = new int[] { 336, 312, 336, 336 };   // matching textures 381, 382, 383, 384 from MobilePersonBillboard class texture definition
         int[] femaleRedguardFaceRecordIndex = new int[] { 144, 120, 120, 96 };  // matching texture 395, 396, 397, 398 from MobilePersonBillboard class texture definition
@@ -255,6 +255,9 @@ namespace DaggerfallWorkshop
 
         private void Update()
         {
+            if (stateAnims == null || stateAnims.Length == 0)
+                return;
+
             // Rotate to face camera in game
             if (mainCamera && Application.isPlaying)
             {
@@ -409,25 +412,36 @@ namespace DaggerfallWorkshop
             texture = resultRace * 10 + resultTemp;
             if (gender == Genders.Female) texture += 500;
 
+            int[] faceRecords = GetFaceRecordArray(race, gender);
             int[] textures = GetTextureType(texture);
 
-            if (!TexturesAvailable(textures, out personVariant))
+            if (!TexturesAvailable(textures, out personVariant, faceRecords.Length))
             {
-                textures = GetTextureType(texture / 10 * 10);   // if there are no billboards for that particular climate/season, we'll just dish out a regular (i.e.: temperate) townfolk of that race.
-                if (!TexturesAvailable(textures, out personVariant))
+                // If there are no billboards for that particular climate/season, fall back to a temperate townsperson of that race.
+                texture = texture / 10 * 10;
+                textures = GetTextureType(texture);
+                if (!TexturesAvailable(textures, out personVariant, faceRecords.Length))
+                {
                     Debug.Log("No usable texture found for temperate version of race " + race);
+                    faceRecords = (gender == Genders.Female) ? femaleBretonFaceRecordIndex : maleBretonFaceRecordIndex;
+                    textures = (gender == Genders.Female) ? femaleBretonTextures : maleBretonTextures;
+                    texture = (gender == Genders.Female) ? 510 : 10;
+                    if (!TexturesAvailable(textures, out personVariant, faceRecords.Length))
+                        personVariant = 0;
+                }
             }
 
-            faceRecordId = GetFaceRecordArray(race, gender)[personVariant] + personFaceVariant;
+            faceRecordId = faceRecords[personVariant] + personFaceVariant;
 
-            return GetTextureVariant(texture, GetFaceRecordArray(race, gender), textures, faceRecordId);
+            return GetTextureVariant(texture, faceRecords, textures, faceRecordId);
         }
 
-        public bool TexturesAvailable(int[] textures, out int pickedPersonVariant)
+        public bool TexturesAvailable(int[] textures, out int pickedPersonVariant, int maxVariants = int.MaxValue)
         {
             List<int> availablePersonVariant = new List<int>();
             pickedPersonVariant = -1;
-            for (int i = 0; i < textures.Length; i++)
+            int variantLimit = Mathf.Min(textures.Length, maxVariants);
+            for (int i = 0; i < variantLimit; i++)
             {
                 if (textures[i] >= 0)
                 availablePersonVariant.Add(i);
@@ -534,6 +548,15 @@ namespace DaggerfallWorkshop
                 return -1;
             }
 
+            // Orc archives use absolute texture IDs (e.g. TEXTURE.1000000 / TEXTURE.6000000).
+            if ((raceClimateIndex >= 100 && raceClimateIndex <= 103) ||
+                (raceClimateIndex >= 600 && raceClimateIndex <= 603))
+            {
+                if (textureRecordIndex != null && textureRecordIndex.Length > 0)
+                    return textureRecordIndex[0];
+                return raceClimateIndex * 10000;
+            }
+
             List<int> compatibleComb = new List<int>();
             for (int i = 0; i < faceRecordIndex.Length; i++)
             {
@@ -544,7 +567,17 @@ namespace DaggerfallWorkshop
                 }
             }
 
+            if (compatibleComb.Count == 0)
+                compatibleComb.Add(0);
             int index = compatibleComb[UnityEngine.Random.Range(0, compatibleComb.Count)];
+
+            // Dark Elf archives also use absolute texture IDs (e.g. 0400001, 0400101).
+            if ((raceClimateIndex >= 40 && raceClimateIndex <= 43) ||
+                (raceClimateIndex >= 540 && raceClimateIndex <= 543))
+            {
+                return textureRecordIndex[index];
+            }
+
             // Accounting for those beardless redguard faces that have a bearded body.
             if (raceClimateIndex == 20)
             {
@@ -655,6 +688,9 @@ namespace DaggerfallWorkshop
 
         void SetIdle(bool idle)
         {
+            if (stateAnims == null || stateAnims.Length == 0)
+                return;
+
             if (idle)
             {
                 // Switch animation state to idle
