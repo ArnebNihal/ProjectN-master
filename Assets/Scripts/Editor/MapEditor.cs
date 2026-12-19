@@ -170,7 +170,7 @@ namespace MapEditor
         public string sourceFilesPath;
         public static string arena2Path
         {
-            get { return Path.Combine(Application.dataPath, "StreamingAssets", "GameFiles", "ARENA2") + Path.DirectorySeparatorChar; }
+            get { return Path.GetFullPath(Path.Combine(Application.dataPath, "..", "GameFiles", "ARENA2")) + Path.DirectorySeparatorChar; }
         }
 
         public static string testPath
@@ -3521,7 +3521,7 @@ namespace MapEditor
         public static List<ulong> locationIdList;
         public static string mapPath
         {
-            get { return Path.Combine(Application.dataPath, "StreamingAssets", "GameFiles", "ARENA2", "Maps"); }
+            get { return Path.Combine(MapEditor.arena2Path, "Maps"); }
         }
 
         public static string tilesPath
