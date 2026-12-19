@@ -1005,7 +1005,7 @@ namespace Wenzil.Console
         {
             public static readonly string name = "tele2pixel";
             public static readonly string description = "Send the player to the x,y coordinates";
-            public static readonly string usage = "tele2pixel [x y]; where x is between 0 & 1000 and y is between 0 & 500";
+            public static readonly string usage = "tele2pixel [x y]; world map pixel coordinates, where x is 1-27007 and y is 1-13503";
 
             public static string Execute(params string[] args)
             {
@@ -1030,7 +1030,7 @@ namespace Wenzil.Console
                     else if (x >= MapsFile.WorldWidth || y >= MapsFile.WorldHeight)
                         return "Invalid coordiantes";
                     else
-                        streamingWorld.TeleportToCoordinates(x, y);
+                        streamingWorld.TeleportToCoordinates(x, y, StreamingWorld.RepositionMethods.RandomStartMarker);
                     return string.Format("Teleporting player to: {0} {1}", x, y);
                 }
                 return "Invalid coordiantes";
