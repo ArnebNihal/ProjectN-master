@@ -1610,8 +1610,8 @@ namespace DaggerfallWorkshop
             DaggerfallLocation currentLocation = GetPlayerLocationObject();
             if (!currentLocation)
             {
-                // No location found, fail back to terrain origin
-                RepositionPlayer(MapPixelX, MapPixelY, Vector3.zero);
+                // No location found, fall back to terrain origin at ground level
+                RepositionPlayer(MapPixelX, MapPixelY, Vector3.zero, true);
                 return;
             }
 
