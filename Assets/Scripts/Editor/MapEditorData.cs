@@ -52,23 +52,47 @@ namespace MapEditor
 
                 hasLocation = true;
                 // Debug.Log("Worldmaps.Worldmap.Length: " + Worldmaps.Worldmap.Length + " Worldmaps.Worldmap[mapSummary.RegionIndex].Locations.Length: " + Worldmaps.Worldmap[mapSummary.RegionIndex].Locations.Length + ", mapSummary.RegionIndex: " + mapSummary.RegionIndex + ", mapSummary.MapIndex: " + mapSummary.MapIndex);
-                Name = Worldmaps.Worldmap[mapSummary.RegionIndex].Locations[mapSummary.MapIndex].Name;
-                RegionName = Worldmaps.Worldmap[mapSummary.RegionIndex].Name;
-                MapId = Worldmaps.Worldmap[mapSummary.RegionIndex].Locations[mapSummary.MapIndex].MapTableData.MapId;
-                Latitude = Worldmaps.Worldmap[mapSummary.RegionIndex].Locations[mapSummary.MapIndex].MapTableData.Latitude;
-                Longitude = Worldmaps.Worldmap[mapSummary.RegionIndex].Locations[mapSummary.MapIndex].MapTableData.Longitude;
-                LocationType = (int)Worldmaps.Worldmap[mapSummary.RegionIndex].Locations[mapSummary.MapIndex].MapTableData.LocationType;
+                if (mapSummary.MapIndex < Worldmaps.Worldmap[mapSummary.RegionIndex].Locations.Length)
+                {
+                    Name = Worldmaps.Worldmap[mapSummary.RegionIndex].Locations[mapSummary.MapIndex].Name;
+                    RegionName = Worldmaps.Worldmap[mapSummary.RegionIndex].Name;
+                    MapId = Worldmaps.Worldmap[mapSummary.RegionIndex].Locations[mapSummary.MapIndex].MapTableData.MapId;
+                    Latitude = Worldmaps.Worldmap[mapSummary.RegionIndex].Locations[mapSummary.MapIndex].MapTableData.Latitude;
+                    Longitude = Worldmaps.Worldmap[mapSummary.RegionIndex].Locations[mapSummary.MapIndex].MapTableData.Longitude;
+                    LocationType = (int)Worldmaps.Worldmap[mapSummary.RegionIndex].Locations[mapSummary.MapIndex].MapTableData.LocationType;
 
-                // if ((int)Worldmaps.Worldmap[mapSummary.RegionIndex].Locations[mapSummary.MapIndex].MapTableData.DungeonType == 255)
-                //     DungeonType = Enum.GetNames(typeof(DFRegion.DungeonTypes)).Length -1;
-                DungeonType = (int)Worldmaps.Worldmap[mapSummary.RegionIndex].Locations[mapSummary.MapIndex].MapTableData.DungeonType;
-                Key = (int)Worldmaps.Worldmap[mapSummary.RegionIndex].Locations[mapSummary.MapIndex].MapTableData.Key;
-                exterior.GetExteriorData(x, y, mapSummary.RegionIndex, mapSummary.MapIndex);
-                dungeon.GetDungeonData(x, y, mapSummary.RegionIndex, mapSummary.MapIndex);
-                climateSettings = Worldmaps.Worldmap[mapSummary.RegionIndex].Locations[mapSummary.MapIndex].Climate;
-                Politic = Worldmaps.Worldmap[mapSummary.RegionIndex].Locations[mapSummary.MapIndex].Politic;
-                RegionIndex = Worldmaps.Worldmap[mapSummary.RegionIndex].Locations[mapSummary.MapIndex].RegionIndex;
-                LocationIndex = Worldmaps.Worldmap[mapSummary.RegionIndex].MapIdLookup[MapId];
+                    // if ((int)Worldmaps.Worldmap[mapSummary.RegionIndex].Locations[mapSummary.MapIndex].MapTableData.DungeonType == 255)
+                    //     DungeonType = Enum.GetNames(typeof(DFRegion.DungeonTypes)).Length -1;
+                    DungeonType = (int)Worldmaps.Worldmap[mapSummary.RegionIndex].Locations[mapSummary.MapIndex].MapTableData.DungeonType;
+                    Key = (int)Worldmaps.Worldmap[mapSummary.RegionIndex].Locations[mapSummary.MapIndex].MapTableData.Key;
+                    exterior.GetExteriorData(x, y, mapSummary.RegionIndex, mapSummary.MapIndex);
+                    dungeon.GetDungeonData(x, y, mapSummary.RegionIndex, mapSummary.MapIndex);
+                    climateSettings = Worldmaps.Worldmap[mapSummary.RegionIndex].Locations[mapSummary.MapIndex].Climate;
+                    Politic = Worldmaps.Worldmap[mapSummary.RegionIndex].Locations[mapSummary.MapIndex].Politic;
+                    RegionIndex = Worldmaps.Worldmap[mapSummary.RegionIndex].Locations[mapSummary.MapIndex].RegionIndex;
+                    LocationIndex = Worldmaps.Worldmap[mapSummary.RegionIndex].MapIdLookup[MapId];
+                }
+                else
+                {
+                    // Marker-only locations do not have a full DFLocation payload.
+                    DFRegion.RegionMapTable mapTable = Worldmaps.Worldmap[mapSummary.RegionIndex].MapTable[mapSummary.MapIndex];
+                    Name = Worldmaps.Worldmap[mapSummary.RegionIndex].MapNames[mapSummary.MapIndex];
+                    RegionName = Worldmaps.Worldmap[mapSummary.RegionIndex].Name;
+                    MapId = mapTable.MapId;
+                    Latitude = (int)mapTable.Latitude;
+                    Longitude = (int)mapTable.Longitude;
+                    LocationType = (int)mapTable.LocationType;
+                    DungeonType = (int)mapTable.DungeonType;
+                    Key = (int)mapTable.Key;
+                    exterior.AnotherName = Name;
+                    exterior.Width = 0;
+                    exterior.Height = 0;
+                    exterior.BlockNames = new string[0];
+                    climateSettings = new DFLocation.ClimateSettings();
+                    RegionIndex = PoliticInfo.ConvertMapPixelToRegionIndex(x, y);
+                    Politic = RegionIndex + 128;
+                    LocationIndex = mapSummary.MapIndex;
+                }
             }
             else hasLocation = false;
 

@@ -3861,7 +3861,10 @@ namespace MapEditor
                     // Get map summary
                     DFRegion.RegionMapTable mapTable = dfRegion.MapTable[location];
                     summary.ID = mapTable.MapId;
-                    summary.MapID = Worldmaps.Worldmap[region].Locations[location].Exterior.RecordElement.Header.LocationId;
+                    if (location < Worldmaps.Worldmap[region].Locations.Length)
+                        summary.MapID = Worldmaps.Worldmap[region].Locations[location].Exterior.RecordElement.Header.LocationId;
+                    else
+                        summary.MapID = mapTable.LocationId;
                     locationIdList.Add(summary.MapID);
                     summary.RegionIndex = region;
                     summary.MapIndex = Worldmaps.Worldmap[region].MapIdLookup[mapTable.MapId];

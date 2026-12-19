@@ -520,7 +520,16 @@ namespace MapEditor
             switch (name)
             {
                 case "Alik'r Desert":
+                case "Alik'r":
                     return "Alik'ra";
+                    break;
+
+                case "Kairo":
+                    return "Kairou";
+                    break;
+
+                case "Balfiera":
+                    return "Isle of Balfiera";
                     break;
 
                 case "Dragontail Mountains":
