@@ -78,6 +78,11 @@ namespace DaggerfallWorkshop.Utility
         public const int Equator = 4800; // Moved from 4700 to 4800
         public const int MiddleTemperate = 2000;
 
+        // Latitude constants above were calibrated for the original 6144-pixel-high world.
+        // Convert current map Y coordinates into that reference scale so seasons and daylight
+        // stay geographically consistent when the world map dimensions change.
+        const float ReferenceWorldHeight = 6144f;
+
         // Time values by unit for easy use
         public int Year = 405;
         public int Month = 0;
@@ -909,9 +914,14 @@ namespace DaggerfallWorkshop.Utility
             return DuskHour - MinutesPerHour;
         }
 
+        private static int GetReferenceLatitude(int mapPixelY)
+        {
+            return (int)(mapPixelY * ReferenceWorldHeight / MapsFile.WorldHeight);
+        }
+
         private (int, Seasons) GetDawnDuskAdjustment()
         {
-            int latitude = GameManager.Instance.PlayerGPS.CurrentMapPixel.Y;
+            int latitude = GetReferenceLatitude(GameManager.Instance.PlayerGPS.CurrentMapPixel.Y);
             (int, Seasons) result;
 
             if (DayOfYear >= ActualSpringStart && DayOfYear < ActualSummerStart)
@@ -979,11 +989,12 @@ namespace DaggerfallWorkshop.Utility
             if (modifiedSeason)
             {
                 DFPosition position = GameManager.Instance.PlayerGPS.CurrentMapPixel;
+                int referenceLatitude = GetReferenceLatitude(position.Y);
                 // TODO: Write the function for the Austral Emisphere - should be done?
-                if (position.Y <= Equator) latitude = position.Y;
+                if (referenceLatitude <= Equator) latitude = referenceLatitude;
                 else
                 {
-                    latitude = Equator - (position.Y - Equator);
+                    latitude = Equator - (referenceLatitude - Equator);
                     borealHemisphere = false;
                     winterStart = ActualSummerStart;
                     springStart = ActualFallStart;

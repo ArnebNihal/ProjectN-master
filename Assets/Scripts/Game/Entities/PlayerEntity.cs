@@ -2302,7 +2302,7 @@ namespace DaggerfallWorkshop.Game.Entity
             const short legalRepMin = -100;
             const short legalRepMax = 100;
 
-            for (int i = 0; i < 62; ++i)
+            for (int i = 0; i < regionData.Length; ++i)
             {
                 if (regionData[i].LegalRep < legalRepMin)
                     regionData[i].LegalRep = legalRepMin;

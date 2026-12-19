@@ -169,15 +169,15 @@ namespace DaggerfallWorkshop.Game
             if (UnityEngine.Random.Range(0, 32) == 0)
             {
                 gender = Genders.Male;
-                if (playerGPS.CurrentLocalizedRegionName.Equals(WorldData.WorldSetting.RegionNames[17])) personOutfitVariant = 1;  // Daggerfall
-                else if (playerGPS.CurrentLocalizedRegionName.Equals(WorldData.WorldSetting.RegionNames[20])) personOutfitVariant = 2;  // Sentinel
-                else if (playerGPS.CurrentLocalizedRegionName.Equals(WorldData.WorldSetting.RegionNames[23])) personOutfitVariant = 3;  // Wayrest
+                if (playerGPS.CurrentLocalizedRegionName.Equals(WorldData.WorldSetting.RegionNames[0])) personOutfitVariant = 1;  // Daggerfall
+                else if (playerGPS.CurrentLocalizedRegionName.Equals(WorldData.WorldSetting.RegionNames[2])) personOutfitVariant = 2;  // Sentinel
+                else if (playerGPS.CurrentLocalizedRegionName.Equals(WorldData.WorldSetting.RegionNames[1])) personOutfitVariant = 3;  // Wayrest
                 else if (WorldData.WorldSetting.regionInProvince[(int)ProvinceNames.Hammerfell].Contains(Array.IndexOf(WorldData.WorldSetting.RegionNames, playerGPS.CurrentLocalizedRegionName)))
                     personOutfitVariant = 4;
-                else if (playerGPS.CurrentLocalizedRegionName.Equals(WorldData.WorldSetting.RegionNames[16]) || // Wrothgarian Mountains
-                         playerGPS.CurrentLocalizedRegionName.Equals(WorldData.WorldSetting.RegionNames[33]) || // Menevia
-                         playerGPS.CurrentLocalizedRegionName.Equals(WorldData.WorldSetting.RegionNames[38]) || // Phrygias
-                         playerGPS.CurrentLocalizedRegionName.Equals(WorldData.WorldSetting.RegionNames[57]))   // Gavaudon
+                else if (playerGPS.CurrentLocalizedRegionName.Equals(WorldData.WorldSetting.RegionNames[29]) || // Wrothgaria
+                         playerGPS.CurrentLocalizedRegionName.Equals(WorldData.WorldSetting.RegionNames[31]) || // Menevia
+                         playerGPS.CurrentLocalizedRegionName.Equals(WorldData.WorldSetting.RegionNames[18]) || // Phrygias
+                         playerGPS.CurrentLocalizedRegionName.Equals(WorldData.WorldSetting.RegionNames[34]))   // Gavaudon
                     personOutfitVariant = 5;
                 else personOutfitVariant = 0;
                 IsGuard = true;
