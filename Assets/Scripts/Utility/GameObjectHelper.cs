@@ -106,15 +106,63 @@ namespace DaggerfallWorkshop.Utility
 
                 string path = Path.Combine(DaggerfallUnity.Instance.MapsPath, "flatDict.json");
                 if (File.Exists(path))
-                    billboardDictCache = JsonConvert.DeserializeObject<Dictionary<int, int>>(File.ReadAllText(path));
-                else
+                {
+                    try
+                    {
+                        billboardDictCache = JsonConvert.DeserializeObject<Dictionary<int, int>>(File.ReadAllText(path));
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.LogWarningFormat("GameObjectHelper: Failed to read flatDict.json ({0}); rebuilding from FlatCategories.", ex.Message);
+                        billboardDictCache = null;
+                    }
+                }
+
+                if (billboardDictCache == null)
                     billboardDictCache = CreateBillboardDictionary();
 
                 return billboardDictCache;
             }
         }
 
-        static Dictionary<int, int> CreateBillboardDictionary()
+        /// <summary>
+        /// Rebuilds flatDict.json from FlatCategories and backs up the existing file first.
+        /// Returns true if the file was written successfully.
+        /// </summary>
+        public static bool RebuildBillboardDictFile(string backupPath = null)
+        {
+            try
+            {
+                string path = Path.Combine(DaggerfallUnity.Instance.MapsPath, "flatDict.json");
+                Dictionary<int, int> newDict = CreateBillboardDictionary();
+
+                if (File.Exists(path))
+                {
+                    if (string.IsNullOrEmpty(backupPath))
+                    {
+                        string projectRoot = Path.GetDirectoryName(Application.dataPath);
+                        backupPath = Path.Combine(projectRoot ?? string.Empty, "Temp", "StaticNPCFix", "Backup", "flatDict.json");
+                    }
+                    string backupDir = Path.GetDirectoryName(backupPath);
+                    if (!string.IsNullOrEmpty(backupDir))
+                        Directory.CreateDirectory(backupDir);
+                    File.Copy(path, backupPath, true);
+                }
+
+                string json = JsonConvert.SerializeObject(newDict);
+                File.WriteAllText(path, json);
+                JsonConvert.DeserializeObject<Dictionary<int, int>>(json);
+                billboardDictCache = newDict;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogErrorFormat("GameObjectHelper: Failed to rebuild flatDict.json ({0}).", ex.Message);
+                return false;
+            }
+        }
+
+        public static Dictionary<int, int> CreateBillboardDictionary()
         {
             Dictionary<int, int> billTypeDict = new Dictionary<int, int>();
             var types = billboardType;

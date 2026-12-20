@@ -525,6 +525,9 @@ namespace DaggerfallConnect.Arena2
             Random_Ruler = 852,
             Random_Knight = 853,
 
+            Generic_People_of_the_Realm = 1523,
+            Generic_Court_of_the_Realm = 1524,
+
             Secret_of_Oblivion = 977,
         }
 

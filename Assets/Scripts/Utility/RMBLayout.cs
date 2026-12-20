@@ -486,16 +486,23 @@ namespace DaggerfallWorkshop.Utility
                 // If flat record has a non-zero faction id, then it's an exterior NPC
                 if (swapObj[counter].FactionID != 0)
                 {
-                    // Add RMB data to billboard
-                    Billboard dfBillboard = go.GetComponent<Billboard>();
-                    if (dfBillboard != null)
-                        dfBillboard.SetRMBPeopleData(swapObj[counter].FactionID, swapObj[counter].Flags, swapObj[counter].Position);
+                    if (IsPeopleBillboard(swapObj[counter].TextureArchive, swapObj[counter].TextureRecord))
+                    {
+                        // Add RMB data to billboard
+                        Billboard dfBillboard = go.GetComponent<Billboard>();
+                        if (dfBillboard != null)
+                            dfBillboard.SetRMBPeopleData(swapObj[counter].FactionID, swapObj[counter].Flags, swapObj[counter].Position);
 
-                    // Add StaticNPC behaviour
-                    StaticNPC npc = go.AddComponent<StaticNPC>();
-                    npc.SetLayoutData(swapObj[counter], mapId, locationIndex);
+                        // Add StaticNPC behaviour
+                        StaticNPC npc = go.AddComponent<StaticNPC>();
+                        npc.SetLayoutData(swapObj[counter], mapId, locationIndex);
 
-                    QuestMachine.Instance.SetupIndividualStaticNPC(go, swapObj[counter].FactionID);
+                        QuestMachine.Instance.SetupIndividualStaticNPC(go, swapObj[counter].FactionID);
+                    }
+                    else
+                    {
+                        WarnInvalidStaticNPCFlat(swapObj[counter].TextureArchive, swapObj[counter].TextureRecord);
+                    }
                 }
                 counter++;
             }
@@ -513,6 +520,52 @@ namespace DaggerfallWorkshop.Utility
             int item2 = value / 10000 % 100;
             int item1 = value / 1000000 % 100;
             return (item1, item2, item3, item4);
+        }
+
+        static readonly HashSet<int> warnedInvalidStaticNPCFlats = new HashSet<int>();
+
+        /// <summary>
+        /// Checks whether a billboard archive/record is a valid people flat that can safely carry a StaticNPC.
+        /// Unknown flats in known people archives are allowed so StaticNPC can use its fallback name bank.
+        /// </summary>
+        public static bool IsPeopleBillboard(int archive, int record)
+        {
+            if (archive == TextureReader.EditorFlatsTextureArchive)
+                return false;
+
+            Dictionary<int, int> billboardDict = GameObjectHelper.billboardDict;
+            int key = archive * 10000 + record * 10;
+            if (billboardDict != null && billboardDict.TryGetValue(key, out int value))
+                return value / 1000000 % 100 == 0;
+
+            if (archive >= 175 && archive <= 198)
+                return true;
+            if (archive >= 1300 && archive <= 1308)
+                return true;
+            if (archive >= 1350 && archive <= 1352)
+                return true;
+            if (archive >= 10011 && archive <= 10019)
+                return true;
+
+            switch (archive)
+            {
+                case 334:
+                case 346:
+                case 357:
+                case 1200:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        public static bool WarnInvalidStaticNPCFlat(int archive, int record)
+        {
+            int key = archive * 10000 + record * 10;
+            if (!warnedInvalidStaticNPCFlats.Add(key))
+                return false;
+            Debug.LogWarningFormat("RMBLayout: Skipping StaticNPC for non-people or invalid flat archive {0} record {1}.", archive, record);
+            return true;
         }
 
         public static DFBlock.RmbBlockFlatObjectRecord ApplyFlags(DFBlock.RmbBlockFlatObjectRecord flat, ulong mapId, int locationIndex, (int, int, int, int) flatParameters, bool randomiseStuff, out bool isPresent)
@@ -584,6 +637,14 @@ namespace DaggerfallWorkshop.Utility
             UnityEngine.Random.state = oldState;
 
             if (!randomNPC || !randomiseStuff)
+                return flat;
+
+            // Missing/invalid billboard metadata cannot be randomised as a people flat
+            if (flatParameters.Item1 != 0 || flatParameters.Item2 < 0 || flatParameters.Item3 < 0)
+                return flat;
+            if (flatParameters.Item1 >= GameObjectHelper.billboardType.Length ||
+                flatParameters.Item2 >= GameObjectHelper.billboardType[0].Length ||
+                flatParameters.Item3 >= GameObjectHelper.billboardType[0][flatParameters.Item2].Length)
                 return flat;
 
             int races = WorldData.WorldSetting.regionRaces[PoliticData.ConvertMapIdToRegionIndex(mapId)];
@@ -1004,16 +1065,23 @@ namespace DaggerfallWorkshop.Utility
                     // If flat record has a non-zero faction id, then it's an exterior NPC
                     if (obj.FactionID != 0)
                     {
-                        // Add RMB data to billboard
-                        Billboard dfBillboard = go.GetComponent<Billboard>();
-                        if (dfBillboard != null)
-                            dfBillboard.SetRMBPeopleData(obj.FactionID, obj.Flags, obj.Position);
+                        if (IsPeopleBillboard(obj.TextureArchive, obj.TextureRecord))
+                        {
+                            // Add RMB data to billboard
+                            Billboard dfBillboard = go.GetComponent<Billboard>();
+                            if (dfBillboard != null)
+                                dfBillboard.SetRMBPeopleData(obj.FactionID, obj.Flags, obj.Position);
 
-                        // Add StaticNPC behaviour
-                        StaticNPC npc = go.AddComponent<StaticNPC>();
-                        npc.SetLayoutData(obj, mapId, locationIndex);
+                            // Add StaticNPC behaviour
+                            StaticNPC npc = go.AddComponent<StaticNPC>();
+                            npc.SetLayoutData(obj, mapId, locationIndex);
 
-                        QuestMachine.Instance.SetupIndividualStaticNPC(go, obj.FactionID);
+                            QuestMachine.Instance.SetupIndividualStaticNPC(go, obj.FactionID);
+                        }
+                        else
+                        {
+                            WarnInvalidStaticNPCFlat(obj.TextureArchive, obj.TextureRecord);
+                        }
                     }
 
                     // If this is a light flat, import light prefab

@@ -996,9 +996,15 @@ namespace DaggerfallWorkshop
                         dfBillboard.SetRMBPeopleData(obj);
                 }
 
-                // Add StaticNPC behaviour
-                StaticNPC npc = go.AddComponent<StaticNPC>();
-                npc.SetLayoutData(obj, entryDoor.buildingKey);
+                // Add StaticNPC behaviour only for valid people flats
+                bool validPeopleFlat = RMBLayout.IsPeopleBillboard(obj.TextureArchive, obj.TextureRecord);
+                if (!validPeopleFlat)
+                    RMBLayout.WarnInvalidStaticNPCFlat(obj.TextureArchive, obj.TextureRecord);
+                else
+                {
+                    StaticNPC npc = go.AddComponent<StaticNPC>();
+                    npc.SetLayoutData(obj, entryDoor.buildingKey);
+                }
 
                 // Disable people if shop or building is closed
                 DFLocation.BuildingTypes buildingType = buildingData.buildingType;
@@ -1018,7 +1024,7 @@ namespace DaggerfallWorkshop
                 {
                     go.SetActive(false);
                 }
-                else
+                else if (validPeopleFlat)
                 {
                     QuestMachine.Instance.SetupIndividualStaticNPC(go, obj.FactionID);
                 }

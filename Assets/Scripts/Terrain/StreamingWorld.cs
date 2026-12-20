@@ -1249,13 +1249,15 @@ namespace DaggerfallWorkshop
             Vector3 pos = new Vector3(xSamplePos * scale, 0, ySamplePos * scale);
             float sampledHeight = terrainInstance.SampleHeight(pos + terrainArray[terrain].terrainObject.transform.position);
             float height = dfTerrain.MapData.averageHeight * dfUnity.TerrainSampler.MaxTerrainHeight * dfTerrain.TerrainScale;
-            Debug.LogFormat("[LocDebug] create {0} at pixel {1},{2} hasTerrainLoc={3} avgHeight={4} placedHeight={5} sampledHeight={6} mapId={7}", locationOut.Name, dfTerrain.MapData.mapPixelX, dfTerrain.MapData.mapPixelY, dfTerrain.MapData.hasLocation, dfTerrain.MapData.averageHeight, height, sampledHeight, locationOut.MapTableData.MapId);
+            // Terrain.SampleHeight() is relative to the terrain object origin; add terrain Y when positioning.
+            float localHeight = sampledHeight;
+            Debug.LogFormat("[LocDebug] create {0} at pixel {1},{2} hasTerrainLoc={3} avgHeight={4} avgPlacedHeight={5} sampledHeight={6} localHeight={7} mapId={8}", locationOut.Name, dfTerrain.MapData.mapPixelX, dfTerrain.MapData.mapPixelY, dfTerrain.MapData.hasLocation, dfTerrain.MapData.averageHeight, height, sampledHeight, localHeight, locationOut.MapTableData.MapId);
 
             // Spawn parent game object for new location
             GameObject locationObject = new GameObject(string.Format("DaggerfallLocation [Region={0}, Name={1}]", locationOut.RegionName, locationOut.Name));
             locationObject.transform.parent = StreamingTarget;
             locationObject.hideFlags = defaultHideFlags;
-            locationObject.transform.position = terrainArray[terrain].terrainObject.transform.position + new Vector3(0, height, 0);
+            locationObject.transform.position = terrainArray[terrain].terrainObject.transform.position + new Vector3(0, localHeight, 0);
             DaggerfallLocation dfLocation = locationObject.AddComponent<DaggerfallLocation>() as DaggerfallLocation;
             dfLocation.SetLocation(locationOut, false);
 
