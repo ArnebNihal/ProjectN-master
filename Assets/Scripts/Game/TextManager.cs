@@ -444,8 +444,52 @@ namespace DaggerfallWorkshop.Game
         /// <returns>Government type.</returns>
         public GovernmentType GetCurrentRegionGovernment(int regionIndex)
         {
-            string region = MapsFile.ConvertRegionName(WorldData.WorldSetting.RegionNames[regionIndex]);
-            FactionFile.FactionData faction = FactionsAtlas.FactionDictionary[FactionsAtlas.FactionToId[region]];
+            string region = null;
+            if (WorldData.WorldSetting != null && WorldData.WorldSetting.RegionNames != null &&
+                regionIndex >= 0 && regionIndex < WorldData.WorldSetting.RegionNames.Length)
+                region = MapsFile.ConvertRegionName(WorldData.WorldSetting.RegionNames[regionIndex]);
+
+            FactionFile.FactionData faction = new FactionFile.FactionData();
+            bool found = false;
+
+            int factionId;
+            if (!string.IsNullOrEmpty(region) && FactionsAtlas.FactionToId.TryGetValue(region, out factionId) &&
+                FactionsAtlas.FactionDictionary.TryGetValue(factionId, out faction))
+            {
+                found = true;
+            }
+
+            if (!found && !string.IsNullOrEmpty(region))
+            {
+                foreach (FactionFile.FactionData item in FactionsAtlas.FactionDictionary.Values)
+                {
+                    if (item.type == (int)FactionFile.FactionTypes.Province &&
+                        string.Equals(item.name, region, StringComparison.OrdinalIgnoreCase))
+                    {
+                        faction = item;
+                        found = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!found)
+            {
+                int randomRulerId = (int)FactionFile.FactionIDs.Random_Ruler;
+                if (!FactionsAtlas.FactionDictionary.TryGetValue(randomRulerId, out faction))
+                {
+                    foreach (FactionFile.FactionData item in FactionsAtlas.FactionDictionary.Values)
+                    {
+                        if (item.type == (int)FactionFile.FactionTypes.Province &&
+                            string.Equals(item.name, "Random Ruler", StringComparison.OrdinalIgnoreCase))
+                        {
+                            faction = item;
+                            break;
+                        }
+                    }
+                }
+            }
+
             return (GovernmentType)((faction.ruler + 1) / 2);
         }
 

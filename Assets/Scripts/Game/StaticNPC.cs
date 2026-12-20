@@ -10,6 +10,7 @@
 //
 
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using DaggerfallConnect;
 using DaggerfallConnect.Arena2;
@@ -41,6 +42,7 @@ namespace DaggerfallWorkshop.Game
         #region Fields
 
         NPCData npcData;
+        static readonly HashSet<int> warnedMissingNameBanks = new HashSet<int>();
 
         #endregion
 
@@ -290,7 +292,50 @@ namespace DaggerfallWorkshop.Game
 
         NameHelper.BankTypes GetNameBankOfStaticNPC(int archive, int record)
         {
-            return (NameHelper.BankTypes)(GameObjectHelper.billboardDict[archive * 10000 + record * 10] % 1000 / 100);
+            int key = archive * 10000 + record * 10;
+            Dictionary<int, int> billboardDict = GameObjectHelper.billboardDict;
+            if (billboardDict != null && billboardDict.TryGetValue(key, out int value))
+                return (NameHelper.BankTypes)(value % 1000 / 100);
+
+            if (warnedMissingNameBanks.Add(key))
+                Debug.LogWarningFormat("StaticNPC: No flatDict entry for archive {0} record {1} (key {2}); using fallback name bank for current region.", archive, record, key);
+
+            return GetFallbackNameBank();
+        }
+
+        /// <summary>
+        /// Gets a safe name bank for NPCs whose billboard flat has no mapping.
+        /// </summary>
+        static NameHelper.BankTypes GetFallbackNameBank()
+        {
+            Races race = Races.Breton;
+            if (GameManager.Instance != null && GameManager.Instance.PlayerGPS != null)
+                race = GameManager.Instance.PlayerGPS.GetRaceOfCurrentRegion();
+
+            switch (race)
+            {
+                case Races.Redguard:
+                    return NameHelper.BankTypes.Redguard;
+                case Races.Nord:
+                    return NameHelper.BankTypes.Nord;
+                case Races.DarkElf:
+                    return NameHelper.BankTypes.DarkElf;
+                case Races.HighElf:
+                    return NameHelper.BankTypes.HighElf;
+                case Races.WoodElf:
+                    return NameHelper.BankTypes.WoodElf;
+                case Races.Khajiit:
+                    return NameHelper.BankTypes.Khajiit;
+                case Races.Argonian:
+                    return NameHelper.BankTypes.Argonian;
+                case Races.Imperial:
+                    return NameHelper.BankTypes.Imperial;
+                case Races.Orc:
+                    return NameHelper.BankTypes.Orc;
+                case Races.Breton:
+                default:
+                    return NameHelper.BankTypes.Breton;
+            }
         }
 
         /// <summary>

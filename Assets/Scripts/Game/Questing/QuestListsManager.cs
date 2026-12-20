@@ -368,19 +368,28 @@ namespace DaggerfallWorkshop.Game.Questing
 
         public Quest SelectQuest(List<QuestData> pool, int factionId)
         {
+            if (pool == null || pool.Count == 0)
+                return null;
+
             Debug.Log("Quest pool has " + pool.Count);
-            // Choose random quest from pool and try to parse it
-            if (pool.Count > 0)
+            // Work on a copy so failed candidates are skipped without mutating the pool.
+            List<QuestData> candidates = new List<QuestData>(pool);
+            int attempts = pool.Count;
+            while (attempts-- > 0 && candidates.Count > 0)
             {
-                QuestData questData = pool[UnityEngine.Random.Range(0, pool.Count)];
-                // try
-                // {
-                    return LoadQuest(questData, factionId);
-                // }
-                // catch (Exception ex)
-                // {   // Log exception
-                //     DaggerfallUnity.LogMessage("Exception for quest " + questData.name + " during quest compile: " + ex.Message, true);
-                // }
+                int index = UnityEngine.Random.Range(0, candidates.Count);
+                QuestData questData = candidates[index];
+                candidates.RemoveAt(index);
+                try
+                {
+                    Quest quest = LoadQuest(questData, factionId);
+                    if (quest != null)
+                        return quest;
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarningFormat("Skipping quest {0} during selection after compile/load failure: {1}\n{2}", questData.name, ex.Message, ex);
+                }
             }
             return null;
         }

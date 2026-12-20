@@ -173,7 +173,7 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
                 {
                     int index = Materials[i].Index;
 
-                    if (!force && materials[index])
+                    if (!force && !Application.isPlaying && materials[index])
                         Debug.LogWarningFormat("A runtime material is being assigned to {0} (index {1}) but current material is not equal to null." +
                         " Make sure you are not including unnecessary auto-generated materials.", meshRenderer.name, i);
 

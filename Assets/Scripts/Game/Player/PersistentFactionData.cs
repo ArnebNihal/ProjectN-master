@@ -146,6 +146,48 @@ namespace DaggerfallWorkshop.Game.Player
                     factionNameToIDDict.Add(FactionFile.CustomFactions[id].name, id);
                 }
             }
+
+            // Ensure generic region fallback factions exist in older saves loaded from save data.
+            EnsureFactionFromAtlas((int)FactionFile.FactionIDs.Generic_People_of_the_Realm);
+            EnsureFactionFromAtlas((int)FactionFile.FactionIDs.Generic_Court_of_the_Realm);
+            EnsureFactionFromAtlas((int)FactionFile.FactionIDs.Random_Ruler);
+
+            int randomRulerId = (int)FactionFile.FactionIDs.Random_Ruler;
+            if (factionDict.ContainsKey(randomRulerId))
+            {
+                FactionFile.FactionData ruler = factionDict[randomRulerId];
+                List<int> children = ruler.children != null ? new List<int>(ruler.children) : new List<int>();
+                bool changed = false;
+                int[] genericIds =
+                {
+                    (int)FactionFile.FactionIDs.Generic_People_of_the_Realm,
+                    (int)FactionFile.FactionIDs.Generic_Court_of_the_Realm,
+                };
+                foreach (int genericId in genericIds)
+                {
+                    if (factionDict.ContainsKey(genericId) && !children.Contains(genericId))
+                    {
+                        children.Add(genericId);
+                        changed = true;
+                    }
+                }
+                if (changed)
+                {
+                    ruler.children = children;
+                    factionDict[randomRulerId] = ruler;
+                }
+            }
+        }
+
+        void EnsureFactionFromAtlas(int id)
+        {
+            if (!factionDict.ContainsKey(id) && FactionsAtlas.FactionDictionary.ContainsKey(id))
+            {
+                FactionFile.FactionData faction = FactionsAtlas.FactionDictionary[id];
+                factionDict.Add(id, faction);
+                if (factionNameToIDDict != null && !string.IsNullOrEmpty(faction.name) && !factionNameToIDDict.ContainsKey(faction.name))
+                    factionNameToIDDict.Add(faction.name, id);
+            }
         }
 
         /// <summary>

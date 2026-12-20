@@ -485,6 +485,24 @@ namespace DaggerfallWorkshop
             return -1;
         }
 
+        int FindGenericFaction(int factionId, int factionType, string factionName)
+        {
+            PersistentFactionData factionData = GameManager.Instance.PlayerEntity.FactionData;
+            if (factionData.FactionDict == null)
+                return -1;
+
+            FactionFile.FactionData faction;
+            if (factionData.FactionDict.TryGetValue(factionId, out faction) && faction.type == factionType)
+                return faction.id;
+
+            foreach (FactionFile.FactionData item in factionData.FactionDict.Values)
+            {
+                if (item.type == factionType && string.Equals(item.name, factionName, StringComparison.OrdinalIgnoreCase))
+                    return item.id;
+            }
+            return -1;
+        }
+
         static readonly HashSet<int> warnedPeopleRegions = new HashSet<int>();
         static readonly HashSet<int> warnedCourtRegions = new HashSet<int>();
 
@@ -509,6 +527,13 @@ namespace DaggerfallWorkshop
             if (factions != null && factions.Length == 1 && suffix != null &&
                 factions[0].name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
                 return factions[0].id;
+
+            int genericPeople = FindGenericFaction(
+                (int)FactionFile.FactionIDs.Generic_People_of_the_Realm,
+                (int)FactionFile.FactionTypes.People,
+                "People of the Realm");
+            if (genericPeople != -1)
+                return genericPeople;
 
             if (warnedPeopleRegions.Add(CurrentRegionIndex))
                 Debug.LogWarning("GetPeopleOfCurrentRegion() could not resolve a people faction for region " + CurrentRegionIndex + ".");
@@ -547,6 +572,13 @@ namespace DaggerfallWorkshop
             if (factions != null && factions.Length == 1 && suffix != null &&
                 factions[0].name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
                 return factions[0].id;
+
+            int genericCourt = FindGenericFaction(
+                (int)FactionFile.FactionIDs.Generic_Court_of_the_Realm,
+                (int)FactionFile.FactionTypes.Courts,
+                "Court of the Realm");
+            if (genericCourt != -1)
+                return genericCourt;
 
             if (warnedCourtRegions.Add(CurrentRegionIndex))
                 Debug.LogWarning("GetCourtOfCurrentRegion() could not resolve a court faction for region " + CurrentRegionIndex + ".");

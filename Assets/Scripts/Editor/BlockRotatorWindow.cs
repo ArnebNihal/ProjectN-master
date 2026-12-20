@@ -4519,7 +4519,11 @@ namespace BlockRotator
                             building.FactionId = (ushort)GetTempleFactionId(Array.IndexOf(deityCode, blocks[i].Substring(6, 1)));
                         else if (locType == DFRegion.LocationTypes.ReligionTemple)
                         {
-                            building.FactionId = (ushort)GetTempleFactionId(Array.IndexOf(deityNames, GetDeityName(locName)));
+                            int deityIndex = Array.IndexOf(deityNames, GetDeityName(locName));
+                            if (deityIndex >= 0)
+                                building.FactionId = (ushort)GetTempleFactionId(deityIndex);
+                            else
+                                building.FactionId = (ushort)worldData.regionTemples[regionInd];
                         }
                         else
                         {
@@ -4889,18 +4893,16 @@ namespace BlockRotator
 
         public static string GetDeityName(string locName)
         {
-            string deityName = string.Empty;
-            int counter = 0;
+            if (string.IsNullOrEmpty(locName))
+                return string.Empty;
 
-            do
+            for (int i = 0; i < deityNames.Length; i++)
             {
-                if (locName.Contains(deityNames[counter]))
-                    deityName = deityNames[counter];
-                counter++;
+                if (locName.Contains(deityNames[i]))
+                    return deityNames[i];
             }
-            while (deityName.Equals(string.Empty));
 
-            return deityName;
+            return string.Empty;
         }
 
         public static bool CheckBlockExistance(string blockName)
