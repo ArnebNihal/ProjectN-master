@@ -672,15 +672,16 @@ namespace MapEditor
 
             int pickedIndex = -1;
             surfaceArray = GenerateSurfaceArray(RegionManager.currentRegionIndex, surfaceArray.Length, out MapsFile.Climates[] surfaceClimates);
+            int[] canonicalCounts = GetCanonicalRegionLocationCounts();
 
             for (int k = 0; k < Enum.GetNames(typeof(DFRegion.LocationTypes)).Length; k++)
             {
-                Debug.Log("RegionManager.currentRegionData.locations[" + (DFRegion.LocationTypes)k + "]: " + RegionManager.currentRegionData.locations[k] + ", surfaceArray.Length: " + surfaceArray.Length + ", currentOptions.locationDensity[" + (DFRegion.LocationTypes)k + "]: " + currentOptions.locationDensity[k]);
+                Debug.Log("Canonical locations[" + (DFRegion.LocationTypes)k + "]: " + canonicalCounts[k] + ", surfaceArray.Length: " + surfaceArray.Length + ", currentOptions.locationDensity[" + (DFRegion.LocationTypes)k + "]: " + currentOptions.locationDensity[k]);
                 if (k == (int)DFRegion.LocationTypes.HomeYourShips || k == (int)DFRegion.LocationTypes.None)
                     locationMatrix[k] = new ulong[0];
                 else if (!currentOptions.deleteExistingLocations && !currentOptions.deleteSurplusLocations &&
-                    RegionManager.currentRegionData.locations[k] > CalculateInteger(surfaceArray.Length, currentOptions.locationDensity[k]))
-                    locationMatrix[k] = new ulong[RegionManager.currentRegionData.locations[k]];
+                    canonicalCounts[k] > CalculateInteger(surfaceArray.Length, currentOptions.locationDensity[k]))
+                    locationMatrix[k] = new ulong[canonicalCounts[k]];
                 else locationMatrix[k] = new ulong[CalculateInteger(surfaceArray.Length, currentOptions.locationDensity[k])];
                 Debug.Log("locationMatrix[" + (DFRegion.LocationTypes)k + "].Length: " + locationMatrix[k].Length);
             }
@@ -736,15 +737,7 @@ namespace MapEditor
                 }
                 capitalToBeGenerated = false;
 
-                int firstLocToCreate;
-                if (regionOptions.deleteExistingLocations)
-                {
-                    if (randomType != (int)DFRegion.LocationTypes.TownCity || capitalPosition.X.Equals(-1))
-                        firstLocToCreate = 0;
-                    else firstLocToCreate = 1;
-                }
-                    
-                else firstLocToCreate = RegionManager.currentRegionData.locations[randomType];
+                int firstLocToCreate = canonicalCounts[randomType];
                 // int firstLocToCreate = Array.IndexOf(locationMatrix[randomType], (ulong)0);
                 // if (firstLocToCreate == -1) firstLocToCreate = locationMatrix[randomType].Length;
                 // int firstLocToCreate = locationMatrix[randomType].Length;
@@ -828,9 +821,7 @@ namespace MapEditor
 
             for (int l = 0; l < Enum.GetNames(typeof(DFRegion.LocationTypes)).Length; l++)
             {
-                int firstLocToCreate;
-                if (regionOptions.deleteExistingLocations) firstLocToCreate = 0;
-                else firstLocToCreate = RegionManager.currentRegionData.locations[l];
+                int firstLocToCreate = canonicalCounts[l];
                 for (int m = firstLocToCreate; m < locationMatrix[l].Length; m++)
                 {
                     EditorUtility.DisplayProgressBar("Generating locations", "Creating " + (DFRegion.LocationTypes)l + " " + (m + 1) + "/" + locationMatrix[l].Length, 0.3f + 0.6f * m / Mathf.Max(1, locationMatrix[l].Length));
@@ -890,118 +881,66 @@ namespace MapEditor
             }
             for (int a = 0; a < worldList.Count; a++)
             {
-                EditorUtility.DisplayProgressBar("Generating locations", "Writing map tiles " + (a + 1) + "/" + worldList.Count, 0.9f + 0.1f * a / Mathf.Max(1, worldList.Count));
-                Worldmap existing = worldList[a];
+                EditorUtility.DisplayProgressBar("Generating locations", "Writing generated overlay " + (a + 1) + "/" + worldList.Count, 0.9f + 0.1f * a / Mathf.Max(1, worldList.Count));
+                int tileId = regionTiles[RegionManager.currentRegionIndex][a];
                 List<DFLocation> newLocations = locations[a];
-                bool removingExisting = regionOptions.deleteExistingLocations;
+                GeneratedLocationFile generatedFile = LocationTileIO.LoadGeneratedFile(Worldmaps.mapPath, tileId);
+                if (generatedFile == null)
+                    generatedFile = new GeneratedLocationFile { TileId = tileId, Entries = new List<GeneratedLocationEntry>() };
+                if (generatedFile.Entries == null)
+                    generatedFile.Entries = new List<GeneratedLocationEntry>();
 
-                if (!removingExisting && (newLocations == null || newLocations.Count == 0))
-                    continue;
-
-                List<string> names = existing.MapNames != null ? new List<string>(existing.MapNames) : new List<string>();
-                List<DFRegion.RegionMapTable> tables = existing.MapTable != null ? new List<DFRegion.RegionMapTable>(existing.MapTable) : new List<DFRegion.RegionMapTable>();
-                List<DFLocation> locs = existing.Locations != null ? new List<DFLocation>(existing.Locations) : new List<DFLocation>();
-                int entryCount = Mathf.Min(names.Count, tables.Count);
-                if (names.Count > entryCount) names.RemoveRange(entryCount, names.Count - entryCount);
-                if (tables.Count > entryCount) tables.RemoveRange(entryCount, tables.Count - entryCount);
-                if (locs.Count > entryCount) locs.RemoveRange(entryCount, locs.Count - entryCount);
-                while (locs.Count < entryCount)
-                {
-                    int index = locs.Count;
-                    DFLocation placeholder = new DFLocation();
-                    int markerRegion = PoliticInfo.GetRegionIndexFromMapId(tables[index].MapId);
-                    DFPosition markerPosition = Worldmaps.ConvertMapIdToDFPosition(tables[index].MapId);
-                    placeholder.Loaded = false;
-                    placeholder.Name = names[index];
-                    placeholder.RegionName = (markerRegion >= 0 && markerRegion < WorldInfo.WorldSetting.RegionNames.Length) ? WorldInfo.WorldSetting.RegionNames[markerRegion] : string.Empty;
-                    placeholder.RegionIndex = markerRegion;
-                    placeholder.Politic = markerRegion + 128;
-                    placeholder.MapTableData = tables[index];
-                    placeholder.Exterior.RecordElement.Header.X = markerPosition.X * 32768;
-                    placeholder.Exterior.RecordElement.Header.Y = markerPosition.Y * 32768;
-                    placeholder.Exterior.RecordElement.Header.IsExterior = 32768;
-                    placeholder.Exterior.RecordElement.Header.LocationId = tables[index].LocationId;
-                    placeholder.Exterior.RecordElement.Header.LocationName = names[index];
-                    placeholder.Exterior.ExteriorData.AnotherName = names[index];
-                    placeholder.Exterior.ExteriorData.MapId = tables[index].MapId;
-                    placeholder.Exterior.ExteriorData.LocationId = tables[index].LocationId;
-                    placeholder.Exterior.ExteriorData.Width = 1;
-                    placeholder.Exterior.ExteriorData.Height = 1;
-                    placeholder.Exterior.ExteriorData.BlockNames = new string[0];
-                    placeholder.Dungeon.Header.BlockCount = 0;
-                    placeholder.Dungeon.Blocks = new DFLocation.DungeonBlock[0];
-                    locs.Add(placeholder);
-                }
-
-                if (removingExisting)
-                {
-                    for (int i = names.Count - 1; i >= 0; i--)
-                    {
-                        if (PoliticInfo.GetRegionIndexFromMapId(tables[i].MapId) == RegionManager.currentRegionIndex)
-                        {
-                            names.RemoveAt(i);
-                            tables.RemoveAt(i);
-                            locs.RemoveAt(i);
-                        }
-                    }
-                }
-
+                bool hadExistingGenerated = generatedFile.Entries.RemoveAll(e => e != null && e.OwnerRegionIndex == RegionManager.currentRegionIndex) > 0;
                 if (newLocations != null)
                 {
-                    foreach (DFLocation newLocation in newLocations)
+                    foreach (DFLocation sourceLocation in newLocations)
                     {
-                        names.Add(newLocation.Name);
-                        tables.Add(newLocation.MapTableData);
-                        locs.Add(newLocation);
+                        DFLocation newLocation = sourceLocation;
+                        newLocation.RegionName = RegionManager.currentRegionData.regionName;
+                        newLocation.RegionIndex = RegionManager.currentRegionIndex;
+                        if (newLocation.Politic == 0)
+                            newLocation.Politic = RegionManager.currentRegionIndex + 128;
+                        generatedFile.Entries.Add(new GeneratedLocationEntry
+                        {
+                            OwnerRegionIndex = RegionManager.currentRegionIndex,
+                            Name = newLocation.Name,
+                            MapTable = newLocation.MapTableData,
+                            Location = newLocation,
+                        });
                     }
                 }
 
-                List<int> order = Enumerable.Range(0, names.Count).OrderBy(i => tables[i].MapId).ToList();
-                List<string> sortedNames = new List<string>(names.Count);
-                List<DFRegion.RegionMapTable> sortedTables = new List<DFRegion.RegionMapTable>(tables.Count);
-                List<DFLocation> sortedLocations = new List<DFLocation>(locs.Count);
-                Dictionary<ulong, int> mapIdLookup = new Dictionary<ulong, int>();
-                Dictionary<string, int> mapNameLookup = new Dictionary<string, int>();
+                if (!hadExistingGenerated && (newLocations == null || newLocations.Count == 0))
+                    continue;
 
-                foreach (int index in order)
-                {
-                    int newIndex = sortedNames.Count;
-                    string name = names[index];
-                    DFLocation loc = locs[index];
-                    loc.LocationIndex = newIndex;
-                    sortedNames.Add(name);
-                    sortedTables.Add(tables[index]);
-                    sortedLocations.Add(loc);
-
-                    ulong mapId = tables[index].MapId;
-                    if (!mapIdLookup.ContainsKey(mapId))
-                        mapIdLookup.Add(mapId, newIndex);
-                    else
-                        Debug.LogWarning("Duplicate MapId while writing location tile: " + mapId + " (" + name + ")");
-
-                    if (!string.IsNullOrEmpty(name) && !mapNameLookup.ContainsKey(name))
-                        mapNameLookup.Add(name, newIndex);
-                    else
-                        Debug.LogWarning("Duplicate location name while writing location tile: " + name);
-                }
-
-                Worldmap worldmap = new Worldmap();
-                int tileId = regionTiles[RegionManager.currentRegionIndex][a];
-                worldmap.Name = tileId.ToString();
-                worldmap.LocationCount = sortedNames.Count;
-                worldmap.MapNames = sortedNames.ToArray();
-                worldmap.MapTable = sortedTables.ToArray();
-                worldmap.MapIdLookup = mapIdLookup;
-                worldmap.MapNameLookup = mapNameLookup;
-                worldmap.Locations = sortedLocations.ToArray();
-
-                Worldmaps.Worldmap[tileId] = worldmap;
-                string fileDataPath = Path.Combine(MapEditor.testPath, "Locations", "map" + tileId.ToString("00000") + ".json");
-                var json = JsonConvert.SerializeObject(worldmap, new JsonSerializerSettings { ReferenceLoopHandling = ReferenceLoopHandling.Ignore });
-                File.WriteAllText(fileDataPath, json);
+                generatedFile.Entries.RemoveAll(e => e == null);
+                generatedFile.Entries.Sort((x, y) => x.MapTable.MapId.CompareTo(y.MapTable.MapId));
+                LocationTileIO.SaveGeneratedFile(Worldmaps.mapPath, tileId, generatedFile);
+                Worldmaps.Worldmap[tileId] = Worldmaps.FromRuntimeWorldMap(LocationTileIO.LoadMergedTile(Worldmaps.mapPath, tileId));
             }
 
+            LocationTileIO.RebuildGeneratedIndex(Worldmaps.mapPath);
             Worldmaps.mapDict = Worldmaps.EnumerateMaps();
+        }
+
+        protected int[] GetCanonicalRegionLocationCounts()
+        {
+            int typeCount = Enum.GetNames(typeof(DFRegion.LocationTypes)).Length;
+            int[] counts = new int[typeCount];
+            foreach (int tileId in regionTiles[RegionManager.currentRegionIndex])
+            {
+                DaggerfallConnect.Arena2.WorldMap canonical = LocationTileIO.LoadCanonicalTile(Worldmaps.mapPath, tileId);
+                int count = Mathf.Min(canonical.LocationCount, canonical.MapTable != null ? canonical.MapTable.Length : 0);
+                for (int i = 0; i < count; i++)
+                {
+                    if (PoliticInfo.GetRegionIndexFromMapId(canonical.MapTable[i].MapId) != RegionManager.currentRegionIndex)
+                        continue;
+                    int type = (int)canonical.MapTable[i].LocationType;
+                    if (type >= 0 && type < typeCount)
+                        counts[type]++;
+                }
+            }
+            return counts;
         }
 
         protected ulong[][] InitializeLocationMatrix(ulong[][] locationMatrix)
@@ -1126,10 +1065,7 @@ namespace MapEditor
                         locDiscarded[(int)region.MapTable[i].LocationType].Add((regionTiles[RegionManager.currentRegionIndex][h], i));
                         continue;
                     }
-                    // If all the locations from the region have to be re-created, jump all locations with that region index
-                    if (regionOptions.deleteExistingLocations && PoliticInfo.GetRegionIndexFromMapId(region.MapTable[i].MapId) == RegionManager.currentRegionIndex)
-                        continue;
-
+                    // Canonical locations are immutable; generation only replaces the generated overlay for this region.
                     // Exclude locations from other regions
                     if (PoliticInfo.GetRegionIndexFromMapId(region.MapTable[i].MapId) != RegionManager.currentRegionIndex)
                         continue;

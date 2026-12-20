@@ -1907,10 +1907,81 @@ namespace MapEditor
 
             foreach (int modifiedTile in modifiedTiles)
             {
-                fileDataPath = Path.Combine(Path.Combine(Worldmaps.locationsPath, "map" + (modifiedTile).ToString("00000") + ".json"));
-                var json = JsonConvert.SerializeObject(Worldmaps.Worldmap[modifiedTile], new JsonSerializerSettings { ReferenceLoopHandling = ReferenceLoopHandling.Ignore });
-                File.WriteAllText(fileDataPath, json);
+                DaggerfallConnect.Arena2.WorldMap merged = Worldmaps.ToRuntimeWorldMap(Worldmaps.Worldmap[modifiedTile]);
+                GeneratedLocationFile generatedFile = LocationTileIO.LoadGeneratedFile(Worldmaps.mapPath, modifiedTile);
+                if (generatedFile == null || generatedFile.Entries == null || generatedFile.Entries.Count == 0)
+                {
+                    fileDataPath = Path.Combine(Worldmaps.locationsPath, "map" + modifiedTile.ToString("00000") + ".json");
+                    File.WriteAllText(fileDataPath, JsonConvert.SerializeObject(merged, new JsonSerializerSettings { ReferenceLoopHandling = ReferenceLoopHandling.Ignore }));
+                    continue;
+                }
+
+                HashSet<ulong> generatedIds = new HashSet<ulong>();
+                foreach (GeneratedLocationEntry entry in generatedFile.Entries)
+                {
+                    if (entry == null)
+                        continue;
+                    generatedIds.Add(entry.MapTable.MapId);
+                    int mergedIndex;
+                    if (merged.MapIdLookup != null && merged.MapIdLookup.TryGetValue(entry.MapTable.MapId, out mergedIndex))
+                    {
+                        entry.Name = merged.MapNames[mergedIndex];
+                        entry.MapTable = merged.MapTable[mergedIndex];
+                        entry.Location = merged.Locations[mergedIndex];
+                    }
+                }
+                LocationTileIO.SaveGeneratedFile(Worldmaps.mapPath, modifiedTile, generatedFile);
+
+                DaggerfallConnect.Arena2.WorldMap canonDisk = LocationTileIO.LoadCanonicalTile(Worldmaps.mapPath, modifiedTile);
+                List<string> canonNames = new List<string>();
+                List<DFRegion.RegionMapTable> canonTables = new List<DFRegion.RegionMapTable>();
+                List<DFLocation> canonLocations = new List<DFLocation>();
+                for (int i = 0; i < merged.MapNames.Length && i < merged.MapTable.Length && i < merged.Locations.Length; i++)
+                {
+                    ulong mapId = merged.MapTable[i].MapId;
+                    if (generatedIds.Contains(mapId))
+                    {
+                        int canonIndex;
+                        if (canonDisk.MapIdLookup != null && canonDisk.MapIdLookup.TryGetValue(mapId, out canonIndex) &&
+                            canonIndex < canonDisk.Locations.Length)
+                        {
+                            canonNames.Add(canonDisk.MapNames[canonIndex]);
+                            canonTables.Add(canonDisk.MapTable[canonIndex]);
+                            canonLocations.Add(canonDisk.Locations[canonIndex]);
+                        }
+                        continue;
+                    }
+                    canonNames.Add(merged.MapNames[i]);
+                    canonTables.Add(merged.MapTable[i]);
+                    canonLocations.Add(merged.Locations[i]);
+                }
+
+                DaggerfallConnect.Arena2.WorldMap canonOut = new DaggerfallConnect.Arena2.WorldMap
+                {
+                    Name = merged.Name,
+                    LocationCount = canonNames.Count,
+                    MapNames = canonNames.ToArray(),
+                    MapTable = canonTables.ToArray(),
+                    Locations = canonLocations.ToArray(),
+                    MapIdLookup = new Dictionary<ulong, int>(),
+                    MapNameLookup = new Dictionary<string, int>(),
+                };
+                for (int i = 0; i < canonOut.MapNames.Length; i++)
+                {
+                    DFLocation loc = canonOut.Locations[i];
+                    loc.LocationIndex = i;
+                    canonOut.Locations[i] = loc;
+                    if (!canonOut.MapIdLookup.ContainsKey(canonOut.MapTable[i].MapId))
+                        canonOut.MapIdLookup.Add(canonOut.MapTable[i].MapId, i);
+                    if (!string.IsNullOrEmpty(canonOut.MapNames[i]) && !canonOut.MapNameLookup.ContainsKey(canonOut.MapNames[i]))
+                        canonOut.MapNameLookup.Add(canonOut.MapNames[i], i);
+                }
+
+                fileDataPath = Path.Combine(Worldmaps.locationsPath, "map" + modifiedTile.ToString("00000") + ".json");
+                File.WriteAllText(fileDataPath, JsonConvert.SerializeObject(canonOut, new JsonSerializerSettings { ReferenceLoopHandling = ReferenceLoopHandling.Ignore }));
             }
+            if (modifiedTiles != null && modifiedTiles.Count > 0)
+                LocationTileIO.RebuildGeneratedIndex(Worldmaps.mapPath);
 
             // fileDataPath = Path.Combine(testPath, "mapDict.json");
             // json = JsonConvert.SerializeObject(Worldmaps.mapDict, new JsonSerializerSettings { ReferenceLoopHandling = ReferenceLoopHandling.Ignore });
@@ -3554,6 +3625,43 @@ namespace MapEditor
             get { return Path.Combine(mapPath, "Locations"); }
         }
 
+        public static string generatedLocationsPath
+        {
+            get { return Path.Combine(mapPath, "GeneratedLocations"); }
+        }
+
+        public static Worldmap FromRuntimeWorldMap(DaggerfallConnect.Arena2.WorldMap source)
+        {
+            if (source == null)
+                return EmptyWorldmap(0);
+            return new Worldmap
+            {
+                Name = source.Name,
+                LocationCount = source.LocationCount,
+                MapNames = source.MapNames ?? new string[0],
+                MapTable = source.MapTable ?? new DFRegion.RegionMapTable[0],
+                MapIdLookup = source.MapIdLookup ?? new Dictionary<ulong, int>(),
+                MapNameLookup = source.MapNameLookup ?? new Dictionary<string, int>(),
+                Locations = source.Locations ?? new DFLocation[0],
+            };
+        }
+
+        public static DaggerfallConnect.Arena2.WorldMap ToRuntimeWorldMap(Worldmap source)
+        {
+            if (source == null)
+                return LocationTileIO.EmptyTile(0);
+            return new DaggerfallConnect.Arena2.WorldMap
+            {
+                Name = source.Name,
+                LocationCount = source.LocationCount,
+                MapNames = source.MapNames ?? new string[0],
+                MapTable = source.MapTable ?? new DFRegion.RegionMapTable[0],
+                MapIdLookup = source.MapIdLookup ?? new Dictionary<ulong, int>(),
+                MapNameLookup = source.MapNameLookup ?? new Dictionary<string, int>(),
+                Locations = source.Locations ?? new DFLocation[0],
+            };
+        }
+
         static Worldmaps()
         {
             Worldmap = LoadWorldMap();
@@ -3838,11 +3946,7 @@ namespace MapEditor
                 for (int x = 0; x < MapsFile.TileX; x++)
                 {
                     int tileIndex = x + y * MapsFile.TileX;
-                    string path = Path.Combine(Worldmaps.locationsPath, "map" + tileIndex.ToString("00000") + ".json");
-                    if (File.Exists(path))
-                        worldMap[tileIndex] = JsonConvert.DeserializeObject<Worldmap>(File.ReadAllText(path));
-                    else
-                        worldMap[tileIndex] = EmptyWorldmap(tileIndex);
+                    worldMap[tileIndex] = FromRuntimeWorldMap(LocationTileIO.LoadMergedTile(Worldmaps.mapPath, tileIndex));
                 }
             }
 
@@ -3914,10 +4018,8 @@ namespace MapEditor
 
             locationIdList.Sort();
 
-            string fileDataPath = Path.Combine(MapEditor.testPath, "mapDictOld.json");
-            var json = JsonConvert.SerializeObject(mapDictSwap, new JsonSerializerSettings { ReferenceLoopHandling = ReferenceLoopHandling.Ignore });
-            File.WriteAllText(fileDataPath, json);
-
+            // Editor map index is in-memory only. Runtime Maps/mapDictOld.json is canon-only
+            // and Maps/GeneratedLocations/mapDictOld.json is rebuilt explicitly by the generator.
             return mapDictSwap;
         }
 
