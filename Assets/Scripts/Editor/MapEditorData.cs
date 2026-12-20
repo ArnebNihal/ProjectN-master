@@ -52,7 +52,8 @@ namespace MapEditor
 
                 hasLocation = true;
                 // Debug.Log("Worldmaps.Worldmap.Length: " + Worldmaps.Worldmap.Length + " Worldmaps.Worldmap[mapSummary.RegionIndex].Locations.Length: " + Worldmaps.Worldmap[mapSummary.RegionIndex].Locations.Length + ", mapSummary.RegionIndex: " + mapSummary.RegionIndex + ", mapSummary.MapIndex: " + mapSummary.MapIndex);
-                if (mapSummary.MapIndex < Worldmaps.Worldmap[mapSummary.RegionIndex].Locations.Length)
+                if (mapSummary.MapIndex < Worldmaps.Worldmap[mapSummary.RegionIndex].Locations.Length &&
+                    Worldmaps.Worldmap[mapSummary.RegionIndex].Locations[mapSummary.MapIndex].Loaded)
                 {
                     Name = Worldmaps.Worldmap[mapSummary.RegionIndex].Locations[mapSummary.MapIndex].Name;
                     RegionName = Worldmaps.Worldmap[mapSummary.RegionIndex].Name;

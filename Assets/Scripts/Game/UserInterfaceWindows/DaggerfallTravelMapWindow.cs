@@ -1062,23 +1062,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             tile.Height = LoadTileHeight(tileX, tileY, out tile.HasHeight);
 
             int tileIndex = tileX + tileY * MapsFile.TileX;
-            string locationFile = Path.Combine(WorldMaps.locationPath, "map" + tileIndex.ToString("00000") + ".json");
-            if (File.Exists(locationFile))
+            try
             {
-                try
-                {
-                    WorldMap wMap = JsonConvert.DeserializeObject<WorldMap>(File.ReadAllText(locationFile));
-                    tile.Region.Name = wMap.Name;
-                    tile.Region.LocationCount = wMap.LocationCount;
-                    tile.Region.MapNames = wMap.MapNames ?? new string[0];
-                    tile.Region.MapTable = wMap.MapTable ?? new DFRegion.RegionMapTable[0];
-                    tile.Region.MapIdLookup = wMap.MapIdLookup ?? new Dictionary<ulong, int>();
-                    tile.Region.MapNameLookup = wMap.MapNameLookup ?? new Dictionary<string, int>();
-                }
-                catch (Exception ex)
-                {
-                    Debug.LogWarning("Travel map: failed to load " + locationFile + ": " + ex.Message);
-                }
+                WorldMap wMap = WorldMaps.LoadMergedTile(tileIndex);
+                tile.Region.Name = wMap.Name;
+                tile.Region.LocationCount = wMap.LocationCount;
+                tile.Region.MapNames = wMap.MapNames ?? new string[0];
+                tile.Region.MapTable = wMap.MapTable ?? new DFRegion.RegionMapTable[0];
+                tile.Region.MapIdLookup = wMap.MapIdLookup ?? new Dictionary<ulong, int>();
+                tile.Region.MapNameLookup = wMap.MapNameLookup ?? new Dictionary<string, int>();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("Travel map: failed to load merged tile " + tileIndex + ": " + ex.Message);
             }
 
             return tile;
@@ -1283,10 +1279,23 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
             }
 
-            if (globalLocationIndex.Count == 0 && WorldMaps.mapDict != null)
+            bool hadCanonicalIndex = globalLocationIndex.Count > 0;
+
+            // Generated filler index is additive and never overrides canonical entries.
+            Dictionary<ulong, MapSummary> generatedIndex = LocationTileIO.LoadGeneratedIndex(WorldMaps.mapPath);
+            foreach (KeyValuePair<ulong, MapSummary> pair in generatedIndex)
+            {
+                if (!globalLocationIndex.ContainsKey(pair.Key))
+                    globalLocationIndex[pair.Key] = pair.Value;
+            }
+
+            if (!hadCanonicalIndex && WorldMaps.mapDict != null)
             {
                 foreach (KeyValuePair<ulong, MapSummary> pair in WorldMaps.mapDict)
-                    globalLocationIndex[pair.Key] = pair.Value;
+                {
+                    if (!globalLocationIndex.ContainsKey(pair.Key))
+                        globalLocationIndex[pair.Key] = pair.Value;
+                }
             }
 
             globalLocationIndexLoaded = true;

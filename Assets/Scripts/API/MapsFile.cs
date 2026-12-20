@@ -868,7 +868,7 @@ namespace DaggerfallConnect.Arena2
             (int, int, int, int)[] modifiers = { (0, -1, 1, 1), (1, 0, -1, 1), (0, 1, -1, -1), (-1, 0, 1, -1) };
             MapSummary locationFound;
             int tile = -1;
-            int previousTile = 0;
+            int previousTile = -1;
 
             Debug.Log("DiscoverCloseLocations - center: " + center.X + ", " + center.Y);
 
@@ -876,7 +876,7 @@ namespace DaggerfallConnect.Arena2
             if (WorldMaps.HasLocation(center.X, center.Y, out locationFound) && !locationFound.Discovered)
             {
                 tile = MapPixelToTile(center);
-                tileMap = JsonConvert.DeserializeObject<WorldMap>(File.ReadAllText(Path.Combine(WorldMaps.locationPath, "map" + tile.ToString("00000") + ".json")));
+                tileMap = WorldMaps.LoadMergedTile(tile);
                 GameManager.Instance.PlayerGPS.DiscoverLocation(tile.ToString("00000"), tileMap.MapNames[locationFound.MapIndex]);
                 previousTile = tile;
             }
@@ -894,9 +894,9 @@ namespace DaggerfallConnect.Arena2
                 Debug.Log("tile: " + tile);
 
                 if (tile != previousTile)
-                    tileMap = JsonConvert.DeserializeObject<WorldMap>(File.ReadAllText(Path.Combine(WorldMaps.locationPath, "map" + tile.ToString("00000") + ".json")));
+                    tileMap = WorldMaps.LoadMergedTile(tile);
 
-                if (WorldMaps.HasLocation(xDir, yDir, out locationFound))
+                if (WorldMaps.HasLocation(positionToCheck.X, positionToCheck.Y, out locationFound))
                 {
                     if (discoverAll || CheckLocationAdequacy(startingAgeRange, finalAgeRange, locationFound.LocationType, locationFound.DungeonType))
                     GameManager.Instance.PlayerGPS.DiscoverLocation(tile.ToString("00000"), tileMap.MapNames[locationFound.MapIndex]);

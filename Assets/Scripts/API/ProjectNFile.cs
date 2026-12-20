@@ -96,6 +96,11 @@ namespace DaggerfallConnect.Arena2
         //     return defaultPosition;
         // }
 
+        public static WorldMap LoadMergedTile(int tileIndex)
+        {
+            return LocationTileIO.LoadMergedTile(mapPath, tileIndex);
+        }
+
         public static WorldMap[] LoadWorldMap()
         {
             // if (!GameManager.Instance.IsReady)
@@ -105,7 +110,6 @@ namespace DaggerfallConnect.Arena2
             PlayerGPS playerGPS = GameManager.Instance.PlayerGPS;
             int xTile = playerGPS.CurrentMapPixel.X / MapsFile.TileDim;
             int yTile = playerGPS.CurrentMapPixel.Y / MapsFile.TileDim;
-            int index = 0;
 
             for (int x = 0; x < 3; x++)
             {
@@ -117,21 +121,7 @@ namespace DaggerfallConnect.Arena2
                     if (xTile + x >= MapsFile.TileX) xCor = 2;
                     if (yTile + y >= MapsFile.TileY) yCor = 2;
                     int tileIndex = (xTile + x - xCor) + (yTile + y - yCor) * MapsFile.TileX;
-                    string tilePath = Path.Combine(mapPath, "Locations", "map" + tileIndex.ToString("00000") + ".json");
-                    if (File.Exists(tilePath))
-                        worldMap[index] = JsonConvert.DeserializeObject<WorldMap>(File.ReadAllText(tilePath));
-                    else
-                        worldMap[index] = new WorldMap
-                        {
-                            Name = tileIndex.ToString(),
-                            LocationCount = 0,
-                            MapNames = new string[0],
-                            MapTable = new DFRegion.RegionMapTable[0],
-                            MapIdLookup = new Dictionary<ulong, int>(),
-                            MapNameLookup = new Dictionary<string, int>(),
-                            Locations = new DFLocation[0],
-                        };
-                    index++;
+                    worldMap[x + y * 3] = LoadMergedTile(tileIndex);
                 }
             }
 
@@ -169,7 +159,7 @@ namespace DaggerfallConnect.Arena2
                 dfRegion.MapNameLookup = WorldMap[currentRelativeTile].MapNameLookup;
             }
             else{
-                WorldMap wMap = JsonConvert.DeserializeObject<WorldMap>(File.ReadAllText(Path.Combine(locationPath, "map" + currentRelativeTile.ToString("00000") + ".json")));
+                WorldMap wMap = LoadMergedTile(currentRelativeTile);
                 dfRegion.Name = wMap.Name;
                 dfRegion.LocationCount = wMap.LocationCount;
                 dfRegion.MapNames = wMap.MapNames;
@@ -322,12 +312,13 @@ namespace DaggerfallConnect.Arena2
         /// <returns>DFLocation.</returns>
         public static DFLocation GetLocation(string tileName, string locationName)
         {
-            // Load tile
-            WorldMap wMap = new WorldMap();
-            wMap = JsonConvert.DeserializeObject<WorldMap>(File.ReadAllText(Path.Combine(locationPath , "map" + tileName + ".json")));
+            int tileNumber = -1;
+            if (!int.TryParse(tileName, out tileNumber))
+                return new DFLocation();
+            WorldMap wMap = LoadMergedTile(tileNumber);
 
             // Check location exists
-            if (!wMap.MapNames.Contains(locationName))
+            if (wMap.MapNames == null || !wMap.MapNames.Contains(locationName))
                 return new DFLocation();
 
             // Get location index
@@ -358,10 +349,10 @@ namespace DaggerfallConnect.Arena2
         /// <returns>DFLocation.</returns>
         public static DFLocation GetLocation(string tileName, int locationIndex)
         {
-            WorldMap wMap = new WorldMap();
             int tileNumber = -1;
-            int.TryParse(tileName, out tileNumber);
-            wMap = JsonConvert.DeserializeObject<WorldMap>(File.ReadAllText(Path.Combine(locationPath , "map" + tileNumber.ToString("00000") + ".json")));
+            if (!int.TryParse(tileName, out tileNumber))
+                return new DFLocation();
+            WorldMap wMap = LoadMergedTile(tileNumber);
 
             // Check location exists
             if (wMap.MapNames == null || locationIndex < 0 ||
@@ -415,11 +406,12 @@ namespace DaggerfallConnect.Arena2
             int tile = MapsFile.MapPixelToTile(locationPos);
             ulong mapId = MapsFile.GetMapPixelID(locationPos.X, locationPos.Y);
 
-            // Load tile
-            WorldMap wMap = new WorldMap();
-            wMap = JsonConvert.DeserializeObject<WorldMap>(File.ReadAllText(Path.Combine(locationPath , "map" + tile.ToString("00000") + ".json")));
-
-            return wMap.MapNames[wMap.MapIdLookup[mapId]];
+            // Load merged tile (canonical + generated overlay)
+            WorldMap wMap = LoadMergedTile(tile);
+            int locationIndex;
+            if (wMap.MapNames == null || wMap.MapIdLookup == null || !wMap.MapIdLookup.TryGetValue(mapId, out locationIndex))
+                return string.Empty;
+            return wMap.MapNames[locationIndex];
         }
 
         /// <summary>
