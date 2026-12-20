@@ -33,9 +33,12 @@ namespace MapEditor
         const string windowTitle = "Map Editor";
         const string menuPath = "Daggerfall Tools/Map Editor";
         public static Vector2 mousePosition;
-        public const int MAPWIDTH = 7680;
-        public const int MAPHEIGHT = 6144;
+        public const int MAPWIDTH = MapsFile.MaxMapPixelX;
+        public const int MAPHEIGHT = MapsFile.MaxMapPixelY;
         public const int TILESIZE = 64;
+        const int PreviewScale = 4;
+        const int PreviewWidth = MapsFile.MaxMapPixelX / PreviewScale;
+        const int PreviewHeight = MapsFile.MaxMapPixelY / PreviewScale;
 
         // Map alpha channel variables and const
         public static float mapAlphaChannel = 255.0f;
@@ -254,16 +257,10 @@ namespace MapEditor
 
             SetHeightmapRect();
 
+            pixelData = new PixelData();
+            modifiedPixelData = new PixelData();
+
             SetMaps();
-
-            if (!File.Exists(Path.Combine(testPath, "Trails.png")))
-            {
-                byte[,] tempEmptyTrails = new byte[MapsFile.MaxMapPixelX, MapsFile.MaxMapPixelY];
-                string fileDataPath = Path.Combine(testPath, "Trails.png");
-                byte[] trailsByteArray = ConvertToGrayscale(tempEmptyTrails);
-                File.WriteAllBytes(fileDataPath, trailsByteArray);
-            }
-
             SetTrailsMap();
             SetLocationsMap();
 
@@ -289,6 +286,11 @@ namespace MapEditor
 
         void OnGUI()
         {
+            if (pixelData == null)
+                pixelData = new PixelData();
+            if (modifiedPixelData == null)
+                modifiedPixelData = new PixelData();
+
             drawnBufferCount = drawnBuffer.Count;
 
             GUILayout.Label("Base Settings", EditorStyles.boldLabel);
@@ -1148,7 +1150,7 @@ namespace MapEditor
             if (groupEnabled && drawHeightmap && mapView.Contains(mouse.mousePosition) && mouse.button == 0 && mouse.type == EventType.MouseUp)
             {
                 pixelCoordinates = GetMouseCoordinates();
-                if (!drawnBuffer.Contains(((int)pixelCoordinates.y, (int)pixelCoordinates.y)))
+                if (!drawnBuffer.Contains(((int)pixelCoordinates.x, (int)pixelCoordinates.y)))
                     drawnBuffer.Add(((int)pixelCoordinates.x, (int)pixelCoordinates.y));
 
                 if (drawnBufferCount != drawnBuffer.Count)
@@ -1160,7 +1162,7 @@ namespace MapEditor
             if (groupEnabled && drawClimate && mapView.Contains(mouse.mousePosition) && mouse.button == 0 && mouse.type == EventType.MouseUp)
             {
                 pixelCoordinates = GetMouseCoordinates();
-                if (!drawnBuffer.Contains(((int)pixelCoordinates.y, (int)pixelCoordinates.y)))
+                if (!drawnBuffer.Contains(((int)pixelCoordinates.x, (int)pixelCoordinates.y)))
                     drawnBuffer.Add(((int)pixelCoordinates.x, (int)pixelCoordinates.y));
 
                 if (drawnBufferCount != drawnBuffer.Count)
@@ -1172,7 +1174,7 @@ namespace MapEditor
             if (groupEnabled && drawPolitics && mapView.Contains(mouse.mousePosition) && mouse.button == 0 && mouse.type == EventType.MouseUp)
             {
                 pixelCoordinates = GetMouseCoordinates();
-                if (!drawnBuffer.Contains(((int)pixelCoordinates.y, (int)pixelCoordinates.y)))
+                if (!drawnBuffer.Contains(((int)pixelCoordinates.x, (int)pixelCoordinates.y)))
                     drawnBuffer.Add(((int)pixelCoordinates.x, (int)pixelCoordinates.y));
 
                 if (drawnBufferCount != drawnBuffer.Count)
@@ -2225,55 +2227,60 @@ namespace MapEditor
 
         protected void SetHeightmap()
         {
-            Color32[] heightmapBuffer = new Color32[MapsFile.MaxMapPixelX * MapsFile.MaxMapPixelY];
-            heightMap = new Texture2D(MapsFile.MaxMapPixelX, MapsFile.MaxMapPixelY, TextureFormat.ARGB32, false);
+            Color32[] heightmapBuffer = CreateHeightmap();
+            if (heightMap != null)
+                UnityEngine.Object.DestroyImmediate(heightMap);
+            heightMap = new Texture2D(PreviewWidth, PreviewHeight, TextureFormat.ARGB32, false);
             heightMap.filterMode = FilterMode.Point;
             heightMap.wrapMode = TextureWrapMode.Clamp;
-            heightmapBuffer = CreateHeightmap();
             heightMap.SetPixels32(heightmapBuffer);
             heightMap.Apply();
         }
 
         protected void SetLocationsMap()
         {
-            Color32[] locationsMapBuffer = new Color32[MapsFile.MaxMapPixelX * MapsFile.MaxMapPixelY];
-            locationsMap = new Texture2D(MapsFile.MaxMapPixelX, MapsFile.MaxMapPixelY, TextureFormat.ARGB32, false);
+            Color32[] locationsMapBuffer = CreateLocationsMap();
+            if (locationsMap != null)
+                UnityEngine.Object.DestroyImmediate(locationsMap);
+            locationsMap = new Texture2D(PreviewWidth, PreviewHeight, TextureFormat.ARGB32, false);
             locationsMap.filterMode = FilterMode.Point;
             locationsMap.wrapMode = TextureWrapMode.Clamp;
-            locationsMapBuffer = CreateLocationsMap();
             locationsMap.SetPixels32(locationsMapBuffer);
             locationsMap.Apply();
         }
 
         protected void SetTrailsMap()
         {
-            Color32[] trailsMapBuffer = new Color32[MapsFile.MaxMapPixelX * MapsFile.MaxMapPixelY];
-            trailsMap = new Texture2D(MapsFile.MaxMapPixelX, MapsFile.MaxMapPixelY, TextureFormat.ARGB32, false);
+            Color32[] trailsMapBuffer = CreateTrailsMap();
+            if (trailsMap != null)
+                UnityEngine.Object.DestroyImmediate(trailsMap);
+            trailsMap = new Texture2D(PreviewWidth, PreviewHeight, TextureFormat.ARGB32, false);
             trailsMap.filterMode = FilterMode.Point;
             trailsMap.wrapMode = TextureWrapMode.Clamp;
-            trailsMapBuffer = CreateTrailsMap();
             trailsMap.SetPixels32(trailsMapBuffer);
             trailsMap.Apply();
         }
 
         protected void SetClimateMap()
         {
-            Color32[] climateMapBuffer = new Color32[MapsFile.MaxMapPixelX * MapsFile.MaxMapPixelY];
-            climateMap = new Texture2D(MapsFile.MaxMapPixelX, MapsFile.MaxMapPixelY, TextureFormat.ARGB32, false);
+            Color32[] climateMapBuffer = CreateClimateMap();
+            if (climateMap != null)
+                UnityEngine.Object.DestroyImmediate(climateMap);
+            climateMap = new Texture2D(PreviewWidth, PreviewHeight, TextureFormat.ARGB32, false);
             climateMap.filterMode = FilterMode.Point;
             climateMap.wrapMode = TextureWrapMode.Clamp;
-            climateMapBuffer = CreateClimateMap();
             climateMap.SetPixels32(climateMapBuffer);
             climateMap.Apply();
         }
 
         protected void SetPoliticMap()
         {
-            Color32[] politicMapBuffer = new Color32[MapsFile.MaxMapPixelX * MapsFile.MaxMapPixelY];
-            politicMap = new Texture2D(MapsFile.MaxMapPixelX, MapsFile.MaxMapPixelY, TextureFormat.ARGB32, false);
+            Color32[] politicMapBuffer = CreatePoliticMap();
+            if (politicMap != null)
+                UnityEngine.Object.DestroyImmediate(politicMap);
+            politicMap = new Texture2D(PreviewWidth, PreviewHeight, TextureFormat.ARGB32, false);
             politicMap.filterMode = FilterMode.Point;
             politicMap.wrapMode = TextureWrapMode.Clamp;
-            politicMapBuffer = CreatePoliticMap();
             politicMap.SetPixels32(politicMapBuffer);
             politicMap.Apply();
         }
@@ -2292,13 +2299,15 @@ namespace MapEditor
 
         static Color32[] CreateHeightmap()
         {
-            Color32[] colours = new Color32[MapsFile.MaxMapPixelX * MapsFile.MaxMapPixelY];
+            Color32[] colours = new Color32[PreviewWidth * PreviewHeight];
 
-            for (int x = 0; x < MapsFile.MaxMapPixelX; x++)
+            for (int px = 0; px < PreviewWidth; px++)
             {
-                for (int y = 0; y < MapsFile.MaxMapPixelY; y++)
+                int x = px * PreviewScale;
+                for (int py = 0; py < PreviewHeight; py++)
                 {
-                    int offset = (((MapsFile.MaxMapPixelY - y - 1) * MapsFile.MaxMapPixelX) + x);
+                    int y = py * PreviewScale;
+                    int offset = (((PreviewHeight - py - 1) * PreviewWidth) + px);
                     byte value = SmallHeightmap.GetHeightMapValue(x, y);
                     int terrain;
                     Color32 colour = new Color32(); ;
@@ -2388,16 +2397,21 @@ namespace MapEditor
 
         static Color32[] CreateTrailsMap()
         {
-            Color32[] colours = new Color32[MapsFile.MaxMapPixelX * MapsFile.MaxMapPixelY];
+            Color32[] colours = new Color32[PreviewWidth * PreviewHeight];
+            int trailsWidth = TrailsInfo.Trails != null ? TrailsInfo.Trails.GetLength(0) : 0;
+            int trailsHeight = TrailsInfo.Trails != null ? TrailsInfo.Trails.GetLength(1) : 0;
 
-            for (int x = 0; x < MapsFile.MaxMapPixelX; x++)
+            for (int px = 0; px < PreviewWidth; px++)
             {
-                for (int y = 0; y < MapsFile.MaxMapPixelY; y++)
+                int x = px * PreviewScale;
+                for (int py = 0; py < PreviewHeight; py++)
                 {
-                    int offset = (((MapsFile.MaxMapPixelY - y - 1) * MapsFile.MaxMapPixelX) + x);
+                    int y = py * PreviewScale;
+                    int offset = (((PreviewHeight - py - 1) * PreviewWidth) + px);
                     Color32 colour = new Color32();
+                    byte trail = (x < trailsWidth && y < trailsHeight) ? TrailsInfo.Trails[x, y] : (byte)0;
 
-                    switch (TrailsInfo.Trails[x, y])
+                    switch (trail)
                     {
                         case 1:
                             colour = new Color32(60, 60, 60, 255);
@@ -2421,13 +2435,15 @@ namespace MapEditor
 
         static Color32[] CreateLocationsMap()
         {
-            Color32[] colours = new Color32[MapsFile.MaxMapPixelX * MapsFile.MaxMapPixelY];
+            Color32[] colours = new Color32[PreviewWidth * PreviewHeight];
 
-            for (int x = 0; x < MapsFile.MaxMapPixelX; x++)
+            for (int px = 0; px < PreviewWidth; px++)
             {
-                for (int y = 0; y < MapsFile.MaxMapPixelY; y++)
+                int x = px * PreviewScale;
+                for (int py = 0; py < PreviewHeight; py++)
                 {
-                    int offset = x + (MapsFile.MaxMapPixelY - y - 1) * MapsFile.MaxMapPixelX;
+                    int y = py * PreviewScale;
+                    int offset = px + (PreviewHeight - py - 1) * PreviewWidth;
                     int sampleRegion = PoliticInfo.ConvertMapPixelToRegionIndex(x, y);
 
                     MapSummary summary;
@@ -2513,14 +2529,16 @@ namespace MapEditor
 
         static Color32[] CreateClimateMap()
         {
-            Color32[] colours = new Color32[MapsFile.MaxMapPixelX * MapsFile.MaxMapPixelY];
+            Color32[] colours = new Color32[PreviewWidth * PreviewHeight];
             Color32 colour = new Color32();
 
-            for (int x = 0; x < MapsFile.MaxMapPixelX; x++)
+            for (int px = 0; px < PreviewWidth; px++)
             {
-                for (int y = 0; y < MapsFile.MaxMapPixelY; y++)
+                int x = px * PreviewScale;
+                for (int py = 0; py < PreviewHeight; py++)
                 {
-                    int offset = (((MapsFile.MaxMapPixelY - y - 1) * MapsFile.MaxMapPixelX) + x);
+                    int y = py * PreviewScale;
+                    int offset = (((PreviewHeight - py - 1) * PreviewWidth) + px);
 
                     int value = ClimateInfo.Climate[x, y];
 
@@ -2595,14 +2613,16 @@ namespace MapEditor
 
         static Color32[] CreatePoliticMap()
         {
-            Color32[] colours = new Color32[MapsFile.MaxMapPixelX * MapsFile.MaxMapPixelY];
+            Color32[] colours = new Color32[PreviewWidth * PreviewHeight];
             Color32 colour = new Color32();
 
-            for (int x = 0; x < MapsFile.MaxMapPixelX; x++)
+            for (int px = 0; px < PreviewWidth; px++)
             {
-                for (int y = 0; y < MapsFile.MaxMapPixelY; y++)
+                int x = px * PreviewScale;
+                for (int py = 0; py < PreviewHeight; py++)
                 {
-                    int offset = (((MapsFile.MaxMapPixelY - y - 1) * MapsFile.MaxMapPixelX) + x);
+                    int y = py * PreviewScale;
+                    int offset = (((PreviewHeight - py - 1) * PreviewWidth) + px);
                     int value = PoliticInfo.ConvertMapPixelToRegionIndex(x, y);
 
                     if (drawnBuffer.Count > 0 && drawnBuffer.Contains((x, y)))
@@ -2623,7 +2643,7 @@ namespace MapEditor
         {
             Color32 colour = new Color32();
 
-            if (index == 31)
+            if (index == MapsFile.OceanRegionIndex)
             {
                 colour = new Color32(0, 0, 0, 0);
                 return colour;
@@ -3574,6 +3594,9 @@ namespace MapEditor
             if (currentRegionIndex >= Worldmaps.Worldmap.Length)
                 return dfRegion;
 
+            if (Worldmaps.Worldmap[currentRegionIndex] == null)
+                return dfRegion;
+
             dfRegion.Name = Worldmaps.Worldmap[currentRegionIndex].Name;
             dfRegion.LocationCount = Worldmaps.Worldmap[currentRegionIndex].LocationCount;
             dfRegion.MapNames = Worldmaps.Worldmap[currentRegionIndex].MapNames;
@@ -3855,19 +3878,24 @@ namespace MapEditor
             for (int region = 0; region < MapsFile.TileX * MapsFile.TileY; region++)
             {
                 DFRegion dfRegion = Worldmaps.ConvertWorldMapsToDFRegion(region);
-                for (int location = 0; location < dfRegion.LocationCount; location++)
+                int locationCount = Mathf.Min(dfRegion.LocationCount, dfRegion.MapTable != null ? dfRegion.MapTable.Length : 0);
+                for (int location = 0; location < locationCount; location++)
                 {
                     MapSummary summary = new MapSummary();
                     // Get map summary
                     DFRegion.RegionMapTable mapTable = dfRegion.MapTable[location];
                     summary.ID = mapTable.MapId;
-                    if (location < Worldmaps.Worldmap[region].Locations.Length)
-                        summary.MapID = Worldmaps.Worldmap[region].Locations[location].Exterior.RecordElement.Header.LocationId;
+                    DFLocation[] tileLocations = Worldmaps.Worldmap[region].Locations;
+                    if (tileLocations != null && location < tileLocations.Length)
+                        summary.MapID = tileLocations[location].Exterior.RecordElement.Header.LocationId;
                     else
                         summary.MapID = mapTable.LocationId;
                     locationIdList.Add(summary.MapID);
                     summary.RegionIndex = region;
-                    summary.MapIndex = Worldmaps.Worldmap[region].MapIdLookup[mapTable.MapId];
+                    if (Worldmaps.Worldmap[region].MapIdLookup != null && Worldmaps.Worldmap[region].MapIdLookup.ContainsKey(mapTable.MapId))
+                        summary.MapIndex = Worldmaps.Worldmap[region].MapIdLookup[mapTable.MapId];
+                    else
+                        summary.MapIndex = location;
 
                     summary.LocationType = mapTable.LocationType;
                     summary.DungeonType = mapTable.DungeonType;
@@ -3876,7 +3904,7 @@ namespace MapEditor
                     summary.Discovered = mapTable.Discovered;
 
                     // Debug.Log("summary.ID: " + summary.ID + ", summary.RegionIndex: " + summary.RegionIndex + ", Worldmaps.Worldmap[region].Locations[location].Length: " + Worldmaps.Worldmap[region].Locations.Length);
-                    mapDictSwap.Add(summary.ID, summary);
+                    mapDictSwap[summary.ID] = summary;
 
                     // Link generatedLocation.MapTableData with mapId - adds ~25ms overhead
                     // ulong locationId = WorldMaps.ReadLocationIdFast(region, location);
@@ -3981,13 +4009,27 @@ namespace MapEditor
 
         static ClimateInfo()
         {
+            int tileX = MapEditor.MAPWIDTH / MapEditor.TILESIZE;
+            int tileY = MapEditor.MAPHEIGHT / MapEditor.TILESIZE;
             Climate = new int[MapEditor.MAPWIDTH, MapEditor.MAPHEIGHT];
-            int[][,] partialMatrixes = new int[(MapEditor.MAPWIDTH / MapEditor.TILESIZE) * (MapEditor.MAPHEIGHT / MapEditor.TILESIZE)][,];
-            for (int i = 0; i < (MapEditor.MAPWIDTH / MapEditor.TILESIZE) * (MapEditor.MAPHEIGHT / MapEditor.TILESIZE); i++)
+            try
             {
-                partialMatrixes[i] = LoadTile(i);
+                for (int i = 0; i < tileX * tileY; i++)
+                {
+                    if ((i & 255) == 0)
+                        EditorUtility.DisplayProgressBar("Loading map data", "Loading climate tiles " + i + "/" + (tileX * tileY), i / (float)(tileX * tileY));
+                    int[,] tile = LoadTile(i);
+                    int offsetX = (i % tileX) * MapEditor.TILESIZE;
+                    int offsetY = (i / tileX) * MapEditor.TILESIZE;
+                    for (int y = 0; y < MapEditor.TILESIZE; y++)
+                        for (int x = 0; x < MapEditor.TILESIZE; x++)
+                            Climate[offsetX + x, offsetY + y] = tile[x, y];
+                }
             }
-            Climate = Worldmaps.ComposePartialMatrixes(partialMatrixes);
+            finally
+            {
+                EditorUtility.ClearProgressBar();
+            }
         }
 
         public static int[,] ClimateModified;
@@ -4108,8 +4150,9 @@ namespace MapEditor
             Texture2D textureTile = new Texture2D(MapEditor.TILESIZE, MapEditor.TILESIZE);
             string tileName = string.Concat("climate_", x.ToString(), "_", y.ToString(), ".png");
             ImageConversion.LoadImage(textureTile, File.ReadAllBytes(Path.Combine(Worldmaps.tilesPath, tileName)));
-
-            return ClimateInfo.ConvertToMatrix(textureTile);
+            int[,] matrix = ClimateInfo.ConvertToMatrix(textureTile);
+            UnityEngine.Object.DestroyImmediate(textureTile);
+            return matrix;
         }
     }
 
@@ -4121,13 +4164,27 @@ namespace MapEditor
 
         static PoliticInfo()
         {
+            int tileX = MapEditor.MAPWIDTH / MapEditor.TILESIZE;
+            int tileY = MapEditor.MAPHEIGHT / MapEditor.TILESIZE;
             Politic = new int[MapEditor.MAPWIDTH, MapEditor.MAPHEIGHT];
-            int[][,] partialMatrixes = new int[(MapEditor.MAPWIDTH / MapEditor.TILESIZE) * (MapEditor.MAPHEIGHT / MapEditor.TILESIZE)][,];
-            for (int i = 0; i < (MapEditor.MAPWIDTH / MapEditor.TILESIZE) * (MapEditor.MAPHEIGHT / MapEditor.TILESIZE); i++)
+            try
             {
-                partialMatrixes[i] = LoadTile(i);
+                for (int i = 0; i < tileX * tileY; i++)
+                {
+                    if ((i & 255) == 0)
+                        EditorUtility.DisplayProgressBar("Loading map data", "Loading politic tiles " + i + "/" + (tileX * tileY), i / (float)(tileX * tileY));
+                    int[,] tile = LoadTile(i);
+                    int offsetX = (i % tileX) * MapEditor.TILESIZE;
+                    int offsetY = (i / tileX) * MapEditor.TILESIZE;
+                    for (int y = 0; y < MapEditor.TILESIZE; y++)
+                        for (int x = 0; x < MapEditor.TILESIZE; x++)
+                            Politic[offsetX + x, offsetY + y] = tile[x, y];
+                }
             }
-            Politic = Worldmaps.ComposePartialMatrixes(partialMatrixes);
+            finally
+            {
+                EditorUtility.ClearProgressBar();
+            }
         }
 
         #endregion
@@ -4167,8 +4224,9 @@ namespace MapEditor
             Texture2D textureTile = new Texture2D(MapEditor.TILESIZE, MapEditor.TILESIZE);
             string tileName = string.Concat("politic_", x.ToString(), "_", y.ToString(), ".png");
             ImageConversion.LoadImage(textureTile, File.ReadAllBytes(Path.Combine(Worldmaps.tilesPath, tileName)));
-
-            return PoliticInfo.ConvertToMatrix(textureTile);
+            int[,] matrix = PoliticInfo.ConvertToMatrix(textureTile);
+            UnityEngine.Object.DestroyImmediate(textureTile);
+            return matrix;
         }
 
         public static int ConvertMapPixelToRegionIndex(int x, int y)
@@ -4176,7 +4234,7 @@ namespace MapEditor
             int regionIndex = Politic[x, y];
 
             if (regionIndex == 0 || regionIndex < 128)
-                return 31;
+                return MapsFile.OceanRegionIndex;
 
             regionIndex -= 128;
             return regionIndex;
@@ -4225,13 +4283,27 @@ namespace MapEditor
 
         static SmallHeightmap()
         {
+            int tileX = MapEditor.MAPWIDTH / MapEditor.TILESIZE;
+            int tileY = MapEditor.MAPHEIGHT / MapEditor.TILESIZE;
             Woods = new byte[MapEditor.MAPWIDTH, MapEditor.MAPHEIGHT];
-            int[][,] partialMatrixes = new int[(MapEditor.MAPWIDTH / MapEditor.TILESIZE) * (MapEditor.MAPHEIGHT / MapEditor.TILESIZE)][,];
-            for (int i = 0; i < (MapEditor.MAPWIDTH / MapEditor.TILESIZE) * (MapEditor.MAPHEIGHT / MapEditor.TILESIZE); i++)
+            try
             {
-                partialMatrixes[i] = LoadTile(i);
+                for (int i = 0; i < tileX * tileY; i++)
+                {
+                    if ((i & 255) == 0)
+                        EditorUtility.DisplayProgressBar("Loading map data", "Loading heightmap tiles " + i + "/" + (tileX * tileY), i / (float)(tileX * tileY));
+                    int[,] tile = LoadTile(i);
+                    int offsetX = (i % tileX) * MapEditor.TILESIZE;
+                    int offsetY = (i / tileX) * MapEditor.TILESIZE;
+                    for (int y = 0; y < MapEditor.TILESIZE; y++)
+                        for (int x = 0; x < MapEditor.TILESIZE; x++)
+                            Woods[offsetX + x, offsetY + y] = (byte)tile[x, y];
+                }
             }
-            Woods = Worldmaps.ComposePartialMatrixes_Byte(partialMatrixes);
+            finally
+            {
+                EditorUtility.ClearProgressBar();
+            }
         }
 
         #endregion
@@ -4294,8 +4366,9 @@ namespace MapEditor
             Texture2D textureTile = new Texture2D(MapEditor.TILESIZE, MapEditor.TILESIZE);
             string tileName = string.Concat("woods_", x.ToString(), "_", y.ToString(), ".png");
             ImageConversion.LoadImage(textureTile, File.ReadAllBytes(Path.Combine(Worldmaps.tilesPath, tileName)));
-
-            return SmallHeightmap.ConvertToMatrix(textureTile);
+            int[,] matrix = SmallHeightmap.ConvertToMatrix(textureTile);
+            UnityEngine.Object.DestroyImmediate(textureTile);
+            return matrix;
         }
 
         #endregion
@@ -4318,10 +4391,17 @@ namespace MapEditor
 
         static TrailsInfo()
         {
-            Texture2D imageToTranslate = new Texture2D(MapsFile.WorldWidth, MapsFile.WorldHeight);
-            ImageConversion.LoadImage(imageToTranslate, File.ReadAllBytes(Path.Combine(MapEditor.testPath, "Trails.png")));
+            string path = Path.Combine(MapEditor.testPath, "Trails.png");
+            if (!File.Exists(path))
+            {
+                Trails = new byte[0, 0];
+                return;
+            }
+
+            Texture2D imageToTranslate = new Texture2D(2, 2);
+            ImageConversion.LoadImage(imageToTranslate, File.ReadAllBytes(path));
             Trails = MapEditor.ConvertToMatrix(imageToTranslate);
-            // Woods = JsonConvert.DeserializeObject<byte[,]>(File.ReadAllText(Path.Combine(MapEditor.testPath, "Woods.json")));
+            UnityEngine.Object.DestroyImmediate(imageToTranslate);
         }
     }
 

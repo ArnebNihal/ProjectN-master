@@ -34,6 +34,8 @@ namespace MapEditor
         const string windowTitle = "Region Manager";
         public static int currentRegionIndex = 0;
         public string[] regionNames;
+        string[] regionPopupNames;
+        Dictionary<int, List<int>> regionTileLookup;
         public static RegionData currentRegionData;
         public bool geographyStats = false;
         public bool politicalStats = false;
@@ -174,9 +176,37 @@ namespace MapEditor
                 }
                 else factionToIdDict.Add(faction.Value.name, faction.Key);
             }
+            genOptions = new GenerateLocationsWindow.GenOptions();
+            LoadRegionTileLookup();
             SetRegionNames();
+            currentRegionIndex = Mathf.Clamp(currentRegionIndex, 0, regionPopupNames.Length - 1);
             modifiedRegionName = ConvertRegionName(regionNames[currentRegionIndex]);
-            AnalyzeSelectedRegion();
+            factionId = -1;
+            newFaction = new FactionFile.FactionData();
+            int foundFactionId;
+            if (factionToIdDict.TryGetValue(modifiedRegionName, out foundFactionId))
+            {
+                factionId = foundFactionId;
+                FactionAtlas.GetFactionData(factionId, out newFaction);
+            }
+            AnalyzeSelectedRegion(currentRegionIndex);
+            InitializeLocationDensity();
+        }
+
+        void LoadRegionTileLookup()
+        {
+            string path = Path.Combine(MapEditor.testPath, "mapDict.json");
+            if (!File.Exists(path))
+                return;
+            try
+            {
+                regionTileLookup = JsonConvert.DeserializeObject<Dictionary<int, List<int>>>(File.ReadAllText(path));
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError("Failed to load mapDict.json for region analysis: " + ex.Message);
+                regionTileLookup = null;
+            }
         }
 
         void OnGUI()
@@ -186,7 +216,7 @@ namespace MapEditor
             // modifiedRegionName = ConvertRegionName(regionNames[currentRegionIndex]);
 
             EditorGUILayout.BeginHorizontal();
-            currentRegionIndex = EditorGUILayout.Popup("Region: ", currentRegionIndex, regionNames, GUILayout.MaxWidth(600.0f));
+            currentRegionIndex = EditorGUILayout.Popup("Region: ", Mathf.Clamp(currentRegionIndex, 0, regionPopupNames.Length - 1), regionPopupNames, GUILayout.MaxWidth(600.0f));
             GUILayout.Space(50.0f);
             if (GUILayout.Button("Create new region", GUILayout.MaxWidth(200.0f)))
             {
@@ -202,12 +232,15 @@ namespace MapEditor
             {
                 genOptions = new GenerateLocationsWindow.GenOptions();
                 modifiedRegionName = ConvertRegionName(regionNames[currentRegionIndex]);
-                AnalyzeSelectedRegion(currentRegionIndex);
-                if (factionToIdDict.ContainsKey(modifiedRegionName))
+                factionId = -1;
+                newFaction = new FactionFile.FactionData();
+                int foundFactionId;
+                if (factionToIdDict.TryGetValue(modifiedRegionName, out foundFactionId))
                 {
-                    factionId = factionToIdDict[modifiedRegionName];
+                    factionId = foundFactionId;
                     FactionAtlas.GetFactionData(factionId, out newFaction);
                 }
+                AnalyzeSelectedRegion(currentRegionIndex);
                 InitializeLocationDensity();
             }
 
@@ -508,11 +541,25 @@ namespace MapEditor
             regionNames = new string[WorldInfo.WorldSetting.Regions + 1];
 
             for (int i = 0; i < WorldInfo.WorldSetting.Regions; i++)
-            {
                 regionNames[i] = WorldInfo.WorldSetting.RegionNames[i];
-            }
 
             regionNames[WorldInfo.WorldSetting.Regions] = "None";
+
+            int popupCount = WorldInfo.WorldSetting.Regions;
+            if (regionTileLookup != null && regionTileLookup.Count > 0)
+            {
+                int maxRegion = 0;
+                foreach (KeyValuePair<int, List<int>> pair in regionTileLookup)
+                {
+                    if (pair.Key >= 0 && pair.Key < WorldInfo.WorldSetting.Regions && pair.Value != null && pair.Value.Count > 0)
+                        maxRegion = Mathf.Max(maxRegion, pair.Key);
+                }
+                popupCount = Mathf.Clamp(maxRegion + 1, 1, WorldInfo.WorldSetting.Regions);
+            }
+
+            regionPopupNames = new string[popupCount];
+            for (int i = 0; i < popupCount; i++)
+                regionPopupNames[i] = regionNames[i];
         }
 
         public static string ConvertRegionName(string name)
@@ -550,59 +597,102 @@ namespace MapEditor
             return name;
         }
 
-        protected void AnalyzeSelectedRegion(int regionIndex = 17)
+        protected void AnalyzeSelectedRegion(int regionIndex)
         {
             Debug.Log("Performing region analysis on regionIndex " + regionIndex);
 
             currentRegionData = new RegionData();
+            currentRegionData.locations = new ushort[Enum.GetNames(typeof(DFRegion.LocationTypes)).Length];
+            currentRegionData.climates = new int[Enum.GetNames(typeof(MapsFile.Climates)).Length];
+            currentRegionData.regionBorders = new int[borderLimit];
+
+            if (regionIndex < 0 || regionIndex >= WorldInfo.WorldSetting.Regions)
+            {
+                currentRegionData.regionName = "None";
+                for (int i = 0; i < borderLimit; i++)
+                    currentRegionData.regionBorders[i] = WorldInfo.WorldSetting.Regions;
+                return;
+            }
+
             currentRegionData.regionName = regionNames[regionIndex];
             int regionFactionId;
-            if (factionToIdDict.TryGetValue(modifiedRegionName, out regionFactionId))
+            string lookupName = ConvertRegionName(regionNames[regionIndex]);
+            if (factionToIdDict.TryGetValue(lookupName, out regionFactionId))
                 currentRegionData.governType = (ushort)factions[regionFactionId].ruler;
             currentRegionData.population = WorldInfo.WorldSetting.regionRaces[regionIndex];
             currentRegionData.deity = (ushort)WorldInfo.WorldSetting.regionTemples[regionIndex];
-            currentRegionData.locations = new ushort[Enum.GetNames(typeof(DFRegion.LocationTypes)).Length];
-            currentRegionData.climates = new int[Enum.GetNames(typeof(MapsFile.Climates)).Length];
 
-            for (int x = 0; x < MapsFile.MaxMapPixelX; x++)
+            List<int> tiles;
+            if (regionTileLookup != null && regionTileLookup.TryGetValue(regionIndex, out tiles) && tiles.Count > 0)
             {
-                for (int y = 0; y < MapsFile.MaxMapPixelY; y++)
+                int tileIndex = 0;
+                try
                 {
-                    int index = PoliticInfo.ConvertMapPixelToRegionIndex(x, y);
-
-                    if (index == regionIndex)
+                    foreach (int tile in tiles)
                     {
-                        currentRegionData.surface++;
-                        currentRegionData.elevationSum += (int)SmallHeightmap.GetHeightMapValue(x, y);
-                        if ((int)SmallHeightmap.GetHeightMapValue(x, y) > currentRegionData.highestPoint)
-                            currentRegionData.highestPoint = (int)SmallHeightmap.GetHeightMapValue(x, y);
-                        if ((int)SmallHeightmap.GetHeightMapValue(x, y) < currentRegionData.lowestPoint)
-                            currentRegionData.lowestPoint = (int)SmallHeightmap.GetHeightMapValue(x, y);
-
-                        if (Worldmaps.HasLocation(x, y))
-                        {
-                            MapSummary summary = new MapSummary();
-                            Worldmaps.HasLocation(x, y, out summary);
-
-                            currentRegionData.locations[(int)summary.LocationType]++;
-
-                            if (summary.MapID > currentRegionData.highestLocationId)
-                                currentRegionData.highestLocationId = summary.MapID;
-                            if (summary.MapID < currentRegionData.lowestLocationId)
-                                currentRegionData.lowestLocationId = summary.MapID;
-                        }
-                        currentRegionData.climates[ClimateInfo.Climate[x, y] - (int)MapsFile.Climates.Ocean]++;
-                        // if (ClimateInfo.Climate[x, y] - (int)MapsFile.Climates.Ocean == 1)
-                        //     Debug.Log("Desert: " + currentRegionData.climates[1] + ", surface: " + currentRegionData.surface);
+                        EditorUtility.DisplayProgressBar("Analyzing region", "Scanning " + currentRegionData.regionName + " tiles " + (tileIndex + 1) + "/" + tiles.Count, tileIndex / (float)Mathf.Max(1, tiles.Count));
+                        tileIndex++;
+                        int tileX = tile % MapsFile.TileX;
+                        int tileY = tile / MapsFile.TileX;
+                        int startX = tileX * MapsFile.TileDim;
+                        int startY = tileY * MapsFile.TileDim;
+                        int endX = Mathf.Min(startX + MapsFile.TileDim, MapsFile.MaxMapPixelX);
+                        int endY = Mathf.Min(startY + MapsFile.TileDim, MapsFile.MaxMapPixelY);
+                        for (int y = startY; y < endY; y++)
+                            for (int x = startX; x < endX; x++)
+                                AccumulateRegionPixel(x, y, regionIndex);
                     }
                 }
+                finally
+                {
+                    EditorUtility.ClearProgressBar();
+                }
+            }
+            else
+            {
+                for (int x = 0; x < MapsFile.MaxMapPixelX; x++)
+                    for (int y = 0; y < MapsFile.MaxMapPixelY; y++)
+                        AccumulateRegionPixel(x, y, regionIndex);
             }
 
-            currentRegionData.regionBorders = new int[borderLimit];
             for (int i = 0; i < borderLimit; i++)
             {
-                currentRegionData.regionBorders[i] = WorldInfo.WorldSetting.regionBorders[borderLimit * regionIndex + i];
+                int borderIndex = borderLimit * regionIndex + i;
+                currentRegionData.regionBorders[i] = borderIndex < WorldInfo.WorldSetting.regionBorders.Length
+                    ? WorldInfo.WorldSetting.regionBorders[borderIndex]
+                    : WorldInfo.WorldSetting.Regions;
             }
+        }
+
+        protected void AccumulateRegionPixel(int x, int y, int regionIndex)
+        {
+            if (PoliticInfo.ConvertMapPixelToRegionIndex(x, y) != regionIndex)
+                return;
+
+            currentRegionData.surface++;
+            int height = SmallHeightmap.GetHeightMapValue(x, y);
+            currentRegionData.elevationSum += height;
+            if (height > currentRegionData.highestPoint)
+                currentRegionData.highestPoint = height;
+            if (height < currentRegionData.lowestPoint)
+                currentRegionData.lowestPoint = height;
+
+            MapSummary summary;
+            if (Worldmaps.HasLocation(x, y, out summary))
+            {
+                int locationType = (int)summary.LocationType;
+                if (locationType >= 0 && locationType < currentRegionData.locations.Length)
+                    currentRegionData.locations[locationType]++;
+
+                if (summary.MapID > currentRegionData.highestLocationId)
+                    currentRegionData.highestLocationId = summary.MapID;
+                if (summary.MapID < currentRegionData.lowestLocationId)
+                    currentRegionData.lowestLocationId = summary.MapID;
+            }
+
+            int climateIndex = ClimateInfo.Climate[x, y] - (int)MapsFile.Climates.Ocean;
+            if (climateIndex >= 0 && climateIndex < currentRegionData.climates.Length)
+                currentRegionData.climates[climateIndex]++;
         }
 
         protected void OpenNewRegionWindow()
@@ -675,13 +765,19 @@ namespace MapEditor
 
         protected void InitializeLocationDensity()
         {
+            int surface = RegionManager.currentRegionData.surface;
+            int govRow = Mathf.Clamp((RegionManager.currentRegionData.governType + 1) / 2, 0, 7);
+
             for (int i = 0; i < (int)DFRegion.LocationTypes.HomeYourShips; i++)
             {
                 genOptions.locationDensity[i] = 0;
+                if (surface <= 0)
+                    continue;
 
                 for (int j = 0; j <= ((int)MapsFile.Climates.Steppes - (int)MapsFile.Climates.Ocean); j++)
                 {
-                    genOptions.locationDensity[i] += (GenerateLocationsWindow.locationDensity[j, i] * GenerateLocationsWindow.governmentModifier[(RegionManager.currentRegionData.governType + 1) / 2, i] * ((float)RegionManager.currentRegionData.climates[j] * 100.0f / (float)RegionManager.currentRegionData.surface)) / 100.0f;
+                    int climateCount = j < RegionManager.currentRegionData.climates.Length ? RegionManager.currentRegionData.climates[j] : 0;
+                    genOptions.locationDensity[i] += (GenerateLocationsWindow.locationDensity[j, i] * GenerateLocationsWindow.governmentModifier[govRow, i] * ((float)climateCount * 100.0f / (float)surface)) / 100.0f;
                 }
 
                 genOptions.locationDensity[i] += (UnityEngine.Random.Range(-0.10f, 0.10f) * genOptions.locationDensity[i]);

@@ -32,8 +32,8 @@ namespace BlockRotator
         public static string secondPath { get { return Path.Combine(testPath, "Tamriel", "Data"); } }
         public const int regionForUnique = 62;  // To update as more regions get unique blocks
         public const int normalWallChance = 80; // To modify if I feel there are too many/too few special wall blocks
-        public const int MAXXCOORD = 7680;
-        public const int MAXYCOORD = 6144;
+        public const int MAXXCOORD = MapsFile.MaxMapPixelX;
+        public const int MAXYCOORD = MapsFile.MaxMapPixelY;
         public const int TILESIZE = 64;
 
         // Dungeon coefficients for the PickDungeonType func
@@ -4819,8 +4819,8 @@ namespace BlockRotator
         public static int CountBorderNum(int regionInd)
         {
             int counter = 0;
-            while (worldData.regionBorders[regionInd * 20 + counter] != 408 &&
-                   counter < 20)
+            while (counter < 20 &&
+                   worldData.regionBorders[regionInd * 20 + counter] != WorldInfo.WorldSetting.Regions)
             {
                 counter++;
             }

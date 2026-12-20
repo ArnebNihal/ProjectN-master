@@ -269,19 +269,53 @@ namespace DaggerfallWorkshop.Game.Player
         /// <param name="duplicateException">Throw exception if duplicate region faction found, otherwise just log warning.</param>
         public void GetRegionFaction(int regionIndex, out FactionFile.FactionData factionData, bool duplicateException = true)
         {
+            // Expanded world region names may not match legacy faction region indices; resolve by name first.
+            string canonicalName = null;
+            if (WorldData.WorldSetting != null && WorldData.WorldSetting.RegionNames != null &&
+                regionIndex >= 0 && regionIndex < WorldData.WorldSetting.RegionNames.Length)
+            {
+                canonicalName = WorldData.WorldSetting.RegionNames[regionIndex];
+                switch (canonicalName)
+                {
+                    case "Alik'r": canonicalName = "Alik'ra"; break;
+                    case "Kairo": canonicalName = "Kairou"; break;
+                    case "Balfiera": canonicalName = "Isle of Balfiera"; break;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(canonicalName))
+            {
+                foreach (FactionFile.FactionData item in factionDict.Values)
+                {
+                    if (item.type == (int)FactionFile.FactionTypes.Province && string.Equals(item.name, canonicalName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        factionData = item;
+                        return;
+                    }
+                }
+            }
+
             FactionFile.FactionData[] factions = GameManager.Instance.PlayerEntity.FactionData.FindFactions(
                 (int)FactionFile.FactionTypes.Province, -1, -1, regionIndex);
 
-            // Should always find a single region
-            if (factions == null || factions.Length != 1)
+            if (factions != null && factions.Length == 1 &&
+                (string.IsNullOrEmpty(canonicalName) || string.Equals(factions[0].name, canonicalName, StringComparison.OrdinalIgnoreCase)))
             {
-                if (duplicateException)
-                    throw new Exception(string.Format("GetRegionFaction() found more than 1 matching NPC faction for region {0}.", regionIndex));
-                else
-                    Debug.LogWarningFormat("GetRegionFaction() found more than 1 matching NPC faction for region {0}.", regionIndex);
+                factionData = factions[0];
+                return;
             }
 
-            factionData = factions[0];
+            // Generic ruler faction is safe for regions without migrated province factions.
+            foreach (FactionFile.FactionData item in factionDict.Values)
+            {
+                if (item.type == (int)FactionFile.FactionTypes.Province && string.Equals(item.name, "Random Ruler", StringComparison.OrdinalIgnoreCase))
+                {
+                    factionData = item;
+                    return;
+                }
+            }
+
+            factionData = new FactionFile.FactionData();
         }
 
         /// <summary>

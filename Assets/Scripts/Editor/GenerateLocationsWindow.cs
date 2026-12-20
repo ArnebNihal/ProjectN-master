@@ -410,7 +410,14 @@ namespace MapEditor
 
             if (GUILayout.Button("Generate Locations", GUILayout.MaxWidth(200.0f)))
             {
-                GenerateLocations(regionOptions);
+                try
+                {
+                    GenerateLocations(regionOptions);
+                }
+                finally
+                {
+                    EditorUtility.ClearProgressBar();
+                }
             }
 
             // if (GUILayout.Button("Generate Routes", GUILayout.MaxWidth(200.0f)))
@@ -644,6 +651,17 @@ namespace MapEditor
         /// <summary>Main locations generator function.</summary>
         protected void GenerateLocations(GenOptions currentOptions)
         {
+            if (regionTiles == null || !regionTiles.ContainsKey(RegionManager.currentRegionIndex))
+            {
+                Debug.LogError("No map tile list found for region " + RegionManager.currentRegionIndex + " (" + RegionManager.currentRegionData.regionName + "). Aborting generation.");
+                return;
+            }
+
+            Dictionary<int, int> tileToIndex = new Dictionary<int, int>();
+            List<int> currentRegionTiles = regionTiles[RegionManager.currentRegionIndex];
+            for (int i = 0; i < currentRegionTiles.Count; i++)
+                tileToIndex[currentRegionTiles[i]] = i;
+
             bool capitalToBeGenerated = regionOptions.includeCapital;
             Debug.Log("capitalToBeGenerated: " + capitalToBeGenerated);
             DFPosition capitalPosition = new DFPosition(-1, -1);
@@ -738,8 +756,12 @@ namespace MapEditor
                     // if (randomType == (int)DFRegion.LocationTypes.TownCity && j == 0 && locationMatrix[(int)DFRegion.LocationTypes.TownCity].Length > (j + 1) && locationMatrix[(int)DFRegion.LocationTypes.TownCity][0] != (ulong)0)
                     //     j++;
 
+                    int placementAttempts = 0;
                     do
                     {
+                        placementAttempts++;
+                        if ((placementAttempts & 1023) == 0)
+                            EditorUtility.DisplayProgressBar("Generating locations", "Placing " + (DFRegion.LocationTypes)randomType + " (" + (j + 1) + "/" + locationMatrix[randomType].Length + ")", 0.1f + 0.2f * i / Mathf.Max(1, Enum.GetNames(typeof(DFRegion.LocationTypes)).Length));
                         randomIndex = UnityEngine.Random.Range(0, surfaceArray.Length);
 
                         if (surfaceArray[randomIndex] == 0)
@@ -786,8 +808,6 @@ namespace MapEditor
             }
             // worldList = Worldmaps.Worldmap.ToList();
 
-            Worldmaps.Worldmap = new Worldmap[WorldInfo.WorldSetting.Regions];
-
             // for (int z = 0; z < WorldInfo.WorldSetting.Regions; z++)
             // {
             //     string regionName = WorldInfo.WorldSetting.RegionNames[z];
@@ -813,16 +833,23 @@ namespace MapEditor
                 else firstLocToCreate = RegionManager.currentRegionData.locations[l];
                 for (int m = firstLocToCreate; m < locationMatrix[l].Length; m++)
                 {
+                    EditorUtility.DisplayProgressBar("Generating locations", "Creating " + (DFRegion.LocationTypes)l + " " + (m + 1) + "/" + locationMatrix[l].Length, 0.3f + 0.6f * m / Mathf.Max(1, locationMatrix[l].Length));
                     Debug.Log("Working on location " + m + " of " + locationMatrix[l].Length + ", location type: " + (DFRegion.LocationTypes)l);
                     if (l == (int)DFRegion.LocationTypes.DungeonLabyrinth ||
                         l == (int)DFRegion.LocationTypes.DungeonKeep ||
                         l == (int)DFRegion.LocationTypes.DungeonRuin ||
                         l == (int)DFRegion.LocationTypes.DungeonMinor)
                     {
-                        int dungeonType = (int)BlockRotatorWindow.PickDungeonType(surfaceClimates[pickedIndex], (GovernmentType)((RegionManager.currentRegionData.governType + 1) / 2), CountBorderNum(RegionManager.currentRegionIndex), RegionManager.currentRegionIndex);
+                        DFPosition dungeonPosition = ConvertMapIdToDFPosition(locationMatrix[l][m]);
+                        MapsFile.Climates dungeonClimate = (MapsFile.Climates)ClimateInfo.ConvertMapPixelToClimate(dungeonPosition.X, dungeonPosition.Y);
+                        int dungeonType = (int)BlockRotatorWindow.PickDungeonType(dungeonClimate, (GovernmentType)((RegionManager.currentRegionData.governType + 1) / 2), CountBorderNum(RegionManager.currentRegionIndex), RegionManager.currentRegionIndex);
 
                         location = CreateLocation(l, ConvertMapIdToDFPosition(locationMatrix[l][m]), ref mapNames, out locationName, currentOptions, false, dungeonType);
-                        locations[Array.IndexOf(regionTiles[RegionManager.currentRegionIndex].ToArray(), Worldmaps.GetTileIndex(locationMatrix[l][m]))].Add(location);
+                        int generatedTilePos;
+                        if (tileToIndex.TryGetValue(Worldmaps.GetTileIndex(locationMatrix[l][m]), out generatedTilePos))
+                            locations[generatedTilePos].Add(location);
+                        else
+                            Debug.LogError("Generated dungeon tile is not part of the selected region's tile list: " + locationMatrix[l][m]);
                         // mapTable.Add(location.MapTableData);
                     }
                     // else if (l == (int)DFRegion.LocationTypes.DungeonMinor)
@@ -834,110 +861,147 @@ namespace MapEditor
                     else if (ConvertMapIdToDFPosition(locationMatrix[l][m]).Equals(capitalPosition))
                     {
                         location = CreateLocation(l, ConvertMapIdToDFPosition(locationMatrix[l][m]), ref mapNames, out locationName, currentOptions, true);
-                        locations[Array.IndexOf(regionTiles[RegionManager.currentRegionIndex].ToArray(), Worldmaps.GetTileIndex(locationMatrix[l][m]))].Add(location);
+                        int capitalTilePos;
+                        if (tileToIndex.TryGetValue(Worldmaps.GetTileIndex(locationMatrix[l][m]), out capitalTilePos))
+                            locations[capitalTilePos].Add(location);
+                        else
+                            Debug.LogError("Generated capital tile is not part of the selected region's tile list: " + locationMatrix[l][m]);
                     }
                     else
                     {
-                        Debug.Log("locationMatrix[" + l + "][" + m + "]: " + locationMatrix[l][m] + ", surfaceClimates.Length: " + surfaceClimates.Length + ", pickedIndex: " + pickedIndex);
-                        geoLocations = InitializeGeoLocation(ConvertMapIdToDFPosition(locationMatrix[l][m]), surfaceClimates[pickedIndex], (DFRegion.LocationTypes)l);
+                        DFPosition geoPosition = ConvertMapIdToDFPosition(locationMatrix[l][m]);
+                        MapsFile.Climates geoClimate = (MapsFile.Climates)ClimateInfo.ConvertMapPixelToClimate(geoPosition.X, geoPosition.Y);
+                        Debug.Log("locationMatrix[" + l + "][" + m + "]: " + locationMatrix[l][m] + ", climate: " + geoClimate);
+                        geoLocations = InitializeGeoLocation(geoPosition, geoClimate, (DFRegion.LocationTypes)l);
                         location = CreateLocation(l, ConvertMapIdToDFPosition(locationMatrix[l][m]), ref mapNames, out locationName, currentOptions);
-                        locations[Array.IndexOf(regionTiles[RegionManager.currentRegionIndex].ToArray(), Worldmaps.GetTileIndex(locationMatrix[l][m]))].Add(location);
-                        Debug.Log("Added new location to locations[" + Array.IndexOf(regionTiles[RegionManager.currentRegionIndex].ToArray(), Worldmaps.GetTileIndex(locationMatrix[l][m])) + "]");
+                        int generatedTilePos;
+                        if (tileToIndex.TryGetValue(Worldmaps.GetTileIndex(locationMatrix[l][m]), out generatedTilePos))
+                        {
+                            locations[generatedTilePos].Add(location);
+                            Debug.Log("Added new location to locations[" + generatedTilePos + "]");
+                        }
+                        else
+                            Debug.LogError("Generated location tile is not part of the selected region's tile list: " + locationMatrix[l][m]);
                         // mapTable.Add(location.MapTableData);
                     }
 
                     // mapNames.Add(location.Name);
                 }
             }
-            bool everythingDone = true;
-
-            for (int d = 0; d < worldList.Count; d++)
+            for (int a = 0; a < worldList.Count; a++)
             {
-                Debug.Log("worldList[" + d + "].Name: " + worldList[d].Name);
-                worldList[d] = RemoveCurrentRegionStuff(worldList[d]);
-            }
- 
+                EditorUtility.DisplayProgressBar("Generating locations", "Writing map tiles " + (a + 1) + "/" + worldList.Count, 0.9f + 0.1f * a / Mathf.Max(1, worldList.Count));
+                Worldmap existing = worldList[a];
+                List<DFLocation> newLocations = locations[a];
+                bool removingExisting = regionOptions.deleteExistingLocations;
 
-            for (int e = 0; e < worldList.Count; e++)
-            {
-                worldList[e] = InsertCurrentRegionStuff(worldList[e], locations[e]);
-            }
+                if (!removingExisting && (newLocations == null || newLocations.Count == 0))
+                    continue;
 
-            for (int b = 0; b < worldList.Count; b++)
-            {
-                locations[b] = worldList[b].Locations.ToList();
-                do
+                List<string> names = existing.MapNames != null ? new List<string>(existing.MapNames) : new List<string>();
+                List<DFRegion.RegionMapTable> tables = existing.MapTable != null ? new List<DFRegion.RegionMapTable>(existing.MapTable) : new List<DFRegion.RegionMapTable>();
+                List<DFLocation> locs = existing.Locations != null ? new List<DFLocation>(existing.Locations) : new List<DFLocation>();
+                int entryCount = Mathf.Min(names.Count, tables.Count);
+                if (names.Count > entryCount) names.RemoveRange(entryCount, names.Count - entryCount);
+                if (tables.Count > entryCount) tables.RemoveRange(entryCount, tables.Count - entryCount);
+                if (locs.Count > entryCount) locs.RemoveRange(entryCount, locs.Count - entryCount);
+                while (locs.Count < entryCount)
                 {
-                    everythingDone = true;
-                    for (int n = 0; n < locations[b].Count; n++)
-                    {
-                        if (n == 0)
-                            continue;
+                    int index = locs.Count;
+                    DFLocation placeholder = new DFLocation();
+                    int markerRegion = PoliticInfo.GetRegionIndexFromMapId(tables[index].MapId);
+                    DFPosition markerPosition = Worldmaps.ConvertMapIdToDFPosition(tables[index].MapId);
+                    placeholder.Loaded = false;
+                    placeholder.Name = names[index];
+                    placeholder.RegionName = (markerRegion >= 0 && markerRegion < WorldInfo.WorldSetting.RegionNames.Length) ? WorldInfo.WorldSetting.RegionNames[markerRegion] : string.Empty;
+                    placeholder.RegionIndex = markerRegion;
+                    placeholder.Politic = markerRegion + 128;
+                    placeholder.MapTableData = tables[index];
+                    placeholder.Exterior.RecordElement.Header.X = markerPosition.X * 32768;
+                    placeholder.Exterior.RecordElement.Header.Y = markerPosition.Y * 32768;
+                    placeholder.Exterior.RecordElement.Header.IsExterior = 32768;
+                    placeholder.Exterior.RecordElement.Header.LocationId = tables[index].LocationId;
+                    placeholder.Exterior.RecordElement.Header.LocationName = names[index];
+                    placeholder.Exterior.ExteriorData.AnotherName = names[index];
+                    placeholder.Exterior.ExteriorData.MapId = tables[index].MapId;
+                    placeholder.Exterior.ExteriorData.LocationId = tables[index].LocationId;
+                    placeholder.Exterior.ExteriorData.Width = 1;
+                    placeholder.Exterior.ExteriorData.Height = 1;
+                    placeholder.Exterior.ExteriorData.BlockNames = new string[0];
+                    placeholder.Dungeon.Header.BlockCount = 0;
+                    placeholder.Dungeon.Blocks = new DFLocation.DungeonBlock[0];
+                    locs.Add(placeholder);
+                }
 
-                        if (locations[b][n].MapTableData.MapId < locations[b][n - 1].MapTableData.MapId)
+                if (removingExisting)
+                {
+                    for (int i = names.Count - 1; i >= 0; i--)
+                    {
+                        if (PoliticInfo.GetRegionIndexFromMapId(tables[i].MapId) == RegionManager.currentRegionIndex)
                         {
-                            DFLocation swap = new DFLocation();
-                            swap = locations[b][n - 1];
-                            locations[b].RemoveAt(n - 1);
-                            locations[b].Insert(n, swap);
-                            everythingDone = false;
+                            names.RemoveAt(i);
+                            tables.RemoveAt(i);
+                            locs.RemoveAt(i);
                         }
                     }
                 }
-                while (!everythingDone);
-            }
 
-            Dictionary<ulong, int>[] mapIdLookup = new Dictionary<ulong, int>[worldList.Count];
-            Dictionary<string, int>[] mapNameLookup = new Dictionary<string, int>[worldList.Count];
-            for (int w = 0; w < worldList.Count; w++)
-            {
-                mapIdLookup[w] = new Dictionary<ulong, int>();
-                mapNameLookup[w] = new Dictionary<string, int>();
-            }
-
-            for (int c = 0; c < locations.Length; c++)
-            {
-                mapTable[c] = new List<DFRegion.RegionMapTable>();
-                mapNames[c] = new List<string>();
-                for (int p = 0; p < locations[c].Count; p++)
+                if (newLocations != null)
                 {
-                    DFLocation correctIndex = locations[c][p];
-                    correctIndex.LocationIndex = p;
-                    locations[c].RemoveAt(p);
-                    locations[c].Insert(p, correctIndex);
-                    mapTable[c].Add(locations[c][p].MapTableData);
-                    mapNames[c].Add(locations[c][p].Name);
+                    foreach (DFLocation newLocation in newLocations)
+                    {
+                        names.Add(newLocation.Name);
+                        tables.Add(newLocation.MapTableData);
+                        locs.Add(newLocation);
+                    }
                 }
 
-                worldList[c].Locations = locations[c].ToArray();
+                List<int> order = Enumerable.Range(0, names.Count).OrderBy(i => tables[i].MapId).ToList();
+                List<string> sortedNames = new List<string>(names.Count);
+                List<DFRegion.RegionMapTable> sortedTables = new List<DFRegion.RegionMapTable>(tables.Count);
+                List<DFLocation> sortedLocations = new List<DFLocation>(locs.Count);
+                Dictionary<ulong, int> mapIdLookup = new Dictionary<ulong, int>();
+                Dictionary<string, int> mapNameLookup = new Dictionary<string, int>();
 
-                for (int d = 0; d < worldList[c].Locations.Length; d++)
+                foreach (int index in order)
                 {
-                    if (!mapIdLookup[c].ContainsKey(mapTable[c][d].MapId))
-                        mapIdLookup[c].Add(mapTable[c][d].MapId, d);
-                    else Debug.Log("Trying to add duplicate item to mapIdLookup: " + mapTable[c][d].MapId + ", " + mapNames[c][d]);
-                    if (!mapNameLookup[c].ContainsKey(mapNames[c][d]))
-                        mapNameLookup[c].Add(mapNames[c][d], d);
-                    else Debug.Log("Trying to add duplicate item to mapNameLookup: " + mapNames[c][d]);
-                }
-            }
+                    int newIndex = sortedNames.Count;
+                    string name = names[index];
+                    DFLocation loc = locs[index];
+                    loc.LocationIndex = newIndex;
+                    sortedNames.Add(name);
+                    sortedTables.Add(tables[index]);
+                    sortedLocations.Add(loc);
 
-            Debug.Log("worldList.Count: " + worldList.Count);
-            for (int f = 0; f < worldList.Count; f++)
-            {
+                    ulong mapId = tables[index].MapId;
+                    if (!mapIdLookup.ContainsKey(mapId))
+                        mapIdLookup.Add(mapId, newIndex);
+                    else
+                        Debug.LogWarning("Duplicate MapId while writing location tile: " + mapId + " (" + name + ")");
+
+                    if (!string.IsNullOrEmpty(name) && !mapNameLookup.ContainsKey(name))
+                        mapNameLookup.Add(name, newIndex);
+                    else
+                        Debug.LogWarning("Duplicate location name while writing location tile: " + name);
+                }
+
                 Worldmap worldmap = new Worldmap();
-                worldmap.Name = regionTiles[RegionManager.currentRegionIndex][f].ToString();
-                worldmap.LocationCount = worldList[f].LocationCount;
-                worldmap.MapNames = mapNames[f].ToArray();
-                worldmap.MapTable = mapTable[f].ToArray();
-                worldmap.MapIdLookup = mapIdLookup[f];
-                worldmap.MapNameLookup = mapNameLookup[f];
-                worldmap.Locations = locations[f].ToArray();
+                int tileId = regionTiles[RegionManager.currentRegionIndex][a];
+                worldmap.Name = tileId.ToString();
+                worldmap.LocationCount = sortedNames.Count;
+                worldmap.MapNames = sortedNames.ToArray();
+                worldmap.MapTable = sortedTables.ToArray();
+                worldmap.MapIdLookup = mapIdLookup;
+                worldmap.MapNameLookup = mapNameLookup;
+                worldmap.Locations = sortedLocations.ToArray();
 
-                string fileDataPath = Path.Combine(MapEditor.testPath, "Locations", "map" + regionTiles[RegionManager.currentRegionIndex][f].ToString("00000") + ".json");
+                Worldmaps.Worldmap[tileId] = worldmap;
+                string fileDataPath = Path.Combine(MapEditor.testPath, "Locations", "map" + tileId.ToString("00000") + ".json");
                 var json = JsonConvert.SerializeObject(worldmap, new JsonSerializerSettings { ReferenceLoopHandling = ReferenceLoopHandling.Ignore });
                 File.WriteAllText(fileDataPath, json);
             }
+
+            Worldmaps.mapDict = Worldmaps.EnumerateMaps();
         }
 
         protected ulong[][] InitializeLocationMatrix(ulong[][] locationMatrix)
@@ -956,8 +1020,8 @@ namespace MapEditor
         protected int CountBorderNum(int regionInd)
         {
             int counter = 0;
-            while (worldData.regionBorders[regionInd * 20 + counter] != 408 &&
-                   counter < 20)
+            while (counter < 20 &&
+                   worldData.regionBorders[regionInd * 20 + counter] != WorldInfo.WorldSetting.Regions)
             {
                 counter++;
             }
@@ -1073,8 +1137,17 @@ namespace MapEditor
                     locCounter[(int)region.MapTable[i].LocationType]++;
                     Debug.Log("outSurfaceArray.Length: " + outSurfaceArray.Length + ", surfaceArray.Length: " + surfaceArray.Length + ", ConvertMapIdToDFPosition(region.MapTable[i].MapId): " + ConvertMapIdToDFPosition(region.MapTable[i].MapId) + ", region.MapTable[i].MapId:" + region.MapTable[i].MapId + ", Array.IndexOf(locationMatrix[(int)region.MapTable[i].LocationType], 0): " + Array.IndexOf(locationMatrix[(int)region.MapTable[i].LocationType], (ulong)0));
 
-                    outSurfaceArray[Array.IndexOf(surfaceArray, region.MapTable[i].MapId)] = 0;
-                    outLocationMatrix[(int)region.MapTable[i].LocationType][Array.IndexOf(outLocationMatrix[(int)region.MapTable[i].LocationType], (ulong)0)] = region.MapTable[i].MapId;
+                    int surfaceIndex = Array.IndexOf(surfaceArray, region.MapTable[i].MapId);
+                    int matrixIndex = Array.IndexOf(outLocationMatrix[(int)region.MapTable[i].LocationType], (ulong)0);
+                    if (surfaceIndex >= 0 && matrixIndex >= 0)
+                    {
+                        outSurfaceArray[surfaceIndex] = 0;
+                        outLocationMatrix[(int)region.MapTable[i].LocationType][matrixIndex] = region.MapTable[i].MapId;
+                    }
+                    else
+                    {
+                        Debug.LogWarning("Could not reserve existing location in surface array: " + region.MapNames[i] + " (" + region.MapTable[i].MapId + ")");
+                    }
                     // locCounter[(int)region.MapTable[i].LocationType]++;
                 }
             }
@@ -1176,12 +1249,16 @@ namespace MapEditor
             {
                 if (isCapital)
                 {
-                    locationName = regionOptions.capitalName;
+                    locationName = string.IsNullOrEmpty(regionOptions.capitalName)
+                        ? GenerateLocationName(locationType, majorRegionalism, minorRegionalism, dungeonType)
+                        : regionOptions.capitalName;
                 }
                 else
                     locationName = GenerateLocationName(locationType, majorRegionalism, minorRegionalism, dungeonType);
             }
             while (!CheckDoubleNames(presentNames, locationName) && locationType != (int)DFRegion.LocationTypes.Tavern);
+            if (!string.IsNullOrEmpty(locationName))
+                locationName = string.Join(" ", locationName.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
             // It's not important to put the newly generated name in the correct map list for 2 resons:
             // first, the CheckDoubleNames functions check them all anyway, second, it's better not to have same name locations
             // in the same region. Therefore, adding it to the first array, since it should be always present.
@@ -1217,12 +1294,16 @@ namespace MapEditor
             // int minChance = minRegNumber * minorRegionalismChance;
             int minChance = minorRegionalismChance;
 
+            if (majRegNumber == 0 && minRegNumber == 0)
+                majorReg.Add((int)LocationNamesList.NameTypes.HighRock);
+            majRegNumber = majorReg.Count;
+
             int totalChance = majChance + minChance;
             int selectedReg = 0;
 
             int randomPick = UnityEngine.Random.Range(0, totalChance);
 
-            if (randomPick <= majChance || minorReg.Count < 1)
+            if (majRegNumber > 0 && (minorReg.Count < 1 || randomPick <= majChance))
                 selectedReg = majorReg[randomPick % majRegNumber];
             else selectedReg = minorReg[randomPick % minRegNumber];
 
@@ -1383,6 +1464,7 @@ namespace MapEditor
                     return tempName;
 
                 case (int)LocationNamesList.NameTypes.Altmer:
+                case (int)LocationNamesList.NameTypes.SumursetIsle:
                     do
                     {
                         tempName = AltmerTownName();
@@ -1731,6 +1813,7 @@ namespace MapEditor
 
             for (int i = 0; i < regionTiles[RegionManager.currentRegionIndex].Count; i++)
             {
+                EditorUtility.DisplayProgressBar("Generating locations", "Scanning region tiles " + (i + 1) + "/" + regionTiles[RegionManager.currentRegionIndex].Count, 0.05f * i / Mathf.Max(1, regionTiles[RegionManager.currentRegionIndex].Count));
                 int[,] politicTile = LoadTile(TileType.Politic, regionTiles[RegionManager.currentRegionIndex][i]);
                 for (int x = 0; x < BlockRotatorWindow.TILESIZE; x++)
                 {
@@ -1739,7 +1822,6 @@ namespace MapEditor
                         DFPosition pos = Worldmaps.GetDFPositionFromRelPosAndTileProg(x, y, regionTiles[RegionManager.currentRegionIndex][i]);
                         if (index == PoliticInfo.ConvertMapPixelToRegionIndex(pos.X, pos.Y))
                         {
-                            Debug.Log("index: " + index + ", PoliticInfo.ConvertMapPixelToRegionIndex(pos.X, pos.Y): " + PoliticInfo.ConvertMapPixelToRegionIndex(pos.X, pos.Y) + ", x: " + pos.X + ", y: " + pos.Y);
                             surfaceList.Add(pos);
                             surfaceClimatesList.Add((MapsFile.Climates)ClimateInfo.ConvertMapPixelToClimate(pos.X, pos.Y));
                         }
@@ -1777,16 +1859,24 @@ namespace MapEditor
             string tileName = string.Concat(tilePref, x.ToString(), "_", y.ToString(), ".png");
             ImageConversion.LoadImage(textureTile, File.ReadAllBytes(Path.Combine(Worldmaps.tilesPath, tileName)));
 
+            int[,] result;
             switch (tileType)
             {
                 case TileType.Climate:
-                    return ClimateInfo.ConvertToMatrix(textureTile);
+                    result = ClimateInfo.ConvertToMatrix(textureTile);
+                    break;
                 case TileType.Politic:
-                    return PoliticInfo.ConvertToMatrix(textureTile);
+                    result = PoliticInfo.ConvertToMatrix(textureTile);
+                    break;
                 case TileType.Heightmap:
-                    return SmallHeightmap.ConvertToMatrix(textureTile);
+                    result = SmallHeightmap.ConvertToMatrix(textureTile);
+                    break;
+                default:
+                    result = new int[0, 0];
+                    break;
             }
-            return new int[0, 0];
+            UnityEngine.Object.DestroyImmediate(textureTile);
+            return result;
         }
 
         protected string GenerateHomeName(int locationType, int regionalism)
@@ -1905,8 +1995,8 @@ namespace MapEditor
             // 3: The (epithet) of (title) (name);
             dungeonNameStructure = UnityEngine.Random.Range(0, 4);
 
-            // In case it is needed, choose a title (Lord, Baron, etc...), but excluding "Emperor" and "Empress".
-            title = UnityEngine.Random.Range(0, (int)RegionManager.Ruler.Emperor);
+            // In case it is needed, choose a title (Lord, Baron, etc...), excluding "None" and "Emperor"/"Empress".
+            title = UnityEngine.Random.Range((int)RegionManager.Ruler.King, (int)RegionManager.Ruler.Emperor);
 
             // In case it is left to chance, choose a name type (First Name, Surname or Monster Name);
             nameType = UnityEngine.Random.Range(0, 3);
@@ -2466,6 +2556,10 @@ namespace MapEditor
             {
                 case 0:
                     result = DaggerfallUnity.Instance.NameHelper.FirstName((NameHelper.BankTypes)bankType, (DaggerfallWorkshop.Game.Entity.Genders)gender);
+                    if (string.IsNullOrWhiteSpace(result))
+                        result = DaggerfallUnity.Instance.NameHelper.FirstName(NameHelper.BankTypes.Breton, (DaggerfallWorkshop.Game.Entity.Genders)gender);
+                    if (string.IsNullOrWhiteSpace(result))
+                        result = "Unknown";
                     if (saxGen)
                     {
                         if (result.EndsWith("s")) return result + "'";
@@ -2477,6 +2571,10 @@ namespace MapEditor
                     if (bankType != (int)NameHelper.BankTypes.Redguard)
                         result = DaggerfallUnity.Instance.NameHelper.Surname((NameHelper.BankTypes)bankType, gender);
                     else result = DaggerfallUnity.Instance.NameHelper.FirstName((NameHelper.BankTypes)bankType, (DaggerfallWorkshop.Game.Entity.Genders)gender);
+                    if (string.IsNullOrWhiteSpace(result))
+                        result = DaggerfallUnity.Instance.NameHelper.Surname(NameHelper.BankTypes.Breton, gender);
+                    if (string.IsNullOrWhiteSpace(result))
+                        result = "Unknown";
                     if (saxGen)
                     {
                         if (result.EndsWith("s")) return result + "'";
@@ -2541,9 +2639,14 @@ namespace MapEditor
                     if (randomness < 3)
                     {
                         if (godName.StartsWith("The")) godName = string.Concat("the ", godName.Substring(3));
-                        return string.Concat(LocationNamesList.TempleNamesList[(int)LocationNamesList.ShrineParts.Prefix][UnityEngine.Random.Range(0, LocationNamesList.TempleNamesList[(int)LocationNamesList.ShrineParts.Prefix].Length)], godName);
+                        string prefix = LocationNamesList.TempleNamesList[(int)LocationNamesList.ShrineParts.Prefix][UnityEngine.Random.Range(0, LocationNamesList.TempleNamesList[(int)LocationNamesList.ShrineParts.Prefix].Length)];
+                        return string.Concat(prefix, " ", godName);
                     }
-                    else return string.Concat(godName, LocationNamesList.TempleNamesList[(int)LocationNamesList.ShrineParts.Suffix][UnityEngine.Random.Range(0, LocationNamesList.TempleNamesList[(int)LocationNamesList.ShrineParts.Suffix].Length)]);
+                    else
+                    {
+                        string suffix = LocationNamesList.TempleNamesList[(int)LocationNamesList.ShrineParts.Suffix][UnityEngine.Random.Range(0, LocationNamesList.TempleNamesList[(int)LocationNamesList.ShrineParts.Suffix].Length)];
+                        return string.Concat(godName, " ", suffix);
+                    }
 
                 default:
                     return "Error while generating temple name";
@@ -2601,8 +2704,6 @@ namespace MapEditor
             switch (regionalism)
             {
                 case (int)LocationNamesList.NameTypes.HighRock:
-                    if (UnityEngine.Random.Range(0, 3) != 0)
-                        return (int)NameHelper.BankTypes.BretonModern;
                     return (int)NameHelper.BankTypes.Breton;
 
                 case (int)LocationNamesList.NameTypes.Hammerfell:
@@ -2885,7 +2986,7 @@ namespace MapEditor
 
             if (isCapital)
             {
-                if (regionOptions.capitalSize.Item1 == null || regionOptions.capitalSize.Item2 == null)
+                if (regionOptions.capitalSize.Item1 <= 0 || regionOptions.capitalSize.Item2 <= 0)
                 {
                     width = ElaborateScalableSize(locationType, scalableWidth);
                     height = ElaborateScalableSize(locationType, scalableHeight);
@@ -5261,43 +5362,28 @@ namespace MapEditor
         protected List<ushort> InitializeLocationIdList()
         {
             List<ushort> initializedList = new List<ushort>();
-            bool lowestCatched = false;
 
-            ushort lowestValue = 0;
-            ushort highestValue = 0;
-
-            int counter = 0;
-
-            while (!lowestCatched)
+            if (Worldmaps.mapDict != null)
             {
-                if (Worldmaps.mapDict.ContainsKey((ulong)counter))
+                foreach (MapSummary summary in Worldmaps.mapDict.Values)
                 {
-                    highestValue = lowestValue = (ushort)Worldmaps.mapDict[(ulong)counter].MapID;
-                    Debug.Log("Lowest Value set to " + lowestValue + " (at counter" + counter + ")");
-                    lowestCatched = true;
-                    initializedList.Add((ushort)Worldmaps.mapDict[(ulong)counter].MapID);
-                }
-
-                counter++;
-            }
-
-            for (int i = counter; i < int.MaxValue; i++)
-            {
-                if (Worldmaps.mapDict.ContainsKey((ulong)i))
-                {
-                    if (lowestValue > (ushort)Worldmaps.mapDict[(ulong)i].MapID)
-                        lowestValue = (ushort)Worldmaps.mapDict[(ulong)i].MapID;
-
-                    if (highestValue < (ushort)Worldmaps.mapDict[(ulong)i].MapID)
-                        highestValue = (ushort)Worldmaps.mapDict[(ulong)i].MapID;
-
-                    initializedList.Add((ushort)Worldmaps.mapDict[(ulong)i].MapID);
+                    ushort id = (ushort)summary.MapID;
+                    if (!initializedList.Contains(id))
+                        initializedList.Add(id);
                 }
             }
 
             initializedList.Sort();
 
-            Debug.Log("Lowest MapID: " + lowestValue + "(" + initializedList[0] + "); Highest MapID: " + highestValue + "(" + initializedList[initializedList.Count - 1] + ")");
+            if (initializedList.Count == 0)
+            {
+                initializedList.Add(0);
+                Debug.Log("No existing location IDs found; starting new location IDs at 0.");
+            }
+            else
+            {
+                Debug.Log("Lowest MapID: " + initializedList[0] + "; Highest MapID: " + initializedList[initializedList.Count - 1]);
+            }
 
             return initializedList;
         }

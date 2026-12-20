@@ -19,6 +19,7 @@ using DaggerfallConnect.Arena2;
 using DaggerfallConnect.Utility;
 using DaggerfallWorkshop.Utility;
 using DaggerfallWorkshop.Game;
+using DaggerfallWorkshop.Game.Player;
 using DaggerfallWorkshop.Game.Entity;
 using DaggerfallWorkshop.Game.Utility;
 using DaggerfallWorkshop.Game.UserInterfaceWindows;
@@ -450,20 +451,68 @@ namespace DaggerfallWorkshop
         /// <summary>
         /// Gets the factionID for "people of region" in player's current region.
         /// </summary>
+        string GetRegionFactionSuffix(int regionIndex)
+        {
+            if (regionIndex < 0 || WorldData.WorldSetting.RegionNames == null || regionIndex >= WorldData.WorldSetting.RegionNames.Length)
+                return null;
+
+            string regionName = WorldData.WorldSetting.RegionNames[regionIndex];
+            switch (regionName)
+            {
+                case "Alik'r":
+                    return "Alik'ra";
+                case "Kairo":
+                    return "Kairou";
+                default:
+                    return regionName;
+            }
+        }
+
+        int FindRegionFactionByName(int factionType, string factionName)
+        {
+            if (string.IsNullOrEmpty(factionName))
+                return -1;
+
+            PersistentFactionData factionData = GameManager.Instance.PlayerEntity.FactionData;
+            if (factionData.FactionDict != null)
+            {
+                foreach (FactionFile.FactionData faction in factionData.FactionDict.Values)
+                {
+                    if (faction.type == factionType && string.Equals(faction.name, factionName, StringComparison.OrdinalIgnoreCase))
+                        return faction.id;
+                }
+            }
+            return -1;
+        }
+
+        static readonly HashSet<int> warnedPeopleRegions = new HashSet<int>();
+        static readonly HashSet<int> warnedCourtRegions = new HashSet<int>();
+
         public int GetPeopleOfCurrentRegion()
         {
-            // Find people of current region
+            // Expanded/custom world region indices do not match legacy Faction.json region fields.
+            // Resolve by region name first so stale indexed matches cannot return another region's faction.
+            string suffix = GetRegionFactionSuffix(CurrentRegionIndex);
+            if (suffix != null)
+            {
+                int byName = FindRegionFactionByName((int)FactionFile.FactionTypes.People, "People of " + suffix);
+                if (byName != -1)
+                    return byName;
+            }
+
             FactionFile.FactionData[] factions = GameManager.Instance.PlayerEntity.FactionData.FindFactions(
                 (int)FactionFile.FactionTypes.People,
                 (int)FactionFile.SocialGroups.Commoners,
                 (int)FactionFile.GuildGroups.GeneralPopulace,
                 CurrentRegionIndex);
 
-            // Should always find a single people of
-            if (factions == null || factions.Length != 1)
-                throw new Exception("GetPeopleOfCurrentRegion() did not find exactly 1 match.");
+            if (factions != null && factions.Length == 1 && suffix != null &&
+                factions[0].name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                return factions[0].id;
 
-            return factions[0].id;
+            if (warnedPeopleRegions.Add(CurrentRegionIndex))
+                Debug.LogWarning("GetPeopleOfCurrentRegion() could not resolve a people faction for region " + CurrentRegionIndex + ".");
+            return 0;
         }
 
         /// <summary>
@@ -481,19 +530,27 @@ namespace DaggerfallWorkshop
         /// </summary>
         public int GetCourtOfCurrentRegion()
         {
-            Debug.Log("Getting factions for region number " + CurrentRegionIndex);
-            // Find court in current region
+            string suffix = GetRegionFactionSuffix(CurrentRegionIndex);
+            if (suffix != null)
+            {
+                int courtByName = FindRegionFactionByName((int)FactionFile.FactionTypes.Courts, "Court of " + suffix);
+                if (courtByName != -1)
+                    return courtByName;
+            }
+
             FactionFile.FactionData[] factions = GameManager.Instance.PlayerEntity.FactionData.FindFactions(
                 (int)FactionFile.FactionTypes.Courts,
                 (int)FactionFile.SocialGroups.Nobility,
                 (int)FactionFile.GuildGroups.Region,
                 CurrentRegionIndex);
 
-            // Should always find a single court
-            if (factions == null || factions.Length != 1)
-                throw new Exception("GetCourtOfCurrentRegion() did not find exactly 1 match.");
+            if (factions != null && factions.Length == 1 && suffix != null &&
+                factions[0].name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                return factions[0].id;
 
-            return factions[0].id;
+            if (warnedCourtRegions.Add(CurrentRegionIndex))
+                Debug.LogWarning("GetCourtOfCurrentRegion() could not resolve a court faction for region " + CurrentRegionIndex + ".");
+            return 0;
         }
 
         public int GetCurrentRegionVampireClan()
