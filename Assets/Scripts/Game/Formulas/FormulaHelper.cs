@@ -871,6 +871,14 @@ namespace DaggerfallWorkshop.Game.Formulas
 
             damage = Mathf.Max(0, damage);
 
+            if (criticalStrikeSuccessful && damage > 0)
+            {
+                if (attacker is EnemyEntity)
+                    DaggerfallUI.Instance.PopupMessage(TextManager.Instance.GetLocalizedEnemyName(((EnemyEntity)attacker).MobileEnemy.ID) + " " + TextManager.Instance.GetLocalizedText("enemyCriticalStrike"));
+                else
+                    DaggerfallUI.Instance.PopupMessage(TextManager.Instance.GetLocalizedText("playerCriticalStrike"));
+            }
+
             DamageEquipment(attacker, target, damage, weapon, struckBodyPart, blockSuccessful, shieldDamage);
 
             // Apply Ring of Namira effect
@@ -953,9 +961,10 @@ namespace DaggerfallWorkshop.Game.Formulas
         {
             int armorValue = 0;
             int csArmorModifier = 1;
+            DFCareer.Skills weaponSkill = weapon != null ? weapon.GetWeaponSkillID() : DFCareer.Skills.HandToHand;
             if (criticalStrikeSuccessful)
                 csArmorModifier = GetCSArmorModifier(weapon);
-            if (struckBodyPart <= target.ArmorValues.Length)
+            if (struckBodyPart >= 0 && struckBodyPart < target.ArmorValues.Length)
             {
                 armorValue = target.ArmorValues[struckBodyPart] + target.IncreasedArmorValueModifier + target.DecreasedArmorValueModifier;
                 Debug.Log("target.ArmorValues[struckBodyPart]: " + target.ArmorValues[struckBodyPart] + ", target.IncreasedArmorValueModifier: " + target.IncreasedArmorValueModifier + ", target.DecreasedArmorValueModifier: " + ", armorValue: " + armorValue);
@@ -970,28 +979,28 @@ namespace DaggerfallWorkshop.Game.Formulas
 
                 if (armorType == ArmorTypes.Leather || armorType == ArmorTypes.Fur)
                 {
-                    if (weapon.GetWeaponSkillID() == DFCareer.Skills.BluntWeapon)
+                    if (weaponSkill == DFCareer.Skills.BluntWeapon)
                         armorValue += armorValue * weaponArmorMultiplier / 100;
-                    else if (weapon.GetWeaponSkillID() == DFCareer.Skills.LongBlade)
+                    else if (weaponSkill == DFCareer.Skills.LongBlade)
                         armorValue = armorValue * weaponArmorMultiplier / 100;
                     GameManager.Instance.PlayerEntity.TallySkill(DFCareer.Skills.LightArmor, 1);
                 }
                 else if (armorType == ArmorTypes.Chain)
                 {
-                    if (weapon.GetWeaponSkillID() == DFCareer.Skills.ShortBlade ||
-                        weapon.GetWeaponSkillID() == DFCareer.Skills.HandToHand)
+                    if (weaponSkill == DFCareer.Skills.ShortBlade ||
+                        weaponSkill == DFCareer.Skills.HandToHand)
                         armorValue += armorValue * weaponArmorMultiplier / 100;
-                    else if (weapon.GetWeaponSkillID() == DFCareer.Skills.Axe)
+                    else if (weaponSkill == DFCareer.Skills.Axe)
                         armorValue = armorValue * weaponArmorMultiplier / 100;
                     GameManager.Instance.PlayerEntity.TallySkill(DFCareer.Skills.MediumArmor, 1);
                 }
                 else if (armorType == ArmorTypes.Plate)
                 {
-                    if (weapon.GetWeaponSkillID() == DFCareer.Skills.ShortBlade ||
-                        weapon.GetWeaponSkillID() == DFCareer.Skills.HandToHand ||
-                        weapon.GetWeaponSkillID() == DFCareer.Skills.LongBlade)
+                    if (weaponSkill == DFCareer.Skills.ShortBlade ||
+                        weaponSkill == DFCareer.Skills.HandToHand ||
+                        weaponSkill == DFCareer.Skills.LongBlade)
                         armorValue += armorValue * weaponArmorMultiplier / 100;
-                    else if (weapon.GetWeaponSkillID() == DFCareer.Skills.BluntWeapon)
+                    else if (weaponSkill == DFCareer.Skills.BluntWeapon)
                         armorValue = armorValue * weaponArmorMultiplier / 100;
                     GameManager.Instance.PlayerEntity.TallySkill(DFCareer.Skills.HeavyArmor, 1);
                 }
@@ -1505,16 +1514,11 @@ namespace DaggerfallWorkshop.Game.Formulas
                         damageMod = damageMod * 2;
                 }
 
-                if (attacker is EnemyEntity)
-                {
-                    DaggerfallUI.Instance.PopupMessage(TextManager.Instance.GetLocalizedEnemyName((target as EnemyEntity).MobileEnemy.ID) + " " + TextManager.Instance.GetLocalizedText("enemyCriticalStrike"));
-                }
-                else
+                if (attacker is PlayerEntity)
                 {
                     // Tally player's CS skill
                     GameManager.Instance.PlayerEntity.TallySkill(DFCareer.Skills.CriticalStrike, 1);
-                    DaggerfallUI.Instance.PopupMessage(TextManager.Instance.GetLocalizedText("playerCriticalStrike"));
-                } 
+                }
             }
 
             return damageMod;
