@@ -23,6 +23,15 @@ namespace MapEditor
         static GenerateLocationsWindow generateLocationsWindow;
         const string windowTitle = "Locations Generator";
         public static GenOptions regionOptions;
+        // Session cache preserving user edits per region. regionOptions always points to the cached instance for the active region.
+        static readonly Dictionary<int, GenOptions> regionOptionsByRegion = new Dictionary<int, GenOptions>();
+        static int syncedRegionIndex = -1;
+        static int warnedNotReadyRegionIndex = -1;
+        readonly Dictionary<string, DFBlock> fillerRmbBlockCache = new Dictionary<string, DFBlock>();
+        readonly Dictionary<string, DFBlock> fillerRdbBlockCache = new Dictionary<string, DFBlock>();
+        readonly Dictionary<string, string> fillerBlockErrorCache = new Dictionary<string, string>();
+        readonly Dictionary<uint, bool> fillerDungeonDoorModelCache = new Dictionary<uint, bool>();
+        Arch3dFile fillerArch3dFile;
         public const float distTolerance = 1.5f;
         public static List<ushort> locationIdList = new List<ushort>();
         public static string[][] dungeonTypeBlocks;
@@ -187,8 +196,9 @@ namespace MapEditor
             { 0.30f, 0.85f, 1.30f, 0.65f, 0.70f, 0.65f, 0.90f, 0.75f, 0.50f, 0.40f, 1.10f, 0.90f, 1.20f, 0.0f },      // Subtropical
             { 0.25f, 0.45f, 0.90f, 1.10f, 0.55f, 0.40f, 0.85f, 0.85f, 0.25f, 0.30f, 1.25f, 0.45f, 1.35f, 0.0f },      // MountainWood
             { 0.30f, 0.90f, 1.35f, 0.95f, 0.80f, 0.60f, 0.75f, 1.20f, 0.30f, 0.95f, 1.60f, 1.10f, 1.70f, 0.0f },      // Woodland
-            { 0.20f, 0.75f, 1.15f, 0.75f, 0.70f, 0.50f, 0.85f, 1.05f, 0.15f, 0.95f, 1.40f, 0.90f, 1.50f, 0.0f }       // Steppe
-        };                                                                                                        // TODO: Maquis
+            { 0.20f, 0.75f, 1.15f, 0.75f, 0.70f, 0.50f, 0.85f, 1.05f, 0.15f, 0.95f, 1.40f, 0.90f, 1.50f, 0.0f },      // Steppe
+            { 0.20f, 0.75f, 1.15f, 0.75f, 0.70f, 0.50f, 0.85f, 1.05f, 0.15f, 0.95f, 1.40f, 0.90f, 1.50f, 0.0f }       // Maquis (provisional: Steppe densities)
+        };
 
         // governmentModifier list reduction/increase of densities in a [government, locationType] format.
         // Kingdom doesn't make any change, but it's listed nonetheless for better understanding of future-me.
@@ -243,7 +253,6 @@ namespace MapEditor
 
         void Awake()
         {
-            regionOptions = new GenOptions();
             regionalismAreas = new string[Enum.GetNames(typeof(LocationNamesList.NameTypes)).Length];
             int counter = 0;
             foreach (string regionalism in Enum.GetNames(typeof(LocationNamesList.NameTypes)))
@@ -252,7 +261,6 @@ namespace MapEditor
                 counter++;
             }
 
-            InitializeLocationDensity();
             InitializeAvailableBlocks();
             InitializeWorldData();
 
@@ -263,10 +271,199 @@ namespace MapEditor
             dungeonTypeBlocks = JsonConvert.DeserializeObject<string[][]>(File.ReadAllText(Path.Combine(MapEditor.testPath, "DungeonBlocks.json")));
 
             locationIdList = InitializeLocationIdList();
+            SyncRegionOptionsForActiveRegion();
+        }
+
+        public static bool IsRegionDataReady(int regionIndex, RegionManager.RegionData data)
+        {
+            if (data == null || regionIndex < 0 || WorldInfo.WorldSetting == null ||
+                WorldInfo.WorldSetting.regionInProvince == null || WorldInfo.WorldSetting.RegionNames == null ||
+                regionIndex >= WorldInfo.WorldSetting.RegionNames.Length)
+                return false;
+            if (data.sourceRegionIndex != regionIndex || string.IsNullOrEmpty(data.regionName))
+                return false;
+            if (data.surface <= 0 || data.climates == null || data.climates.Length == 0)
+                return false;
+            return true;
+        }
+
+        static int GetProvinceIndexForRegion(int regionIndex)
+        {
+            if (WorldInfo.WorldSetting == null || WorldInfo.WorldSetting.regionInProvince == null)
+                return 0;
+            int[][] provinces = WorldInfo.WorldSetting.regionInProvince;
+            for (int i = 1; i < provinces.Length; i++)
+            {
+                if (provinces[i] != null && provinces[i].Contains(regionIndex))
+                    return i;
+            }
+            return 0;
+        }
+
+        static int RegionalismForProvince(int provinceIndex)
+        {
+            switch ((ProvinceNames)provinceIndex)
+            {
+                case ProvinceNames.HighRock: return (int)LocationNamesList.NameTypes.HighRock;
+                case ProvinceNames.Hammerfell: return (int)LocationNamesList.NameTypes.Hammerfell;
+                case ProvinceNames.Skyrim: return (int)LocationNamesList.NameTypes.Skyrim;
+                case ProvinceNames.Morrowind: return (int)LocationNamesList.NameTypes.Morrowind;
+                case ProvinceNames.Sumurset: return (int)LocationNamesList.NameTypes.SumursetIsle;
+                case ProvinceNames.Valenwood: return (int)LocationNamesList.NameTypes.Valenwood;
+                case ProvinceNames.Elsweyr: return (int)LocationNamesList.NameTypes.Elsweyr;
+                case ProvinceNames.BlackMarsh: return (int)LocationNamesList.NameTypes.BlackMarsh;
+                case ProvinceNames.Cyrodiil: return (int)LocationNamesList.NameTypes.Cyrodiil;
+                default: return -1;
+            }
+        }
+
+        static int RegionalismForDominantRace(int population)
+        {
+            int raceGroup = population / 100;
+            switch (raceGroup)
+            {
+                case 1: return (int)LocationNamesList.NameTypes.HighRock;
+                case 2: return (int)LocationNamesList.NameTypes.Hammerfell;
+                case 3: return (int)LocationNamesList.NameTypes.Skyrim;
+                case 4: return (int)LocationNamesList.NameTypes.Morrowind;
+                case 5: return (int)LocationNamesList.NameTypes.SumursetIsle;
+                case 6: return (int)LocationNamesList.NameTypes.Valenwood;
+                case 7: return (int)LocationNamesList.NameTypes.Elsweyr;
+                case 8: return (int)LocationNamesList.NameTypes.BlackMarsh;
+                case 9: return (int)LocationNamesList.NameTypes.Cyrodiil;
+                default: return -1;
+            }
+        }
+
+        public static int GetDefaultRegionalism(int regionIndex, RegionManager.RegionData data)
+        {
+            string regionName = data != null ? data.regionName : string.Empty;
+            if (string.IsNullOrEmpty(regionName) && WorldInfo.WorldSetting != null &&
+                regionIndex >= 0 && regionIndex < WorldInfo.WorldSetting.RegionNames.Length)
+                regionName = WorldInfo.WorldSetting.RegionNames[regionIndex];
+
+            int regionalism = GetDefaultRegionalism(regionName);
+            if (regionalism >= 0)
+                return regionalism;
+
+            // Orsinium and Balfiera both use Breton race code 111 in WorldData, so name overrides must run before province/race.
+            int province = regionIndex >= 0 ? GetProvinceIndexForRegion(regionIndex) : 0;
+            regionalism = RegionalismForProvince(province);
+            if (regionalism >= 0)
+                return regionalism;
+
+            int population = data != null ? data.population : 0;
+            regionalism = RegionalismForDominantRace(population);
+            if (regionalism >= 0)
+                return regionalism;
+
+            Debug.LogWarning("Could not resolve default regionalism for region " + regionIndex + " (" + regionName + ", population=" + population + ", province=" + province + "); using HighRock.");
+            return (int)LocationNamesList.NameTypes.HighRock;
+        }
+
+        public static int GetDefaultRegionalism(string regionName)
+        {
+            if (string.IsNullOrEmpty(regionName))
+                return -1;
+
+            string converted = RegionManager.ConvertRegionName(regionName);
+            switch (converted)
+            {
+                case "Orsinium":
+                case "Orsinium Area":
+                    return (int)LocationNamesList.NameTypes.Orsinium;
+                case "Isle of Balfiera":
+                case "Balfiera":
+                    return (int)LocationNamesList.NameTypes.Altmer;
+                default:
+                    return -1;
+            }
+        }
+
+        protected static void InitializeLocationDensity(GenOptions options, RegionManager.RegionData data)
+        {
+            if (options == null || data == null)
+                return;
+
+            int maxGovRow = governmentModifier.GetLength(0) - 1;
+            int govRow = Mathf.Clamp((data.governType + 1) / 2, 0, maxGovRow);
+            int surface = data.surface;
+            for (int i = 0; i < (int)DFRegion.LocationTypes.HomeYourShips; i++)
+            {
+                options.locationDensity[i] = 0;
+                if (surface <= 0 || data.climates == null)
+                    continue;
+
+                int maxClimate = Mathf.Min(data.climates.Length - 1, locationDensity.GetLength(0) - 1);
+                for (int j = 0; j <= maxClimate; j++)
+                {
+                    int climateCount = j < data.climates.Length ? data.climates[j] : 0;
+                    options.locationDensity[i] += (locationDensity[j, i] * governmentModifier[govRow, i] * ((float)climateCount * 100.0f / (float)surface)) / 100.0f;
+                }
+                options.locationDensity[i] += (UnityEngine.Random.Range(-0.10f, 0.10f) * options.locationDensity[i]);
+            }
+        }
+
+        // Single source of truth for per-region density and jitter; both RegionManager and Locations Generator share regionOptions.
+        static void ApplyDefaultRegionOptions(GenOptions options, int regionIndex, RegionManager.RegionData data)
+        {
+            int defaultRegionalism = GetDefaultRegionalism(regionIndex, data);
+            options.majorRegionalism[defaultRegionalism] = true;
+            InitializeLocationDensity(options, data);
+        }
+
+        public static void SyncRegionOptions(int regionIndex, RegionManager.RegionData data)
+        {
+            if (!IsRegionDataReady(regionIndex, data))
+            {
+                if (regionOptions == null || syncedRegionIndex != -1)
+                    regionOptions = new GenOptions();
+                int previousSynced = syncedRegionIndex;
+                syncedRegionIndex = -1;
+                if (warnedNotReadyRegionIndex != regionIndex || previousSynced != -1)
+                {
+                    warnedNotReadyRegionIndex = regionIndex;
+                    string reason = data == null ? "RegionData is null" :
+                        (data.sourceRegionIndex != regionIndex ? "RegionData belongs to region " + data.sourceRegionIndex :
+                        (data.surface <= 0 ? "region surface is zero" : "region has no climate data"));
+                    Debug.LogWarning("Locations Generator: region " + regionIndex + " is not ready (" + reason + "). Select and analyze a valid region in Region Manager first.");
+                }
+                return;
+            }
+
+            warnedNotReadyRegionIndex = -1;
+            GenOptions cached;
+            if (regionOptions != null && syncedRegionIndex == regionIndex && regionOptionsByRegion.TryGetValue(regionIndex, out cached) && ReferenceEquals(cached, regionOptions))
+                return;
+
+            if (!regionOptionsByRegion.TryGetValue(regionIndex, out cached))
+            {
+                cached = new GenOptions();
+                ApplyDefaultRegionOptions(cached, regionIndex, data);
+                regionOptionsByRegion[regionIndex] = cached;
+                Debug.Log("Locations Generator: initialized defaults for region " + regionIndex + " (" + data.regionName + "), regionalism=" + (LocationNamesList.NameTypes)GetDefaultRegionalism(regionIndex, data) + ", governType=" + data.governType + ", surface=" + data.surface);
+            }
+            else
+            {
+                Debug.Log("Locations Generator: restored cached options for region " + regionIndex + " (" + data.regionName + ").");
+            }
+            regionOptions = cached;
+            syncedRegionIndex = regionIndex;
+        }
+
+        public static void SyncRegionOptionsForActiveRegion()
+        {
+            SyncRegionOptions(RegionManager.currentRegionIndex, RegionManager.currentRegionData);
         }
 
         void OnGUI()
         {
+            SyncRegionOptionsForActiveRegion();
+            if (!IsRegionDataReady(RegionManager.currentRegionIndex, RegionManager.currentRegionData))
+            {
+                EditorGUILayout.HelpBox("Select and analyze a valid region in Region Manager before generating locations.", MessageType.Warning);
+                return;
+            }
             GUILayout.Label(WorldInfo.WorldSetting.RegionNames[RegionManager.currentRegionIndex], EditorStyles.boldLabel);
             EditorGUILayout.Space(50.0f);
 
@@ -592,70 +789,34 @@ namespace MapEditor
 
         protected int GetRegionalism(string regionName)
         {
-            switch (regionName)
-            {
-                case "Dwynnen":
-                case "Wrothgarian Mountains":
-                case "Daggerfall":
-                case "Glenpoint":
-                case "Betony":
-                case "Anticlere":
-                case "Wayrest":
-                case "Orsinium Area":
-                case "Northmoor":
-                case "Menevia":
-                case "Alcaire":
-                case "Koegria":
-                case "Bhoriane":
-                case "Kambria":
-                case "Phrygias":
-                case "Urvaius":
-                case "Ykalon":
-                case "Daenia":
-                case "Shalgora":
-                case "Tulune":
-                case "Glenumbra Moors":
-                case "Ilessan Hills":
-                    return 0;
-
-                case "Balfiera":
-                case "Isle of Balfiera":
-                    return (int)LocationNamesList.NameTypes.Altmer;
-
-                case "Alik'r Desert":
-                case "DragonTail Mountains":
-                case "Dak'fron":
-                case "Sentinel":
-                case "Lainlyn":
-                case "Abibon-Gora":
-                case "Kairou":
-                case "Pothago":
-                case "Myrkwasa":
-                case "Ayasofya":
-                case "Tigonus":
-                case "Kozanset":
-                case "Satakalaam":
-                case "Totambu":
-                case "Mournoth":
-                case "Ephesus":
-                case "Santaki":
-                case "Antiphyllos":
-                case "Bergama":
-                case "Gavaudon":
-                case "Cybiades":
-                default:
-                    return 2;
-            }
+            int regionIndex = Array.IndexOf(WorldInfo.WorldSetting.RegionNames, regionName);
+            int regionalism = GetDefaultRegionalism(regionName);
+            if (regionalism >= 0)
+                return regionalism;
+            if (regionIndex >= 0)
+                return GetDefaultRegionalism(regionIndex, null);
+            Debug.LogWarning("GetRegionalism: unknown region '" + regionName + "', using HighRock.");
+            return (int)LocationNamesList.NameTypes.HighRock;
         }
 
         /// <summary>Main locations generator function.</summary>
         protected void GenerateLocations(GenOptions currentOptions)
         {
+            if (!IsRegionDataReady(RegionManager.currentRegionIndex, RegionManager.currentRegionData))
+            {
+                Debug.LogError("Locations Generator: region " + RegionManager.currentRegionIndex + " is not ready. Select and analyze a valid region in Region Manager before generating.");
+                return;
+            }
             if (regionTiles == null || !regionTiles.ContainsKey(RegionManager.currentRegionIndex))
             {
                 Debug.LogError("No map tile list found for region " + RegionManager.currentRegionIndex + " (" + RegionManager.currentRegionData.regionName + "). Aborting generation.");
                 return;
             }
+
+            fillerRmbBlockCache.Clear();
+            fillerRdbBlockCache.Clear();
+            fillerBlockErrorCache.Clear();
+            fillerDungeonDoorModelCache.Clear();
 
             Dictionary<int, int> tileToIndex = new Dictionary<int, int>();
             List<int> currentRegionTiles = regionTiles[RegionManager.currentRegionIndex];
@@ -840,7 +1001,7 @@ namespace MapEditor
                         if (tileToIndex.TryGetValue(Worldmaps.GetTileIndex(locationMatrix[l][m]), out generatedTilePos))
                             locations[generatedTilePos].Add(location);
                         else
-                            Debug.LogError("Generated dungeon tile is not part of the selected region's tile list: " + locationMatrix[l][m]);
+                            throw new InvalidOperationException("Generated dungeon tile is not part of the selected region's tile list: " + locationMatrix[l][m]);
                         // mapTable.Add(location.MapTableData);
                     }
                     // else if (l == (int)DFRegion.LocationTypes.DungeonMinor)
@@ -856,7 +1017,7 @@ namespace MapEditor
                         if (tileToIndex.TryGetValue(Worldmaps.GetTileIndex(locationMatrix[l][m]), out capitalTilePos))
                             locations[capitalTilePos].Add(location);
                         else
-                            Debug.LogError("Generated capital tile is not part of the selected region's tile list: " + locationMatrix[l][m]);
+                            throw new InvalidOperationException("Generated capital tile is not part of the selected region's tile list: " + locationMatrix[l][m]);
                     }
                     else
                     {
@@ -872,13 +1033,32 @@ namespace MapEditor
                             Debug.Log("Added new location to locations[" + generatedTilePos + "]");
                         }
                         else
-                            Debug.LogError("Generated location tile is not part of the selected region's tile list: " + locationMatrix[l][m]);
+                            throw new InvalidOperationException("Generated location tile is not part of the selected region's tile list: " + locationMatrix[l][m]);
                         // mapTable.Add(location.MapTableData);
                     }
 
                     // mapNames.Add(location.Name);
                 }
             }
+
+            // Validate the complete generated region before touching any overlay files.
+            FillerValidationContext validationContext = BuildFillerValidationContext(RegionManager.currentRegionIndex);
+            int validatedCount = 0;
+            for (int a = 0; a < locations.Length; a++)
+            {
+                if (locations[a] == null)
+                    continue;
+                foreach (DFLocation generatedLocation in locations[a])
+                {
+                    DFPosition generatedPos = MapsFile.GetPixelFromPixelID(generatedLocation.MapTableData.MapId);
+                    string validationError = ValidateAndReserveFillerLocation(generatedLocation, generatedPos, validationContext);
+                    if (!string.IsNullOrEmpty(validationError))
+                        throw new InvalidOperationException("Filler validation failed for '" + generatedLocation.Name + "' in region " + RegionManager.currentRegionIndex + " (" + generatedLocation.MapTableData.LocationType + " at " + generatedPos.X + "," + generatedPos.Y + "): " + validationError);
+                    validatedCount++;
+                }
+            }
+            Debug.Log("Locations Generator: validated " + validatedCount + " generated filler locations for region " + RegionManager.currentRegionIndex + " (" + RegionManager.currentRegionData.regionName + ").");
+
             for (int a = 0; a < worldList.Count; a++)
             {
                 EditorUtility.DisplayProgressBar("Generating locations", "Writing generated overlay " + (a + 1) + "/" + worldList.Count, 0.9f + 0.1f * a / Mathf.Max(1, worldList.Count));
@@ -1056,35 +1236,32 @@ namespace MapEditor
                 DFRegion region = ReadMapTile(regionTiles[RegionManager.currentRegionIndex][h]);
                 for (int i = 0; i < region.LocationCount; i++)
                 {
-                    // int randomChance = UnityEngine.Random.Range(0, CalculateInteger(RegionManager.currentRegionData.surface, RegionManager.currentRegionData.locations[(int)region.MapTable[i].LocationType]));
+                    // Canonical locations are immutable; generation only replaces the generated overlay for this region.
+                    // Exclude locations from other regions.
+                    if (PoliticInfo.GetRegionIndexFromMapId(region.MapTable[i].MapId) != RegionManager.currentRegionIndex)
+                        continue;
+
+                    // Always reserve the canonical pixel so generated fillers can never be placed on top of immutable canonical data.
+                    int surfaceIndex = Array.IndexOf(surfaceArray, region.MapTable[i].MapId);
+                    if (surfaceIndex >= 0)
+                        outSurfaceArray[surfaceIndex] = 0;
 
                     // If surplus locations have to be deleted, "jump" some location on a certain percentage given by locations-to-be-generated/existing-locations
-                    // Later we'll fill the eventual gaps.
+                    // Later we'll fill the eventual gaps. The canonical location itself remains in Maps/Locations.
                     if (regionOptions.deleteSurplusLocations && UnityEngine.Random.Range(0, CalculateInteger(RegionManager.currentRegionData.surface, RegionManager.currentRegionData.locations[(int)region.MapTable[i].LocationType])) >= locationMatrix[(int)region.MapTable[i].LocationType].Length)
                     {
                         locDiscarded[(int)region.MapTable[i].LocationType].Add((regionTiles[RegionManager.currentRegionIndex][h], i));
                         continue;
                     }
-                    // Canonical locations are immutable; generation only replaces the generated overlay for this region.
-                    // Exclude locations from other regions
-                    if (PoliticInfo.GetRegionIndexFromMapId(region.MapTable[i].MapId) != RegionManager.currentRegionIndex)
-                        continue;
 
                     locCounter[(int)region.MapTable[i].LocationType]++;
                     Debug.Log("outSurfaceArray.Length: " + outSurfaceArray.Length + ", surfaceArray.Length: " + surfaceArray.Length + ", ConvertMapIdToDFPosition(region.MapTable[i].MapId): " + ConvertMapIdToDFPosition(region.MapTable[i].MapId) + ", region.MapTable[i].MapId:" + region.MapTable[i].MapId + ", Array.IndexOf(locationMatrix[(int)region.MapTable[i].LocationType], 0): " + Array.IndexOf(locationMatrix[(int)region.MapTable[i].LocationType], (ulong)0));
 
-                    int surfaceIndex = Array.IndexOf(surfaceArray, region.MapTable[i].MapId);
                     int matrixIndex = Array.IndexOf(outLocationMatrix[(int)region.MapTable[i].LocationType], (ulong)0);
                     if (surfaceIndex >= 0 && matrixIndex >= 0)
-                    {
-                        outSurfaceArray[surfaceIndex] = 0;
                         outLocationMatrix[(int)region.MapTable[i].LocationType][matrixIndex] = region.MapTable[i].MapId;
-                    }
                     else
-                    {
                         Debug.LogWarning("Could not reserve existing location in surface array: " + region.MapNames[i] + " (" + region.MapTable[i].MapId + ")");
-                    }
-                    // locCounter[(int)region.MapTable[i].LocationType]++;
                 }
             }
 
@@ -1131,21 +1308,20 @@ namespace MapEditor
 
         protected void WriteSurfaceArray(ulong[] surfaceArray, ulong[] outSurfaceArray, ulong[][] locationMatrix, ulong[][] outLocationMatrix)
         {
-            string fileDataPath = Path.Combine(MapEditor.testPath, "surfaceArray.json");
-            var json = JsonConvert.SerializeObject(surfaceArray, new JsonSerializerSettings { ReferenceLoopHandling = ReferenceLoopHandling.Ignore });
-            File.WriteAllText(fileDataPath, json);
-
-            fileDataPath = Path.Combine(MapEditor.testPath, "outSurfaceArray.json");
-            json = JsonConvert.SerializeObject(outSurfaceArray, new JsonSerializerSettings { ReferenceLoopHandling = ReferenceLoopHandling.Ignore });
-            File.WriteAllText(fileDataPath, json);
-
-            fileDataPath = Path.Combine(MapEditor.testPath, "locationMatrix.json");
-            json = JsonConvert.SerializeObject(locationMatrix, new JsonSerializerSettings { ReferenceLoopHandling = ReferenceLoopHandling.Ignore });
-            File.WriteAllText(fileDataPath, json);
-
-            fileDataPath = Path.Combine(MapEditor.testPath, "outLocationMatrix.json");
-            json = JsonConvert.SerializeObject(outLocationMatrix, new JsonSerializerSettings { ReferenceLoopHandling = ReferenceLoopHandling.Ignore });
-            File.WriteAllText(fileDataPath, json);
+            // Debug scratch goes to ignored Temp, never GameFiles/ARENA2/Maps.
+            string debugPath = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Temp", "GenerateLocationsDebug"));
+            try
+            {
+                Directory.CreateDirectory(debugPath);
+                File.WriteAllText(Path.Combine(debugPath, "surfaceArray.json"), JsonConvert.SerializeObject(surfaceArray, new JsonSerializerSettings { ReferenceLoopHandling = ReferenceLoopHandling.Ignore }));
+                File.WriteAllText(Path.Combine(debugPath, "outSurfaceArray.json"), JsonConvert.SerializeObject(outSurfaceArray, new JsonSerializerSettings { ReferenceLoopHandling = ReferenceLoopHandling.Ignore }));
+                File.WriteAllText(Path.Combine(debugPath, "locationMatrix.json"), JsonConvert.SerializeObject(locationMatrix, new JsonSerializerSettings { ReferenceLoopHandling = ReferenceLoopHandling.Ignore }));
+                File.WriteAllText(Path.Combine(debugPath, "outLocationMatrix.json"), JsonConvert.SerializeObject(outLocationMatrix, new JsonSerializerSettings { ReferenceLoopHandling = ReferenceLoopHandling.Ignore }));
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("Locations Generator: could not write debug arrays to Temp: " + ex.Message);
+            }
         }
 
         protected DFRegion ReadMapTile(int tileProg)
@@ -1185,9 +1361,9 @@ namespace MapEditor
             {
                 if (isCapital)
                 {
-                    locationName = string.IsNullOrEmpty(regionOptions.capitalName)
+                    locationName = string.IsNullOrEmpty(currentOptions.capitalName)
                         ? GenerateLocationName(locationType, majorRegionalism, minorRegionalism, dungeonType)
-                        : regionOptions.capitalName;
+                        : currentOptions.capitalName;
                 }
                 else
                     locationName = GenerateLocationName(locationType, majorRegionalism, minorRegionalism, dungeonType);
@@ -1195,14 +1371,50 @@ namespace MapEditor
             while (!CheckDoubleNames(presentNames, locationName) && locationType != (int)DFRegion.LocationTypes.Tavern);
             if (!string.IsNullOrEmpty(locationName))
                 locationName = string.Join(" ", locationName.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries));
-            // It's not important to put the newly generated name in the correct map list for 2 resons:
-            // first, the CheckDoubleNames functions check them all anyway, second, it's better not to have same name locations
-            // in the same region. Therefore, adding it to the first array, since it should be always present.
-            presentNames[0].Add(locationName);
+            DFRegion.LocationTypes expectedType = (DFRegion.LocationTypes)locationType;
+            DFRegion.DungeonTypes expectedDungeonType = IsDungeonLocationType(expectedType) && dungeonType >= 0 && dungeonType <= (int)DFRegion.DungeonTypes.Cemetery
+                ? (DFRegion.DungeonTypes)dungeonType
+                : DFRegion.DungeonTypes.NoDungeon;
 
-            generatedLocation = GenerateLocation(locationType, position, dungeonType, locationName, ref presentNames, isCapital);
+            const int maxPayloadAttempts = 12;
+            string lastError = null;
+            for (int attempt = 1; attempt <= maxPayloadAttempts; attempt++)
+            {
+                int idListCountBefore = locationIdList.Count;
+                int[] presentNameCountsBefore = new int[presentNames.Length];
+                for (int n = 0; n < presentNames.Length; n++)
+                    presentNameCountsBefore[n] = presentNames[n] != null ? presentNames[n].Count : 0;
 
-            return generatedLocation;
+                try
+                {
+                    generatedLocation = GenerateLocation(locationType, position, dungeonType, locationName, ref presentNames, isCapital);
+                    lastError = ValidateGeneratedLocationPayload(generatedLocation, expectedType, expectedDungeonType, position);
+                    if (string.IsNullOrEmpty(lastError))
+                    {
+                        // Register the final generated name (taverns rename themselves during generation).
+                        if (!string.IsNullOrEmpty(generatedLocation.Name) && !presentNames[0].Contains(generatedLocation.Name))
+                            presentNames[0].Add(generatedLocation.Name);
+                        return generatedLocation;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    lastError = ex.Message;
+                }
+
+                // Roll back IDs and names consumed by a failed attempt so retries don't leak global state.
+                if (locationIdList.Count > idListCountBefore)
+                    locationIdList.RemoveRange(idListCountBefore, locationIdList.Count - idListCountBefore);
+                for (int n = 0; n < presentNames.Length; n++)
+                {
+                    if (presentNames[n] != null && presentNames[n].Count > presentNameCountsBefore[n])
+                        presentNames[n].RemoveRange(presentNameCountsBefore[n], presentNames[n].Count - presentNameCountsBefore[n]);
+                }
+
+                Debug.LogWarning("Locations Generator: payload attempt " + attempt + "/" + maxPayloadAttempts + " failed for '" + locationName + "' (" + expectedType + ") at " + position.X + "," + position.Y + ": " + lastError);
+            }
+
+            throw new InvalidOperationException("Failed to generate valid filler location '" + locationName + "' (" + expectedType + ") at " + position.X + "," + position.Y + " after " + maxPayloadAttempts + " attempts: " + lastError);
         }
 
         protected bool CheckDoubleNames(List<string>[] presentNames, string pickedName)
@@ -1231,8 +1443,12 @@ namespace MapEditor
             int minChance = minorRegionalismChance;
 
             if (majRegNumber == 0 && minRegNumber == 0)
-                majorReg.Add((int)LocationNamesList.NameTypes.HighRock);
-            majRegNumber = majorReg.Count;
+            {
+                // Fallback must use the active region's default rather than always HighRock.
+                int defaultRegionalism = GetDefaultRegionalism(RegionManager.currentRegionIndex, RegionManager.currentRegionData);
+                majorReg.Add(defaultRegionalism);
+                majRegNumber = majorReg.Count;
+            }
 
             int totalChance = majChance + minChance;
             int selectedReg = 0;
@@ -3317,16 +3533,30 @@ namespace MapEditor
                         selectedTavern.Item1 < generatedLocation.Exterior.Buildings[h].Quality)
                         selectedTavern = (generatedLocation.Exterior.Buildings[h].Quality, generatedLocation.Exterior.Buildings[h].NameSeed);
                 }
-                string tavernName = TavernNames.GetName(selectedTavern.Item2, DFLocation.BuildingTypes.Tavern, 510, string.Empty, generatedLocation.RegionName);
-                int pickedSuffix;
-                do
+                int epithetCount = Enum.GetNames(typeof(LocationNamesList.TavernEpithets)).Length;
+                string tavernName = null;
+                for (int baseAttempt = 0; baseAttempt < 50 && tavernName == null; baseAttempt++)
                 {
-                    pickedSuffix = UnityEngine.Random.Range(0, Enum.GetNames(typeof(LocationNamesList.TavernEpithets)).Length);
-                    tavernName = string.Concat(tavernName, " ", ((LocationNamesList.TavernEpithets)pickedSuffix).ToString());
+                    int baseSeed = baseAttempt == 0 ? selectedTavern.Item2 : UnityEngine.Random.Range(1, int.MaxValue);
+                    string baseName = TavernNames.GetName(baseSeed, DFLocation.BuildingTypes.Tavern, 510, string.Empty, generatedLocation.RegionName);
+                    int startSuffix = UnityEngine.Random.Range(0, epithetCount);
+                    for (int suffixOffset = 0; suffixOffset < epithetCount; suffixOffset++)
+                    {
+                        int pickedSuffix = (startSuffix + suffixOffset) % epithetCount;
+                        string candidate = string.Concat(baseName, " ", ((LocationNamesList.TavernEpithets)pickedSuffix).ToString());
+                        if (CheckDoubleNames(presentNames, candidate))
+                        {
+                            tavernName = candidate;
+                            break;
+                        }
+                    }
                 }
-                while (!CheckDoubleNames(presentNames, tavernName));
+                if (string.IsNullOrEmpty(tavernName))
+                    throw new InvalidOperationException("Could not generate a unique tavern name for " + generatedLocation.RegionName + ".");
 
                 generatedLocation.Name = generatedLocation.Exterior.RecordElement.Header.LocationName = generatedLocation.Exterior.ExteriorData.AnotherName = tavernName;
+                if (!presentNames[0].Contains(tavernName))
+                    presentNames[0].Add(tavernName);
             }
 
             return generatedLocation;
@@ -4868,10 +5098,81 @@ namespace MapEditor
                 true,
                 true);
 
-            if (!picked || string.IsNullOrEmpty(resultingName[0]))
-                throw new InvalidOperationException("Could not pick exterior RMB for dungeon " + dungeonName + " (type " + (DFRegion.DungeonTypes)dungeonType + ", block prefix '" + dungString + "', climate size '" + climateSize + "').");
+            bool allowModelEntrance = dungeonType == (int)DFRegion.DungeonTypes.Cemetery;
+            if (!picked || string.IsNullOrEmpty(resultingName[0]) || !DungeonExteriorHasEntrance(resultingName[0], allowModelEntrance))
+            {
+                // Some exterior blocks have no usable entrance (e.g. DST0ZS00 or model-only CRY0ZS02);
+                // prefer the same climate/size pool, then same size across generic climates, then same climate group, then any.
+                List<string> validCandidates = new List<string>();
+                HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+                if (blockType >= 0)
+                {
+                    int climateCount = availableBlocks.GetLength(1);
+                    if (climateType >= 0)
+                        AppendValidDungeonExteriors(blockType, climateType, allowModelEntrance, seen, validCandidates);
+
+                    if (validCandidates.Count == 0 && climateType >= 0)
+                    {
+                        int sizeOffset = climateType % 5;
+                        for (int climate = 0; climate < climateCount; climate++)
+                        {
+                            if (climate % 5 == sizeOffset)
+                                AppendValidDungeonExteriors(blockType, climate, allowModelEntrance, seen, validCandidates);
+                        }
+                    }
+
+                    if (validCandidates.Count == 0 && climateType >= 0)
+                    {
+                        int groupStart = (climateType / 5) * 5;
+                        int groupEnd = Mathf.Min(groupStart + 5, climateCount);
+                        for (int climate = groupStart; climate < groupEnd; climate++)
+                            AppendValidDungeonExteriors(blockType, climate, allowModelEntrance, seen, validCandidates);
+                    }
+
+                    if (validCandidates.Count == 0)
+                    {
+                        for (int climate = 0; climate < climateCount; climate++)
+                            AppendValidDungeonExteriors(blockType, climate, allowModelEntrance, seen, validCandidates);
+                    }
+                }
+                if (validCandidates.Count == 0)
+                    throw new InvalidOperationException("Could not pick an entrance-bearing exterior RMB for dungeon " + dungeonName + " (type " + (DFRegion.DungeonTypes)dungeonType + ", block prefix '" + dungString + "', climate size '" + climateSize + "').");
+                string fallback = validCandidates[UnityEngine.Random.Range(0, validCandidates.Count)];
+                if (fallback.Length > 3 && int.TryParse(fallback.Substring(3, 1), out int ignoredRotation))
+                    fallback = RandomiseRotation(fallback);
+                resultingName[0] = fallback;
+            }
 
             return resultingName;
+        }
+
+        protected void AppendValidDungeonExteriors(int blockType, int climate, bool allowModelEntrance, HashSet<string> seen, List<string> validCandidates)
+        {
+            string[] candidates = availableBlocks[blockType, climate];
+            if (candidates == null)
+                return;
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                string candidate = candidates[i];
+                if (string.IsNullOrEmpty(candidate) || seen.Contains(candidate))
+                    continue;
+                if (DungeonExteriorHasEntrance(candidate, allowModelEntrance))
+                {
+                    seen.Add(candidate);
+                    validCandidates.Add(candidate);
+                }
+            }
+        }
+
+        protected bool DungeonExteriorHasEntrance(string blockName, bool allowMissingFlatMarker)
+        {
+            string genericBlockFile = BlockRotatorWindow.GetGenericBlockName(blockName, true);
+            string blockPath = Path.Combine(MapEditor.testPath, "RMB", genericBlockFile);
+            DFBlock block;
+            string error;
+            if (!TryLoadFillerRmbBlock(blockPath, out block, out error))
+                return false;
+            return RmbBlockHasFillerDungeonEntrance(block, allowMissingFlatMarker);
         }
 
         protected string GetDungeonRMBType(DFRegion.DungeonTypes dungeonType)
@@ -5357,46 +5658,32 @@ namespace MapEditor
 
         protected List<ushort> InitializeLocationIdList()
         {
-            List<ushort> initializedList = new List<ushort>();
-
-            if (Worldmaps.mapDict != null)
+            HashSet<ushort> usedIds = new HashSet<ushort>();
+            if (Worldmaps.Worldmap != null)
             {
-                foreach (MapSummary summary in Worldmaps.mapDict.Values)
+                for (int t = 0; t < Worldmaps.Worldmap.Length; t++)
                 {
-                    ushort id = (ushort)summary.MapID;
-                    if (!initializedList.Contains(id))
-                        initializedList.Add(id);
+                    Worldmap tile = Worldmaps.Worldmap[t];
+                    if (tile == null || tile.Locations == null)
+                        continue;
+                    for (int i = 0; i < tile.Locations.Length; i++)
+                    {
+                        DFLocation loc = tile.Locations[i];
+                        if (!loc.Loaded)
+                            continue;
+                        AddLocationIds(loc, usedIds);
+                        if (tile.MapTable != null && i < tile.MapTable.Length && tile.MapTable[i].LocationId != 0)
+                            usedIds.Add(tile.MapTable[i].LocationId);
+                    }
                 }
             }
 
+            // Keep 0 as the starting point so GenerateNewLocationId allocates even pairs above it.
+            usedIds.Add(0);
+            List<ushort> initializedList = usedIds.ToList();
             initializedList.Sort();
-
-            if (initializedList.Count == 0)
-            {
-                initializedList.Add(0);
-                Debug.Log("No existing location IDs found; starting new location IDs at 0.");
-            }
-            else
-            {
-                Debug.Log("Lowest MapID: " + initializedList[0] + "; Highest MapID: " + initializedList[initializedList.Count - 1]);
-            }
-
+            Debug.Log("Locations Generator: collected " + (initializedList.Count - 1) + " existing location IDs; lowest=" + initializedList[0] + ", highest=" + initializedList[initializedList.Count - 1] + ".");
             return initializedList;
-        }
-
-        protected void InitializeLocationDensity()
-        {
-            for (int i = 0; i < (int)DFRegion.LocationTypes.HomeYourShips; i++)
-            {
-                regionOptions.locationDensity[i] = 0;
-
-                for (int j = 0; j <= ((int)MapsFile.Climates.Steppes - (int)MapsFile.Climates.Ocean); j++)
-                {
-                    regionOptions.locationDensity[i] += (locationDensity[j, i] * governmentModifier[(RegionManager.currentRegionData.governType + 1) / 2, i] * ((float)RegionManager.currentRegionData.climates[j] * 100.0f / (float)RegionManager.currentRegionData.surface)) / 100.0f;
-                }
-
-                regionOptions.locationDensity[i] += (UnityEngine.Random.Range(-0.10f, 0.10f) * regionOptions.locationDensity[i]);
-            }
         }
 
         protected void InitializeAvailableBlocks()
@@ -5419,6 +5706,23 @@ namespace MapEditor
                 int rmbCat = Array.IndexOf(BlockRotatorWindow.rmbBlockClimate, RMB.Name.Substring(4, 2));
                 if (rmbType < 0 || rmbCat < 0)
                     continue;
+
+                // Runtime RMB JSON uses the GroundTiles1d/GroundScenery1d schema. Skip legacy or malformed files
+                // (e.g. old-schema MAGE/THIE/KWHE duplicates and invalid THIEAS00) instead of letting filler selection pick them.
+                try
+                {
+                    using (StreamReader reader = new StreamReader(RMB.FullName))
+                    {
+                        char[] prefix = new char[65536];
+                        int read = reader.Read(prefix, 0, prefix.Length);
+                        if (!new string(prefix, 0, read).Contains("\"GroundTiles1d\""))
+                            continue;
+                    }
+                }
+                catch
+                {
+                    continue;
+                }
 
                 workingList[rmbType + BlockRotatorWindow.blockPrefixes.Length * rmbCat].Add(RMB.Name.Substring(0, 12));
             }
@@ -6278,6 +6582,7 @@ namespace MapEditor
                 };
             }
 
+            int originalRegionIndex = RegionManager.currentRegionIndex;
             GenerateLocationsWindow generator = ScriptableObject.CreateInstance<GenerateLocationsWindow>();
             try
             {
@@ -6285,6 +6590,9 @@ namespace MapEditor
             }
             finally
             {
+                RegionManager.currentRegionIndex = originalRegionIndex;
+                locationIdList = generator.InitializeLocationIdList();
+                SyncRegionOptions(originalRegionIndex, RegionManager.currentRegionData);
                 DestroyImmediate(generator);
                 EditorUtility.ClearProgressBar();
             }
@@ -6312,9 +6620,8 @@ namespace MapEditor
                    IsDungeonLocationType(type);
         }
 
-        protected static bool RmbBlockHasDungeonEntrance(string blockPath)
+        protected static bool RmbBlockHasFlatDungeonEntrance(DFBlock block)
         {
-            DFBlock block = (DFBlock)SaveLoadManager.Deserialize(typeof(DFBlock), File.ReadAllText(blockPath));
             if (block.RmbBlock.MiscFlatObjectRecords != null)
             {
                 for (int i = 0; i < block.RmbBlock.MiscFlatObjectRecords.Length; i++)
@@ -6324,6 +6631,13 @@ namespace MapEditor
                         return true;
                 }
             }
+            return false;
+        }
+
+        protected static bool RmbBlockHasDungeonEntrance(DFBlock block)
+        {
+            if (RmbBlockHasFlatDungeonEntrance(block))
+                return true;
 
             // Dungeon exterior props can also provide the entrance door directly (archive-56 model).
             uint[] entranceModels = { 41619, 43137, 43138, 43139, 43140, 43141, 43603 };
@@ -6342,9 +6656,93 @@ namespace MapEditor
             return false;
         }
 
-        protected static bool RdbBlockHasStartMarker(string rdbPath)
+        protected static bool RmbBlockHasDungeonEntrance(string blockPath)
         {
-            DFBlock block = (DFBlock)SaveLoadManager.Deserialize(typeof(DFBlock), File.ReadAllText(rdbPath));
+            DFBlock block = (DFBlock)SaveLoadManager.Deserialize(typeof(DFBlock), File.ReadAllText(blockPath));
+            return RmbBlockHasDungeonEntrance(block);
+        }
+
+        protected bool RmbBlockHasDungeonEntranceDoor(DFBlock block)
+        {
+            if (block.RmbBlock.Misc3dObjectRecords != null)
+            {
+                for (int i = 0; i < block.RmbBlock.Misc3dObjectRecords.Length; i++)
+                {
+                    if (ModelHasDungeonEntranceDoor(block.RmbBlock.Misc3dObjectRecords[i].ModelIdNum))
+                        return true;
+                }
+            }
+            if (block.RmbBlock.SubRecords != null)
+            {
+                for (int i = 0; i < block.RmbBlock.SubRecords.Length; i++)
+                {
+                    DFBlock.RmbSubRecord sub = block.RmbBlock.SubRecords[i];
+                    if (sub.Exterior.Block3dObjectRecords == null)
+                        continue;
+                    for (int j = 0; j < sub.Exterior.Block3dObjectRecords.Length; j++)
+                    {
+                        if (ModelHasDungeonEntranceDoor(sub.Exterior.Block3dObjectRecords[j].ModelIdNum))
+                            return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        protected bool ModelHasDungeonEntranceDoor(uint modelId)
+        {
+            bool cached;
+            if (fillerDungeonDoorModelCache.TryGetValue(modelId, out cached))
+                return cached;
+
+            bool hasDoor = false;
+            try
+            {
+                if (fillerArch3dFile == null)
+                    fillerArch3dFile = new Arch3dFile(Path.Combine(MapEditor.arena2Path, Arch3dFile.Filename), FileUsage.UseMemory, true);
+                int record = fillerArch3dFile.GetRecordIndex(modelId);
+                if (record >= 0)
+                {
+                    DFMesh mesh = fillerArch3dFile.GetMesh(record);
+                    if (mesh.SubMeshes != null)
+                    {
+                        for (int i = 0; i < mesh.SubMeshes.Length; i++)
+                        {
+                            DFMesh.DFSubMesh subMesh = mesh.SubMeshes[i];
+                            if (subMesh.Planes == null || subMesh.Planes.Length == 0)
+                                continue;
+                            int archive = subMesh.TextureArchive;
+                            int baseArchive = archive - (archive / 100) * 100;
+                            int doorArchive = (archive > 100 && archive != 331 && archive != 156) ? baseArchive : archive;
+                            if (doorArchive == 56 || (doorArchive == 331 && subMesh.TextureRecord > 0))
+                            {
+                                hasDoor = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("Locations Generator: could not inspect model " + modelId + " for dungeon entrance doors: " + ex.Message);
+            }
+
+            fillerDungeonDoorModelCache[modelId] = hasDoor;
+            return hasDoor;
+        }
+
+        protected bool RmbBlockHasFillerDungeonEntrance(DFBlock block, bool allowMissingFlatMarker)
+        {
+            if (!RmbBlockHasDungeonEntranceDoor(block))
+                return false;
+            if (!allowMissingFlatMarker && !RmbBlockHasFlatDungeonEntrance(block))
+                return false;
+            return true;
+        }
+
+        protected static bool RdbBlockHasStartMarker(DFBlock block)
+        {
             if (block.RdbBlock.ObjectRootList == null)
                 return false;
             for (int i = 0; i < block.RdbBlock.ObjectRootList.Length; i++)
@@ -6361,6 +6759,390 @@ namespace MapEditor
                 }
             }
             return false;
+        }
+
+        protected static bool RdbBlockHasStartMarker(string rdbPath)
+        {
+            DFBlock block = (DFBlock)SaveLoadManager.Deserialize(typeof(DFBlock), File.ReadAllText(rdbPath));
+            return RdbBlockHasStartMarker(block);
+        }
+
+        protected struct FillerFootprint
+        {
+            public long MinX;
+            public long MaxX;
+            public long MinY;
+            public long MaxY;
+
+            public bool Intersects(FillerFootprint other)
+            {
+                return MinX < other.MaxX && MaxX > other.MinX && MinY < other.MaxY && MaxY > other.MinY;
+            }
+        }
+
+        protected class FillerValidationContext
+        {
+            public int RegionIndex;
+            public HashSet<string> Names = new HashSet<string>(StringComparer.Ordinal);
+            public HashSet<ulong> MapIds = new HashSet<ulong>();
+            public HashSet<ushort> LocationIds = new HashSet<ushort>();
+            public List<FillerFootprint> Footprints = new List<FillerFootprint>();
+        }
+
+        protected static void AddLocationIds(DFLocation loc, HashSet<ushort> ids)
+        {
+            if (loc.MapTableData.LocationId != 0) ids.Add(loc.MapTableData.LocationId);
+            if (loc.Exterior.RecordElement.Header.LocationId != 0) ids.Add(loc.Exterior.RecordElement.Header.LocationId);
+            if (loc.Exterior.ExteriorData.LocationId != 0 && loc.Exterior.ExteriorData.LocationId <= ushort.MaxValue) ids.Add((ushort)loc.Exterior.ExteriorData.LocationId);
+            if (loc.Dungeon.RecordElement.Header.LocationId != 0) ids.Add(loc.Dungeon.RecordElement.Header.LocationId);
+            if (loc.Dungeon.RecordElement.Header.ExteriorLocationId != 0 && loc.Dungeon.RecordElement.Header.ExteriorLocationId <= ushort.MaxValue) ids.Add((ushort)loc.Dungeon.RecordElement.Header.ExteriorLocationId);
+        }
+
+        protected bool TryLoadFillerRmbBlock(string blockPath, out DFBlock block, out string error)
+        {
+            if (fillerRmbBlockCache.TryGetValue(blockPath, out block)) { error = null; return true; }
+            if (fillerBlockErrorCache.TryGetValue(blockPath, out error)) { block = default(DFBlock); return false; }
+            try
+            {
+                if (!File.Exists(blockPath))
+                    throw new FileNotFoundException("RMB block file not found", blockPath);
+                DFBlock parsed = JsonConvert.DeserializeObject<DFBlock>(File.ReadAllText(blockPath));
+                if (parsed.Type != DFBlock.BlockTypes.Rmb)
+                    throw new InvalidDataException("RMB block JSON has unexpected Type " + parsed.Type + ".");
+                if (parsed.RmbBlock.FldHeader.GroundData.GroundTiles == null && parsed.RmbBlock.FldHeader.GroundData.GroundTiles1d == null)
+                    throw new InvalidDataException("RMB block JSON has no ground tile data (old schema or malformed).");
+                block = parsed;
+                fillerRmbBlockCache[blockPath] = block;
+                error = null;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = "Invalid RMB block " + Path.GetFileName(blockPath) + ": " + ex.Message;
+                fillerBlockErrorCache[blockPath] = error;
+                block = default(DFBlock);
+                return false;
+            }
+        }
+
+        protected bool TryLoadFillerRdbBlock(string rdbPath, out DFBlock block, out string error)
+        {
+            if (fillerRdbBlockCache.TryGetValue(rdbPath, out block)) { error = null; return true; }
+            if (fillerBlockErrorCache.TryGetValue(rdbPath, out error)) { block = default(DFBlock); return false; }
+            try
+            {
+                if (!File.Exists(rdbPath))
+                    throw new FileNotFoundException("RDB block file not found", rdbPath);
+                DFBlock parsed = JsonConvert.DeserializeObject<DFBlock>(File.ReadAllText(rdbPath));
+                if (parsed.Type != DFBlock.BlockTypes.Rdb)
+                    throw new InvalidDataException("RDB block JSON has unexpected Type " + parsed.Type + ".");
+                if (parsed.RdbBlock.ObjectRootList == null)
+                    throw new InvalidDataException("RDB block JSON has no object roots.");
+                block = parsed;
+                fillerRdbBlockCache[rdbPath] = block;
+                error = null;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = "Invalid RDB block " + Path.GetFileName(rdbPath) + ": " + ex.Message;
+                fillerBlockErrorCache[rdbPath] = error;
+                block = default(DFBlock);
+                return false;
+            }
+        }
+
+        protected static bool TryGetFillerFootprint(DFPosition position, int width, int height, out FillerFootprint footprint)
+        {
+            footprint = new FillerFootprint();
+            if (width < 1 || height < 1 || width > 8 || height > 8)
+                return false;
+            long minX = (long)position.X * MapsFile.WorldMapTerrainDim + (8L - width) * 2048L;
+            long maxX = minX + (long)width * 4096L;
+            long minY = (long)position.Y * MapsFile.WorldMapTerrainDim + (8L - height) * 2048L;
+            long maxY = minY + (long)height * 4096L;
+            long worldWidth = (long)MapsFile.MaxMapPixelX * MapsFile.WorldMapTerrainDim;
+            long worldHeight = (long)MapsFile.MaxMapPixelY * MapsFile.WorldMapTerrainDim;
+            if (minX < 0 || minY < 0 || maxX > worldWidth || maxY > worldHeight)
+                return false;
+            footprint.MinX = minX;
+            footprint.MaxX = maxX;
+            footprint.MinY = minY;
+            footprint.MaxY = maxY;
+            return true;
+        }
+
+        protected static bool IsFootprintInsideRegion(FillerFootprint footprint, int regionIndex)
+        {
+            int minMapX = (int)(footprint.MinX / MapsFile.WorldMapTerrainDim);
+            int maxMapX = (int)((footprint.MaxX - 1) / MapsFile.WorldMapTerrainDim);
+            int minMapY = (int)(footprint.MinY / MapsFile.WorldMapTerrainDim);
+            int maxMapY = (int)((footprint.MaxY - 1) / MapsFile.WorldMapTerrainDim);
+            for (int y = minMapY; y <= maxMapY; y++)
+            {
+                for (int x = minMapX; x <= maxMapX; x++)
+                {
+                    if (x < 0 || x >= MapsFile.MaxMapPixelX || y < 0 || y >= MapsFile.MaxMapPixelY)
+                        return false;
+                    if (PoliticInfo.ConvertMapPixelToRegionIndex(x, y) != regionIndex)
+                        return false;
+                }
+            }
+            return true;
+        }
+
+        protected static bool TryGetLocationFootprint(DFLocation loc, out FillerFootprint footprint)
+        {
+            DFPosition pos = MapsFile.GetPixelFromPixelID(loc.MapTableData.MapId);
+            int width = loc.Exterior.ExteriorData.Width;
+            int height = loc.Exterior.ExteriorData.Height;
+            if (width <= 0 || height <= 0)
+            {
+                width = 1;
+                height = 1;
+            }
+            return TryGetFillerFootprint(pos, Mathf.Min(width, 8), Mathf.Min(height, 8), out footprint);
+        }
+
+        protected FillerValidationContext BuildFillerValidationContext(int regionIndex)
+        {
+            FillerValidationContext context = new FillerValidationContext { RegionIndex = regionIndex };
+            if (regionTiles == null || !regionTiles.ContainsKey(regionIndex))
+                return context;
+
+            foreach (int tileId in regionTiles[regionIndex])
+            {
+                WorldMap canonical = LocationTileIO.LoadCanonicalTile(Worldmaps.mapPath, tileId);
+                int count = Mathf.Min(canonical.MapNames != null ? canonical.MapNames.Length : 0,
+                                      canonical.MapTable != null ? canonical.MapTable.Length : 0);
+                for (int i = 0; i < count; i++)
+                {
+                    string name = canonical.MapNames[i];
+                    if (!string.IsNullOrEmpty(name))
+                        context.Names.Add(name);
+                    context.MapIds.Add(canonical.MapTable[i].MapId);
+                    if (canonical.MapTable[i].LocationId != 0)
+                        context.LocationIds.Add(canonical.MapTable[i].LocationId);
+                    if (canonical.Locations != null && i < canonical.Locations.Length)
+                    {
+                        DFLocation loc = canonical.Locations[i];
+                        if (loc.Loaded)
+                        {
+                            AddLocationIds(loc, context.LocationIds);
+                            FillerFootprint fp;
+                            if (TryGetLocationFootprint(loc, out fp))
+                                context.Footprints.Add(fp);
+                        }
+                    }
+                }
+
+                GeneratedLocationFile generated = LocationTileIO.LoadGeneratedFile(Worldmaps.mapPath, tileId);
+                if (generated == null || generated.Entries == null)
+                    continue;
+                foreach (GeneratedLocationEntry entry in generated.Entries)
+                {
+                    if (entry == null || entry.OwnerRegionIndex == regionIndex || entry.Location.Name == null)
+                        continue;
+                    context.Names.Add(entry.Location.Name);
+                    context.MapIds.Add(entry.MapTable.MapId);
+                    AddLocationIds(entry.Location, context.LocationIds);
+                    FillerFootprint fp;
+                    if (TryGetLocationFootprint(entry.Location, out fp))
+                        context.Footprints.Add(fp);
+                }
+            }
+            return context;
+        }
+
+        protected string ValidateGeneratedLocationPayload(DFLocation loc, DFRegion.LocationTypes expectedType, DFRegion.DungeonTypes expectedDungeonType, DFPosition expectedPosition)
+        {
+            if (!loc.Loaded)
+                return "generated location is not Loaded.";
+            if (string.IsNullOrWhiteSpace(loc.Name))
+                return "generated location has no name.";
+            if (loc.RegionIndex != RegionManager.currentRegionIndex)
+                return "generated location region index " + loc.RegionIndex + " does not match active region " + RegionManager.currentRegionIndex + ".";
+            ulong expectedMapId = (ulong)(expectedPosition.Y * MapsFile.MaxMapPixelX + expectedPosition.X);
+            if (loc.MapTableData.MapId != expectedMapId)
+                return "MapId mismatch: expected " + expectedMapId + ", got " + loc.MapTableData.MapId + ".";
+            if (loc.MapTableData.LocationType != expectedType)
+                return "LocationType mismatch: expected " + expectedType + ", got " + loc.MapTableData.LocationType + ".";
+            if (loc.MapTableData.LocationId == 0)
+                return "LocationId is zero.";
+
+            bool isDungeon = IsDungeonLocationType(expectedType);
+            if (isDungeon)
+            {
+                if (expectedDungeonType == DFRegion.DungeonTypes.NoDungeon || (int)expectedDungeonType < 0 || (int)expectedDungeonType > (int)DFRegion.DungeonTypes.Cemetery)
+                    return "invalid expected dungeon type " + expectedDungeonType + ".";
+                if (loc.MapTableData.DungeonType != expectedDungeonType)
+                    return "DungeonType mismatch: expected " + expectedDungeonType + ", got " + loc.MapTableData.DungeonType + ".";
+                if (!loc.HasDungeon)
+                    return "dungeon location is not marked HasDungeon.";
+            }
+            else
+            {
+                if (expectedDungeonType != DFRegion.DungeonTypes.NoDungeon || loc.MapTableData.DungeonType != DFRegion.DungeonTypes.NoDungeon)
+                    return "non-dungeon location has dungeon type " + loc.MapTableData.DungeonType + ".";
+                if (loc.HasDungeon)
+                    return "non-dungeon location is marked HasDungeon.";
+            }
+
+            DFLocation.ExteriorData extData = loc.Exterior.ExteriorData;
+            int width = extData.Width;
+            int height = extData.Height;
+            if (width < 1 || height < 1 || width > 8 || height > 8)
+                return "invalid exterior grid size " + width + "x" + height + ".";
+            if (extData.BlockNames == null || extData.BlockNames.Length != width * height)
+                return "exterior BlockNames length does not match grid " + width + "x" + height + ".";
+            bool exteriorHasEntrance = false;
+            for (int i = 0; i < extData.BlockNames.Length; i++)
+            {
+                string blockName = extData.BlockNames[i];
+                if (string.IsNullOrWhiteSpace(blockName))
+                    return "exterior block " + i + " is empty.";
+                string genericBlockFile = BlockRotatorWindow.GetGenericBlockName(blockName, true);
+                string blockPath = Path.Combine(MapEditor.testPath, "RMB", genericBlockFile);
+                DFBlock rmbBlock;
+                string loadError;
+                if (!TryLoadFillerRmbBlock(blockPath, out rmbBlock, out loadError))
+                    return loadError;
+                if (isDungeon && RmbBlockHasFillerDungeonEntrance(rmbBlock, expectedDungeonType == DFRegion.DungeonTypes.Cemetery))
+                    exteriorHasEntrance = true;
+            }
+            if (isDungeon && !exteriorHasEntrance)
+                return "dungeon exterior has no dungeon entrance marker/door.";
+
+            if (extData.MapId != loc.MapTableData.MapId)
+                return "ExteriorData.MapId does not match MapTableData.MapId.";
+            if (extData.LocationId != loc.MapTableData.LocationId)
+                return "ExteriorData.LocationId does not match MapTableData.LocationId.";
+            if (extData.AnotherName != loc.Name)
+                return "ExteriorData.AnotherName does not match location name.";
+
+            DFLocation.LocationRecordElementHeader extHeader = loc.Exterior.RecordElement.Header;
+            int expectedHeaderX = SetPixelXY(expectedPosition.X, expectedPosition.Y, width, height, true);
+            int expectedHeaderY = SetPixelXY(expectedPosition.X, expectedPosition.Y, width, height, false);
+            if (extHeader.X != expectedHeaderX || extHeader.Y != expectedHeaderY)
+                return "exterior header X/Y does not match position and grid size.";
+            if (extHeader.IsExterior != 32768 || extHeader.IsInterior != 0)
+                return "exterior header flags are invalid.";
+            if (extHeader.LocationId != loc.MapTableData.LocationId || extHeader.ExteriorLocationId != 0)
+                return "exterior header LocationId/ExteriorLocationId are invalid.";
+            if (extHeader.LocationName != loc.Name)
+                return "exterior header LocationName does not match location name.";
+
+            int buildingCount = loc.Exterior.Buildings != null ? loc.Exterior.Buildings.Length : 0;
+            if (loc.Exterior.BuildingCount != buildingCount)
+                return "BuildingCount " + loc.Exterior.BuildingCount + " does not match Buildings.Length " + buildingCount + ".";
+            if (buildingCount == 0 &&
+                (expectedType == DFRegion.LocationTypes.TownCity || expectedType == DFRegion.LocationTypes.TownHamlet ||
+                 expectedType == DFRegion.LocationTypes.TownVillage || expectedType == DFRegion.LocationTypes.HomeFarms ||
+                 expectedType == DFRegion.LocationTypes.HomeWealthy || expectedType == DFRegion.LocationTypes.HomePoor ||
+                 expectedType == DFRegion.LocationTypes.Tavern || expectedType == DFRegion.LocationTypes.ReligionTemple))
+                return "generated settlement/home/temple has no buildings.";
+            for (int i = 0; i < buildingCount; i++)
+            {
+                DFLocation.BuildingData b = loc.Exterior.Buildings[i];
+                int bt = (int)b.BuildingType;
+                if (bt < 0 || bt > 23)
+                    return "building " + i + " has invalid BuildingType " + bt + ".";
+                if (b.Quality < 1 || b.Quality > 20)
+                    return "building " + i + " has invalid Quality " + b.Quality + ".";
+            }
+            if (loc.MapTableData.Key == uint.MaxValue)
+                return "location Key is uint.MaxValue (missing entrance/building key).";
+
+            DFLocation.LocationDungeon dungeon = loc.Dungeon;
+            if (isDungeon)
+            {
+                if (loc.MapTableData.LocationId == ushort.MaxValue)
+                    return "LocationId is ushort.MaxValue; cannot allocate interior ID.";
+                if (dungeon.Blocks == null || dungeon.Blocks.Length == 0)
+                    return "generated dungeon has no dungeon blocks.";
+                if (dungeon.Header.BlockCount != dungeon.Blocks.Length)
+                    return "dungeon Header.BlockCount does not match Blocks.Length.";
+                HashSet<string> coordinates = new HashSet<string>();
+                int startingBlocks = 0;
+                bool startingBlockHasStartMarker = false;
+                for (int i = 0; i < dungeon.Blocks.Length; i++)
+                {
+                    DFLocation.DungeonBlock block = dungeon.Blocks[i];
+                    if (string.IsNullOrWhiteSpace(block.BlockName))
+                        return "dungeon block " + i + " has no BlockName.";
+                    string rdbPath = Path.Combine(MapEditor.testPath, "RDB", block.BlockName + ".json");
+                    DFBlock rdbBlock;
+                    string loadError;
+                    if (!TryLoadFillerRdbBlock(rdbPath, out rdbBlock, out loadError))
+                        return loadError;
+                    if (block.IsStartingBlock)
+                    {
+                        startingBlocks++;
+                        startingBlockHasStartMarker = RdbBlockHasStartMarker(rdbBlock);
+                    }
+                    string coordinateKey = block.X + "," + block.Z;
+                    if (!coordinates.Add(coordinateKey))
+                        return "dungeon contains duplicate block coordinate " + coordinateKey + ".";
+                }
+                if (startingBlocks != 1)
+                    return "generated dungeon has " + startingBlocks + " starting blocks, expected exactly 1.";
+                if (!startingBlockHasStartMarker)
+                    return "generated dungeon starting block has no 199/10 start marker.";
+                DFLocation.LocationRecordElementHeader dungeonHeader = dungeon.RecordElement.Header;
+                if (dungeonHeader.IsExterior != 0 || dungeonHeader.IsInterior != 1)
+                    return "dungeon header flags are invalid.";
+                if (dungeonHeader.LocationId != (ushort)(loc.MapTableData.LocationId + 1) ||
+                    dungeonHeader.ExteriorLocationId != loc.MapTableData.LocationId)
+                    return "dungeon header IDs do not match exterior location ID pair.";
+                if (dungeonHeader.LocationName != loc.Name)
+                    return "dungeon header LocationName does not match location name.";
+            }
+            else if ((dungeon.Blocks != null && dungeon.Blocks.Length != 0) || dungeon.Header.BlockCount != 0)
+            {
+                return "non-dungeon location unexpectedly has dungeon blocks.";
+            }
+            return null;
+        }
+
+        protected string ValidateAndReserveFillerLocation(DFLocation loc, DFPosition pos, FillerValidationContext context)
+        {
+            string error = ValidateGeneratedLocationPayload(loc, loc.MapTableData.LocationType, loc.MapTableData.DungeonType, pos);
+            if (!string.IsNullOrEmpty(error))
+                return error;
+
+            if (context.Names.Contains(loc.Name))
+                return "duplicate location name '" + loc.Name + "'.";
+            if (context.MapIds.Contains(loc.MapTableData.MapId))
+                return "duplicate MapId " + loc.MapTableData.MapId + ".";
+            if (PoliticInfo.ConvertMapPixelToRegionIndex(pos.X, pos.Y) != context.RegionIndex ||
+                PoliticInfo.Politic[pos.X, pos.Y] != context.RegionIndex + 128)
+                return "center pixel is not owned by region " + context.RegionIndex + ".";
+
+            HashSet<ushort> ids = new HashSet<ushort>();
+            AddLocationIds(loc, ids);
+            foreach (ushort id in ids)
+            {
+                if (id == 0 || context.LocationIds.Contains(id))
+                    return "duplicate or invalid LocationId " + id + ".";
+            }
+
+            FillerFootprint footprint;
+            if (!TryGetFillerFootprint(pos, loc.Exterior.ExteriorData.Width, loc.Exterior.ExteriorData.Height, out footprint))
+                return "location footprint exceeds world bounds.";
+            if (!IsFootprintInsideRegion(footprint, context.RegionIndex))
+                return "location footprint is not fully inside region " + context.RegionIndex + ".";
+            foreach (FillerFootprint existing in context.Footprints)
+            {
+                if (footprint.Intersects(existing))
+                    return "location footprint overlaps another location.";
+            }
+
+            context.Names.Add(loc.Name);
+            context.MapIds.Add(loc.MapTableData.MapId);
+            foreach (ushort id in ids)
+                context.LocationIds.Add(id);
+            context.Footprints.Add(footprint);
+            return null;
         }
 
         protected static WorldMap LoadCanonicalTileStrict(int tileId)

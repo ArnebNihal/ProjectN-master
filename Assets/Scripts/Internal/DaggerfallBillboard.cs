@@ -262,6 +262,12 @@ namespace DaggerfallWorkshop
                 summary.AtlasedMaterial = false;
                 summary.AnimatedMaterial = summary.ImportedTextures.FrameCount > 1;
             }
+            else if ((material = TextureReplacement.GetCustomMobileStaticBillboardMaterial(gameObject, archive, record, ref summary, out size)) != null)
+            {
+                mesh = dfUnity.MeshReader.GetSimpleBillboardMesh(size);
+                summary.AtlasedMaterial = false;
+                summary.AnimatedMaterial = summary.ImportedTextures.FrameCount > 1;
+            }
             // else if (archive >= 1500 && archive < 1750)
             // {
             //     material = 
