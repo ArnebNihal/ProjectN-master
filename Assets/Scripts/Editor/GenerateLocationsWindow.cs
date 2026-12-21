@@ -4937,6 +4937,25 @@ namespace MapEditor
                 return true;
             }
 
+            // Last resort for ordinary blocks: use any block of this prefix when the requested climate/size
+            // variant is not present (e.g. MAN only has GS in subtropical climates).
+            if (!isTemple && wallType == WallType.None && blockType >= 0 && blockType < availableBlocks.GetLength(0))
+            {
+                List<string> fallbackBlocks = new List<string>();
+                for (int climate = 0; climate < availableBlocks.GetLength(1); climate++)
+                {
+                    string[] candidates = availableBlocks[blockType, climate];
+                    if (candidates != null && candidates.Length > 0)
+                        fallbackBlocks.AddRange(candidates);
+                }
+                if (fallbackBlocks.Count > 0)
+                {
+                    pickedBlock = fallbackBlocks[UnityEngine.Random.Range(0, fallbackBlocks.Count)];
+                    if (randomiseRotation) pickedBlock = RandomiseRotation(pickedBlock);
+                    return true;
+                }
+            }
+
             return false;
         }
 
@@ -5241,14 +5260,27 @@ namespace MapEditor
             for (int i = 0; i < dungeonDiagram.Length; i++)
             {
                 int randomChance = UnityEngine.Random.Range(0, 10) + 1;
-                string pickedBlock;
+                string pickedBlock = string.Empty;
 
                 if (startingBlock == i)
                 {
                     if (dungeonType == (int)DFRegion.DungeonTypes.Cemetery)
                         pickedBlock = cemeteryStartBlocks[UnityEngine.Random.Range(0, cemeteryStartBlocks.Length)];
                     else
-                        pickedBlock = dungeonTypeBlocks[dungeonType][UnityEngine.Random.Range(0, dungeonTypeBlocks[dungeonType].Length)];
+                    {
+                        string[] startCandidates = dungeonTypeBlocks[dungeonType];
+                        for (int attempt = 0; attempt < 64; attempt++)
+                        {
+                            string candidate = startCandidates[UnityEngine.Random.Range(0, startCandidates.Length)];
+                            if (RdbBlockHasStartMarker(Path.Combine(MapEditor.testPath, "RDB", candidate + ".json")))
+                            {
+                                pickedBlock = candidate;
+                                break;
+                            }
+                        }
+                        if (string.IsNullOrEmpty(pickedBlock))
+                            throw new InvalidOperationException("Could not pick a starting RDB block with a 199/10 start marker for dungeon type " + (DFRegion.DungeonTypes)dungeonType + ".");
+                    }
                     dungeon[i] = GetBlockData(pickedBlock, dungeonDiagram[i]);
                     dungeon[i].IsStartingBlock = true;
                     startingPosition = dungeonDiagram[i];
@@ -6761,9 +6793,12 @@ namespace MapEditor
             return false;
         }
 
-        protected static bool RdbBlockHasStartMarker(string rdbPath)
+        protected bool RdbBlockHasStartMarker(string rdbPath)
         {
-            DFBlock block = (DFBlock)SaveLoadManager.Deserialize(typeof(DFBlock), File.ReadAllText(rdbPath));
+            DFBlock block;
+            string error;
+            if (!TryLoadFillerRdbBlock(rdbPath, out block, out error))
+                return false;
             return RdbBlockHasStartMarker(block);
         }
 
