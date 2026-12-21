@@ -5,6 +5,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using DaggerfallConnect;
 using DaggerfallConnect.Arena2;
 using DaggerfallConnect.InternalTypes;
@@ -16,6 +17,7 @@ using Microsoft.Unity.VisualStudio.Editor;
 using UnityEditor.Build.Pipeline.Tasks;
 using UnityEngine.EventSystems;
 using Newtonsoft.Json;
+using DaggerfallWorkshop;
 using DaggerfallWorkshop.Game.Player;
 using DaggerfallWorkshop.Game.Utility.ModSupport;
 using DaggerfallWorkshop.Utility.AssetInjection;
@@ -30,7 +32,11 @@ namespace MapEditor
     public class RegionManager : EditorWindow
     {
         static RegionManager regionManagerWindow;
-        public static GenerateLocationsWindow.GenOptions genOptions;
+        // Region Manager and Locations Generator share the same active options instance.
+        public static GenerateLocationsWindow.GenOptions genOptions
+        {
+            get { return GenerateLocationsWindow.regionOptions; }
+        }
         const string windowTitle = "Region Manager";
         public static int currentRegionIndex = 0;
         public string[] regionNames;
@@ -52,6 +58,7 @@ namespace MapEditor
 
         public class RegionData
         {
+            public int sourceRegionIndex = -1;
             public string regionName;
             public (int, int) capitalPosition;
             public ushort governType;
@@ -176,7 +183,6 @@ namespace MapEditor
                 }
                 else factionToIdDict.Add(faction.Value.name, faction.Key);
             }
-            genOptions = new GenerateLocationsWindow.GenOptions();
             LoadRegionTileLookup();
             SetRegionNames();
             currentRegionIndex = Mathf.Clamp(currentRegionIndex, 0, regionPopupNames.Length - 1);
@@ -190,7 +196,7 @@ namespace MapEditor
                 FactionAtlas.GetFactionData(factionId, out newFaction);
             }
             AnalyzeSelectedRegion(currentRegionIndex);
-            InitializeLocationDensity();
+            GenerateLocationsWindow.SyncRegionOptionsForActiveRegion();
         }
 
         void LoadRegionTileLookup()
@@ -230,7 +236,6 @@ namespace MapEditor
             EditorGUILayout.EndHorizontal();
             if (currentRegionIndex != oldRegionIndex)
             {
-                genOptions = new GenerateLocationsWindow.GenOptions();
                 modifiedRegionName = ConvertRegionName(regionNames[currentRegionIndex]);
                 factionId = -1;
                 newFaction = new FactionFile.FactionData();
@@ -241,7 +246,7 @@ namespace MapEditor
                     FactionAtlas.GetFactionData(factionId, out newFaction);
                 }
                 AnalyzeSelectedRegion(currentRegionIndex);
-                InitializeLocationDensity();
+                GenerateLocationsWindow.SyncRegionOptionsForActiveRegion();
             }
 
             GUILayout.Label(regionNames[currentRegionIndex], EditorStyles.boldLabel);
@@ -562,6 +567,50 @@ namespace MapEditor
                 regionPopupNames[i] = regionNames[i];
         }
 
+        // Shared editor government resolver: prefer the region's Province faction, then fall back to the
+        // province capital's ruler for expanded regions without a named faction or with ruler zero.
+        public static int ResolveRegionRuler(int regionIndex)
+        {
+            if (WorldInfo.WorldSetting == null || WorldInfo.WorldSetting.RegionNames == null ||
+                regionIndex < 0 || regionIndex >= WorldInfo.WorldSetting.RegionNames.Length)
+                return 0;
+
+            string regionName = WorldInfo.WorldSetting.RegionNames[regionIndex];
+            if (!string.IsNullOrEmpty(regionName))
+            {
+                string lookupName = ConvertRegionName(regionName);
+                int regionFactionId;
+                FactionFile.FactionData regionFaction;
+                if (FactionAtlas.FactionToId.TryGetValue(lookupName, out regionFactionId) &&
+                    FactionAtlas.FactionDictionary.TryGetValue(regionFactionId, out regionFaction) &&
+                    regionFaction.ruler != 0)
+                    return regionFaction.ruler;
+            }
+
+            string fallbackName = null;
+            if (WorldInfo.WorldSetting.regionInProvince != null)
+            {
+                int[][] provinces = WorldInfo.WorldSetting.regionInProvince;
+                if (provinces.Length > (int)ProvinceNames.HighRock && provinces[(int)ProvinceNames.HighRock] != null &&
+                    provinces[(int)ProvinceNames.HighRock].Contains(regionIndex))
+                    fallbackName = "Daggerfall";
+                else if (provinces.Length > (int)ProvinceNames.Hammerfell && provinces[(int)ProvinceNames.Hammerfell] != null &&
+                    provinces[(int)ProvinceNames.Hammerfell].Contains(regionIndex))
+                    fallbackName = "Sentinel";
+            }
+
+            if (fallbackName != null)
+            {
+                int fallbackFactionId;
+                FactionFile.FactionData fallbackFaction;
+                if (FactionAtlas.FactionToId.TryGetValue(fallbackName, out fallbackFactionId) &&
+                    FactionAtlas.FactionDictionary.TryGetValue(fallbackFactionId, out fallbackFaction) &&
+                    fallbackFaction.ruler != 0)
+                    return fallbackFaction.ruler;
+            }
+            return 0;
+        }
+
         public static string ConvertRegionName(string name)
         {
             switch (name)
@@ -591,6 +640,21 @@ namespace MapEditor
                     return "Orsinium";
                     break;
 
+                // Expanded regions without their own named Province faction alias to the province capital's faction
+                // for editor government/density lookup only; runtime keeps their own region names.
+                case "Anith":
+                case "Ylliolos":
+                    return "Daggerfall";
+
+                case "Hew's Bane":
+                case "Khefrem":
+                case "Sunforge":
+                case "Nohotogrha":
+                case "Nohotoghra":
+                case "Qhalua":
+                case "Asakala":
+                    return "Sentinel";
+
                 default:
                     break;
             }
@@ -602,6 +666,7 @@ namespace MapEditor
             Debug.Log("Performing region analysis on regionIndex " + regionIndex);
 
             currentRegionData = new RegionData();
+            currentRegionData.sourceRegionIndex = regionIndex;
             currentRegionData.locations = new ushort[Enum.GetNames(typeof(DFRegion.LocationTypes)).Length];
             currentRegionData.climates = new int[Enum.GetNames(typeof(MapsFile.Climates)).Length];
             currentRegionData.regionBorders = new int[borderLimit];
@@ -615,10 +680,7 @@ namespace MapEditor
             }
 
             currentRegionData.regionName = regionNames[regionIndex];
-            int regionFactionId;
-            string lookupName = ConvertRegionName(regionNames[regionIndex]);
-            if (factionToIdDict.TryGetValue(lookupName, out regionFactionId))
-                currentRegionData.governType = (ushort)factions[regionFactionId].ruler;
+            currentRegionData.governType = (ushort)ResolveRegionRuler(regionIndex);
             currentRegionData.population = WorldInfo.WorldSetting.regionRaces[regionIndex];
             currentRegionData.deity = (ushort)WorldInfo.WorldSetting.regionTemples[regionIndex];
 
@@ -761,27 +823,6 @@ namespace MapEditor
                 return "Mainly " + ((DaggerfallWorkshop.Game.Entity.Races)(races / 100)).ToString() +
                         "s, small community of " + ((DaggerfallWorkshop.Game.Entity.Races)((races / 10) % 10)).ToString() +
                         "s, minor community of " + ((DaggerfallWorkshop.Game.Entity.Races)(races % 10)).ToString() + "s";
-        }
-
-        protected void InitializeLocationDensity()
-        {
-            int surface = RegionManager.currentRegionData.surface;
-            int govRow = Mathf.Clamp((RegionManager.currentRegionData.governType + 1) / 2, 0, 7);
-
-            for (int i = 0; i < (int)DFRegion.LocationTypes.HomeYourShips; i++)
-            {
-                genOptions.locationDensity[i] = 0;
-                if (surface <= 0)
-                    continue;
-
-                for (int j = 0; j <= ((int)MapsFile.Climates.Steppes - (int)MapsFile.Climates.Ocean); j++)
-                {
-                    int climateCount = j < RegionManager.currentRegionData.climates.Length ? RegionManager.currentRegionData.climates[j] : 0;
-                    genOptions.locationDensity[i] += (GenerateLocationsWindow.locationDensity[j, i] * GenerateLocationsWindow.governmentModifier[govRow, i] * ((float)climateCount * 100.0f / (float)surface)) / 100.0f;
-                }
-
-                genOptions.locationDensity[i] += (UnityEngine.Random.Range(-0.10f, 0.10f) * genOptions.locationDensity[i]);
-            }
         }
 
         protected int CalculateInteger(int surface, float density)

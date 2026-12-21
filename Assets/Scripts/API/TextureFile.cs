@@ -617,14 +617,46 @@ namespace DaggerfallConnect.Arena2
             DFBitmap result = new DFBitmap();
             int fakeArchive = archive;
             if (archive >= 100000) fakeArchive = archive / 100 * 100;
-            string recordName = archive.ToString("0000000") + "_" + record.ToString() + "-" + frame.ToString() + ".png";
-            if (!File.Exists(Path.Combine(path, fakeArchive.ToString(), recordName)))
-            {
-                recordName = fakeArchive.ToString("0000000") + "_" + record.ToString() + "-" + frame.ToString() + ".png";
-            }
-            byte[] fileBytes = File.ReadAllBytes(Path.Combine(path, fakeArchive.ToString(), recordName));
+            string paddedArchive = fakeArchive.ToString("0000000");
+            string unpaddedArchive = fakeArchive.ToString();
+            string paddedRecordName = paddedArchive + "_" + record.ToString() + "-" + frame.ToString() + ".png";
+            string unpaddedRecordName = unpaddedArchive + "_" + record.ToString() + "-" + frame.ToString() + ".png";
 
-            fakeReader = JsonConvert.DeserializeObject<FakeHeader>(File.ReadAllText(Path.Combine(TextureReader.TexturePath, "TEXTURE." + fakeArchive.ToString("0000000"))));
+            // Custom textures normally live under Textures/<archive>/<archive:0000000>_<record>-<frame>.png.
+            // Some Maquis archives are stored flat in Textures/<archive>_<record>-<frame>.png instead.
+            string[] candidatePaths =
+            {
+                Path.Combine(path, unpaddedArchive, paddedRecordName),
+                Path.Combine(path, unpaddedArchive, unpaddedRecordName),
+                Path.Combine(path, paddedRecordName),
+                Path.Combine(path, unpaddedRecordName),
+            };
+            string recordPath = null;
+            for (int i = 0; i < candidatePaths.Length; i++)
+            {
+                if (File.Exists(candidatePaths[i]))
+                {
+                    recordPath = candidatePaths[i];
+                    break;
+                }
+            }
+            if (recordPath == null)
+                throw new FileNotFoundException("Custom texture record not found for archive " + archive + " record " + record + " frame " + frame + ".", candidatePaths[0]);
+            byte[] fileBytes = File.ReadAllBytes(recordPath);
+
+            // Most custom archives keep FakeHeader JSON in TEXTURE.nnn; Maquis archives use nnn.json and a
+            // loose TEXTURE.nnn image sheet instead. Support both without reading a PNG as JSON.
+            string legacyJsonPath = Path.Combine(TextureReader.TexturePath, paddedArchive + ".json");
+            string textureJsonPath = Path.Combine(TextureReader.TexturePath, "TEXTURE." + paddedArchive);
+            string metadataPath = null;
+            if (IsJsonFile(legacyJsonPath))
+                metadataPath = legacyJsonPath;
+            else if (IsJsonFile(textureJsonPath))
+                metadataPath = textureJsonPath;
+            if (metadataPath == null)
+                throw new FileNotFoundException("Custom texture metadata not found for archive " + archive + ".", legacyJsonPath);
+
+            fakeReader = JsonConvert.DeserializeObject<FakeHeader>(File.ReadAllText(metadataPath));
             ReadFakeHeader();
 
             // Debug.Log("archive: " + archive + ", fakeReader.record.Length: " + fakeReader.record.Length + ", record: " + record);
@@ -637,6 +669,29 @@ namespace DaggerfallConnect.Arena2
             result.Palette = Palette;
 
             return result;
+        }
+
+        private static bool IsJsonFile(string path)
+        {
+            if (!File.Exists(path))
+                return false;
+            try
+            {
+                using (StreamReader reader = new StreamReader(path))
+                {
+                    int ch;
+                    while ((ch = reader.Read()) >= 0)
+                    {
+                        if (!char.IsWhiteSpace((char)ch))
+                            return ch == '{';
+                    }
+                }
+            }
+            catch
+            {
+                return false;
+            }
+            return false;
         }
 
         #endregion

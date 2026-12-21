@@ -564,6 +564,85 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
         }
 
         /// <summary>
+        /// Gets a custom material for a static billboard that uses a custom mobile texture archive (1000-1999 / 100000+).
+        /// Used for things like corpse markers for modded enemies, which are static billboards rather than mobile units.
+        /// </summary>
+        public static Material GetCustomMobileStaticBillboardMaterial(GameObject go, int archive, int record, ref BillboardSummary summary, out Vector2 size)
+        {
+            size = Vector2.zero;
+
+            if (!DaggerfallUnity.Settings.AssetInjection)
+                return null;
+            if (archive < 1000 || (archive >= 2000 && archive < 100000))
+                return null;
+
+            bool isMobileNPC = archive >= 100000;
+            int archiveFolder = isMobileNPC ? archive / 100 * 100 : archive;
+            string fileName = TextureFile.IndexToFileName(archiveFolder);
+            CustomMobileTextures textureFile;
+            if (!LoadCustomMobileTexture(Path.Combine(WorldMaps.texturePath, fileName), out textureFile))
+                return null;
+            if (record < 0)
+                return null;
+
+            // Custom corpse textures are the extra record after the animation records, so record can equal Records
+            // and may not have an entry in the animation Frames array; such records are single-frame.
+            int frameCount = 1;
+            if (textureFile.Frames != null && record < textureFile.Frames.Length && textureFile.Frames[record] > 0)
+                frameCount = textureFile.Frames[record];
+
+            List<Texture2D> albedoTextures = new List<Texture2D>();
+            for (int frame = 0; frame < frameCount; frame++)
+            {
+                string recordArchive = (isMobileNPC && record != 0 && record != 5) ? archiveFolder.ToString("0000000") : archive.ToString("0000000");
+                string pngPath = Path.Combine(WorldMaps.texturePath, archiveFolder.ToString(), recordArchive + "_" + record + "-" + frame + ".png");
+                if (!File.Exists(pngPath))
+                    break;
+                Texture2D texture = new Texture2D(1, 1);
+                ImageConversion.LoadImage(texture, File.ReadAllBytes(pngPath));
+                texture.filterMode = FilterMode.Point;
+                albedoTextures.Add(texture);
+            }
+            if (albedoTextures.Count == 0)
+                return null;
+
+            float width = albedoTextures[0].width;
+            float height = albedoTextures[0].height;
+            float scaleX = 1f;
+            float scaleY = 1f;
+            if (textureFile.Size != null && textureFile.Size.Length >= (record + 1) * 2)
+            {
+                width = textureFile.Size[record * 2];
+                height = textureFile.Size[record * 2 + 1];
+            }
+            if (textureFile.Scale != null && textureFile.Scale.Length >= (record + 1) * 2)
+            {
+                scaleX = textureFile.Scale[record * 2];
+                scaleY = textureFile.Scale[record * 2 + 1];
+            }
+            else if (textureFile.Scale != null && textureFile.Scale.Length >= 2)
+            {
+                scaleX = textureFile.Scale[0];
+                scaleY = textureFile.Scale[1];
+            }
+            size = new Vector2(width * scaleX, height * scaleY) * MeshReader.GlobalScale;
+
+            bool isEmissive = textureFile.isEmissive;
+            Material material = MakeBillboardMaterial(null);
+            material.SetTexture(Uniforms.MainTex, albedoTextures[0]);
+            material.SetTexture(Uniforms.EmissionMap, isEmissive ? albedoTextures[0] : null);
+            ToggleEmission(material, isEmissive);
+
+            summary.Rect = new Rect(0f, 0f, 1f, 1f);
+            summary.ImportedTextures.HasImportedTextures = true;
+            summary.ImportedTextures.FrameCount = albedoTextures.Count;
+            summary.ImportedTextures.IsEmissive = isEmissive;
+            summary.ImportedTextures.Albedo = albedoTextures;
+            summary.ImportedTextures.Emission = isEmissive ? new List<Texture2D>(albedoTextures) : null;
+            return material;
+        }
+
+        /// <summary>
         /// Gets a custom material for a mobile billboard with textures and configuration imported from mods.
         /// </summary>
         /// <param name="archive">Archive index.</param>

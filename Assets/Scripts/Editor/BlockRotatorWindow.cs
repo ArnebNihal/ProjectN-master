@@ -4812,12 +4812,48 @@ namespace BlockRotator
 
         public static GovernmentType GetGovernmentType(ulong mapId)
         {
-            int x = (int)mapId % MAXXCOORD;
-            int y = (int)mapId / MAXXCOORD;
-            // Debug.Log("x: " + x + ", y: " + y + ", regionIndex: " + PoliticInfo.ConvertMapPixelToRegionIndex(x, y) + ", region name: " + WorldInfo.WorldSetting.RegionNames[PoliticInfo.ConvertMapPixelToRegionIndex(x, y)]);
-            FactionFile.FactionData region = FactionAtlas.FactionDictionary[FactionAtlas.FactionToId[ConvertFactionName(WorldInfo.WorldSetting.RegionNames[PoliticInfo.ConvertMapPixelToRegionIndex(x, y)])]];
-            int governmentType = (region.ruler + 1) / 2;
+            int x = (int)(mapId % MAXXCOORD);
+            int y = (int)(mapId / MAXXCOORD);
+            int regionIndex = PoliticInfo.ConvertMapPixelToRegionIndex(x, y);
+            if (WorldInfo.WorldSetting == null || WorldInfo.WorldSetting.RegionNames == null ||
+                regionIndex < 0 || regionIndex >= WorldInfo.WorldSetting.RegionNames.Length)
+                return GovernmentType.Kingdom;
+
+            int ruler = RegionManager.ResolveRegionRuler(regionIndex);
+            if (ruler == 0)
+                return GovernmentType.Kingdom;
+            int governmentType = (ruler + 1) / 2;
+            if (governmentType < (int)GovernmentType.Kingdom || governmentType > (int)GovernmentType.Empire)
+                return GovernmentType.Kingdom;
+
             return (GovernmentType)governmentType;
+        }
+
+        private static bool TryGetFactionByRegionName(string regionName, out FactionFile.FactionData region)
+        {
+            region = new FactionFile.FactionData();
+            if (string.IsNullOrEmpty(regionName))
+                return false;
+
+            string factionName = ConvertFactionName(regionName);
+            int factionId;
+            if (!FactionAtlas.FactionToId.TryGetValue(factionName, out factionId))
+                return false;
+
+            return FactionAtlas.FactionDictionary.TryGetValue(factionId, out region);
+        }
+
+        private static bool RegionInProvinceContains(int regionIndex, ProvinceNames province)
+        {
+            if (WorldInfo.WorldSetting == null || WorldInfo.WorldSetting.regionInProvince == null)
+                return false;
+
+            int provinceIndex = (int)province;
+            if (provinceIndex < 0 || provinceIndex >= WorldInfo.WorldSetting.regionInProvince.Length)
+                return false;
+
+            int[] regions = WorldInfo.WorldSetting.regionInProvince[provinceIndex];
+            return regions != null && Array.IndexOf(regions, regionIndex) >= 0;
         }
 
         public static int CountBorderNum(int regionInd)
@@ -4833,24 +4869,10 @@ namespace BlockRotator
 
         public static string ConvertFactionName(string name)
         {
-            switch (name)
-            {
-                case "Alik'r Desert":
-                    return "Alik'ra";
+            if (string.IsNullOrEmpty(name))
+                return name;
 
-                case "Dragontail Mountains":
-                    return "Dragontail";
-
-                case "Wrothgarian Mountains":
-                    return "Wrothgaria";
-
-                case "Orsinium Area":
-                    return "Orsinium";
-
-                default:
-                    break;
-            }
-            return name;
+            return MapEditor.RegionManager.ConvertRegionName(name);
         }
 
         public static string GetArchitecturalStyle(MapsFile.Climates climate)

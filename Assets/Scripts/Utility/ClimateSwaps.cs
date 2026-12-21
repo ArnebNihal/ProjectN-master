@@ -105,7 +105,47 @@ namespace DaggerfallWorkshop.Utility
                     climateIndex += (int)DFLocation.ClimateWeather.Winter;
             }
             
+            // Maquis custom archives are only partially supplied in this project. If a climate-swapped
+            // custom archive has no metadata/records, fall back to the classic archive instead of throwing.
+            if (climateIndex >= 1100 && climateIndex < 1200 && climateIndex != archive &&
+                !CustomTextureArchiveExists(climateIndex))
+            {
+                return archive;
+            }
+
             return climateIndex;
+        }
+
+        private static bool CustomTextureArchiveExists(int archive)
+        {
+            try
+            {
+                string texturePath = TextureReader.TexturePath;
+                if (string.IsNullOrEmpty(texturePath))
+                    return true;
+                string padded = archive.ToString("0000000");
+                if (File.Exists(Path.Combine(texturePath, padded + ".json")))
+                    return true;
+                if (Directory.Exists(Path.Combine(texturePath, archive.ToString())))
+                    return true;
+                string textureFile = Path.Combine(texturePath, "TEXTURE." + padded);
+                if (!File.Exists(textureFile))
+                    return false;
+                using (StreamReader reader = new StreamReader(textureFile))
+                {
+                    int ch;
+                    while ((ch = reader.Read()) >= 0)
+                    {
+                        if (!char.IsWhiteSpace((char)ch))
+                            return ch == '{';
+                    }
+                }
+            }
+            catch
+            {
+                return true;
+            }
+            return false;
         }
 
         /// <summary>

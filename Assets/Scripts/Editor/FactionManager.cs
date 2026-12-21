@@ -56,10 +56,22 @@ namespace MapEditor
                 currentFactionIndex = 0;
             }
             
-            if (currentFactionIndex != oldFactionIndex)
+            if ((factionType != oldFactionType || currentFactionIndex != oldFactionIndex) &&
+                currentFactionIndex >= 0 && currentFactionIndex < factionNames[factionType].Length)
             {
-                factionId = FactionAtlas.FactionToId[factionNames[factionType][currentFactionIndex]];
-                factionData = FactionAtlas.FactionDictionary[factionId];
+                FactionFile.FactionData selectedFaction;
+                if (TryGetFactionData(factionNames[factionType][currentFactionIndex], out selectedFaction))
+                {
+                    factionId = selectedFaction.id;
+                    factionData = selectedFaction;
+                }
+                else
+                {
+                    Debug.LogWarning("Faction Manager: could not resolve faction '" + factionNames[factionType][currentFactionIndex] + "'.");
+                    factionId = 0;
+                    factionData = new FactionFile.FactionData();
+                    factionData.id = 0;
+                }
             }
 
             GUILayout.Space(20.0f);
@@ -84,7 +96,11 @@ namespace MapEditor
             parentSwapType = EditorGUILayout.Popup("Change: ", parentSwapType, factionTypeNames, GUILayout.MaxWidth(300.0f));
             parentSwapIndex = EditorGUILayout.Popup("", parentSwapIndex, factionNames[parentSwapType], GUILayout.MaxWidth(300.0f));
             if (parentSwapType >= 0 && parentSwapIndex >= 0 && GUILayout.Button("Set", GUILayout.MaxWidth(30.0f)))
-                factionData.parent = FactionAtlas.FactionToId[ConvertFactionName(factionNames[parentSwapType][parentSwapIndex])];
+            {
+                int setFactionId;
+                if (TryGetFactionId(factionNames[parentSwapType][parentSwapIndex], out setFactionId))
+                    factionData.parent = setFactionId;
+            }
             EditorGUILayout.EndHorizontal();
 
             EditorGUILayout.LabelField("Type: ", ((FactionFile.FactionTypes)factionData.type).ToString());
@@ -98,7 +114,9 @@ namespace MapEditor
                 EditorGUILayout.LabelField("Region: ", "", GUILayout.MaxWidth(120.0f));
                 if (GUILayout.Button(WorldInfo.WorldSetting.RegionNames[factionData.region], GUILayout.MaxWidth(250.0f)))
                 {
-                    factionData = FactionAtlas.FactionDictionary[FactionAtlas.FactionToId[WorldInfo.WorldSetting.RegionNames[factionData.region]]];
+                    FactionFile.FactionData regionFaction;
+                    if (TryGetFactionData(WorldInfo.WorldSetting.RegionNames[factionData.region], out regionFaction))
+                        factionData = regionFaction;
                 }
             }
             else 
@@ -112,7 +130,11 @@ namespace MapEditor
 
             regionSwapIndex = EditorGUILayout.Popup("Change: ", regionSwapIndex, factionNames[(int)FactionFile.FactionTypes.Province], GUILayout.MaxWidth(300.0f));
             if (regionSwapIndex >= 0 && GUILayout.Button("Set", GUILayout.MaxWidth(30.0f)))
-                factionData.region = FactionAtlas.FactionDictionary[FactionAtlas.FactionToId[ConvertFactionName(factionNames[(int)FactionFile.FactionTypes.Province][regionSwapIndex])]].region;
+            {
+                FactionFile.FactionData regionFaction;
+                if (TryGetFactionData(factionNames[(int)FactionFile.FactionTypes.Province][regionSwapIndex], out regionFaction))
+                    factionData.region = regionFaction.region;
+            }
             EditorGUILayout.EndHorizontal();
 
             factionData.power = EditorGUILayout.IntField("Power: ", factionData.power, GUILayout.MaxWidth(200.0f));
@@ -148,7 +170,11 @@ namespace MapEditor
             ally1SwapType = EditorGUILayout.Popup("Change: ", ally1SwapType, factionTypeNames, GUILayout.MaxWidth(300.0f));
             ally1SwapIndex = EditorGUILayout.Popup("", ally1SwapIndex, factionNames[ally1SwapType], GUILayout.MaxWidth(300.0f));
             if (ally1SwapType >= 0 && ally1SwapIndex >= 0 && GUILayout.Button("Set", GUILayout.MaxWidth(30.0f)))
-                factionData.ally1 = FactionAtlas.FactionToId[ConvertFactionName(factionNames[ally1SwapType][ally1SwapIndex])];
+            {
+                int setFactionId;
+                if (TryGetFactionId(factionNames[ally1SwapType][ally1SwapIndex], out setFactionId))
+                    factionData.ally1 = setFactionId;
+            }
             EditorGUILayout.EndHorizontal();
 
             EditorGUILayout.BeginHorizontal();
@@ -165,7 +191,11 @@ namespace MapEditor
             ally2SwapType = EditorGUILayout.Popup("Change: ", ally2SwapType, factionTypeNames, GUILayout.MaxWidth(300.0f));
             ally2SwapIndex = EditorGUILayout.Popup("", ally2SwapIndex, factionNames[ally2SwapType], GUILayout.MaxWidth(300.0f));
             if (ally2SwapType >= 0 && ally2SwapIndex >= 0 && GUILayout.Button("Set", GUILayout.MaxWidth(30.0f)))
-                factionData.ally2 = FactionAtlas.FactionToId[ConvertFactionName(factionNames[ally2SwapType][ally2SwapIndex])];
+            {
+                int setFactionId;
+                if (TryGetFactionId(factionNames[ally2SwapType][ally2SwapIndex], out setFactionId))
+                    factionData.ally2 = setFactionId;
+            }
             EditorGUILayout.EndHorizontal();
 
             EditorGUILayout.BeginHorizontal();
@@ -182,7 +212,11 @@ namespace MapEditor
             ally3SwapType = EditorGUILayout.Popup("Change: ", ally3SwapType, factionTypeNames, GUILayout.MaxWidth(300.0f));
             ally3SwapIndex = EditorGUILayout.Popup("", ally3SwapIndex, factionNames[ally3SwapType], GUILayout.MaxWidth(300.0f));
             if (ally3SwapType >= 0 && ally3SwapIndex >= 0 && GUILayout.Button("Set", GUILayout.MaxWidth(30.0f)))
-                factionData.ally3 = FactionAtlas.FactionToId[ConvertFactionName(factionNames[ally3SwapType][ally3SwapIndex])];
+            {
+                int setFactionId;
+                if (TryGetFactionId(factionNames[ally3SwapType][ally3SwapIndex], out setFactionId))
+                    factionData.ally3 = setFactionId;
+            }
             EditorGUILayout.EndHorizontal();
 
             EditorGUILayout.BeginHorizontal();
@@ -199,7 +233,11 @@ namespace MapEditor
             enemy1SwapType = EditorGUILayout.Popup("Change: ", enemy1SwapType, factionTypeNames, GUILayout.MaxWidth(300.0f));
             enemy1SwapIndex = EditorGUILayout.Popup("", enemy1SwapIndex, factionNames[enemy1SwapType], GUILayout.MaxWidth(300.0f));
             if (enemy1SwapType >= 0 && enemy1SwapIndex >= 0 && GUILayout.Button("Set", GUILayout.MaxWidth(30.0f)))
-                factionData.enemy1 = FactionAtlas.FactionToId[ConvertFactionName(factionNames[enemy1SwapType][enemy1SwapIndex])];
+            {
+                int setFactionId;
+                if (TryGetFactionId(factionNames[enemy1SwapType][enemy1SwapIndex], out setFactionId))
+                    factionData.enemy1 = setFactionId;
+            }
             EditorGUILayout.EndHorizontal();
 
             EditorGUILayout.BeginHorizontal();
@@ -216,7 +254,11 @@ namespace MapEditor
             enemy2SwapType = EditorGUILayout.Popup("Change: ", enemy2SwapType, factionTypeNames, GUILayout.MaxWidth(300.0f));
             enemy2SwapIndex = EditorGUILayout.Popup("", enemy2SwapIndex, factionNames[enemy2SwapType], GUILayout.MaxWidth(300.0f));
             if (enemy2SwapType >= 0 && enemy2SwapIndex >= 0 && GUILayout.Button("Set", GUILayout.MaxWidth(30.0f)))
-                factionData.enemy2 = FactionAtlas.FactionToId[ConvertFactionName(factionNames[enemy2SwapType][enemy2SwapIndex])];
+            {
+                int setFactionId;
+                if (TryGetFactionId(factionNames[enemy2SwapType][enemy2SwapIndex], out setFactionId))
+                    factionData.enemy2 = setFactionId;
+            }
             EditorGUILayout.EndHorizontal();
 
             EditorGUILayout.BeginHorizontal();
@@ -233,7 +275,11 @@ namespace MapEditor
             enemy3SwapType = EditorGUILayout.Popup("Change: ", enemy3SwapType, factionTypeNames, GUILayout.MaxWidth(300.0f));
             enemy3SwapIndex = EditorGUILayout.Popup("", enemy3SwapIndex, factionNames[enemy3SwapType], GUILayout.MaxWidth(300.0f));
             if (enemy3SwapType >= 0 && enemy3SwapIndex >= 0 && GUILayout.Button("Set", GUILayout.MaxWidth(30.0f)))
-                factionData.enemy3 = FactionAtlas.FactionToId[ConvertFactionName(factionNames[enemy3SwapType][enemy3SwapIndex])];
+            {
+                int setFactionId;
+                if (TryGetFactionId(factionNames[enemy3SwapType][enemy3SwapIndex], out setFactionId))
+                    factionData.enemy3 = setFactionId;
+            }
             EditorGUILayout.EndHorizontal();
 
             EditorGUILayout.LabelField("Face: ", (factionData.face).ToString());
@@ -514,28 +560,38 @@ namespace MapEditor
 
         protected string ConvertFactionName(string name)
         {
-            switch (name)
-            {
-                case "Alik'r Desert":
-                    return "Alik'ra";
-                    break;
+            if (string.IsNullOrEmpty(name))
+                return name;
 
-                case "Dragontail Mountains":
-                    return "Dragontail";
-                    break;
+            return RegionManager.ConvertRegionName(name);
+        }
 
-                case "Wrothgarian Mountains":
-                    return "Wrothgaria";
-                    break;
+        protected static bool TryGetFactionId(string name, out int id)
+        {
+            id = 0;
+            if (string.IsNullOrEmpty(name))
+                return false;
 
-                case "Orsinium Area":
-                    return "Orsinium";
-                    break;
+            if (FactionAtlas.FactionToId.TryGetValue(name, out id))
+                return true;
 
-                default:
-                    break;
-            }
-            return name;
+            string convertedName = RegionManager.ConvertRegionName(name);
+            if (!string.Equals(convertedName, name, StringComparison.Ordinal) &&
+                FactionAtlas.FactionToId.TryGetValue(convertedName, out id))
+                return true;
+
+            id = 0;
+            return false;
+        }
+
+        protected static bool TryGetFactionData(string name, out FactionFile.FactionData data)
+        {
+            data = new FactionFile.FactionData();
+            int id;
+            if (!TryGetFactionId(name, out id))
+                return false;
+
+            return FactionAtlas.FactionDictionary.TryGetValue(id, out data);
         }
     }
 }
