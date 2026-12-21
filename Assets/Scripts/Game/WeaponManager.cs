@@ -537,13 +537,16 @@ namespace DaggerfallWorkshop.Game
 
                     // Calculate damage
                     int animTime = (int)(ScreenWeapon.GetAnimTime() * 1000);    // Get animation time, converted to ms.
-                    bool isEnemyFacingAwayFromPlayer = entityMobileUnit.IsBackFacing &&
+                    bool isEnemyFacingAwayFromPlayer = entityMobileUnit != null && entityMobileUnit.IsBackFacing &&
                         entityMobileUnit.EnemyState != MobileStates.SeducerTransform1 &&
                         entityMobileUnit.EnemyState != MobileStates.SeducerTransform2;
                     int damage = 0;
-                    if (strikingWeapon.GetWeaponSkillID() != DFCareer.Skills.Archery)
-                        FormulaHelper.CalculateAttackDamage(playerEntity, enemyEntity, isEnemyFacingAwayFromPlayer, animTime, strikingWeapon);
-                    else FormulaHelper.CalculateAttackDamage(playerEntity, enemyEntity, isEnemyFacingAwayFromPlayer, animTime, strikingWeapon, playerEntity.Quiver);
+                    if (strikingWeapon != null && strikingWeapon.GetWeaponSkillID() != DFCareer.Skills.Archery)
+                        damage = FormulaHelper.CalculateAttackDamage(playerEntity, enemyEntity, isEnemyFacingAwayFromPlayer, animTime, strikingWeapon);
+                    else if (strikingWeapon != null)
+                        damage = FormulaHelper.CalculateAttackDamage(playerEntity, enemyEntity, isEnemyFacingAwayFromPlayer, animTime, strikingWeapon, playerEntity.Quiver);
+                    else
+                        damage = FormulaHelper.CalculateAttackDamage(playerEntity, enemyEntity, isEnemyFacingAwayFromPlayer, animTime, null);
 
                     // Break any "normal power" concealment effects on player
                     if (playerEntity.IsMagicallyConcealedNormalPower && damage > 0)
@@ -560,10 +563,13 @@ namespace DaggerfallWorkshop.Game
                     // Play hit sound and trigger blood splash at hit point
                     if (damage > 0)
                     {
-                        if (usingRightHand)
-                            enemySounds.PlayHitSound(currentRightHandWeapon);
-                        else
-                            enemySounds.PlayHitSound(currentLeftHandWeapon);
+                        if (enemySounds)
+                        {
+                            if (usingRightHand)
+                                enemySounds.PlayHitSound(currentRightHandWeapon);
+                            else
+                                enemySounds.PlayHitSound(currentLeftHandWeapon);
+                        }
 
                         EnemyBlood blood = hitTransform.GetComponent<EnemyBlood>();
                         if (blood)
