@@ -343,10 +343,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             identifyFlashColor = new Color32(colors.GetRed(244), colors.GetGreen(244), colors.GetBlue(244), 255); // (R163, G39, B15)
 
-            // Add region label
-            regionLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(0, 2), string.Empty, NativePanel);
-            regionLabel.HorizontalAlignment = HorizontalAlignment.Center;
-
             // Handle clicks
             NativePanel.OnMouseClick += ClickHandler;
 
@@ -387,6 +383,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // Overlay for the region panel
             identifyOverlayPanel = DaggerfallUI.AddPanel(regionTextureOverlayPanelRect, NativePanel);
             identifyOverlayPanel.Enabled = true;
+
+            // Add region/coordinate label last so it renders above the map overlays and
+            // location markers, like the bottom HUD buttons.
+            regionLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(0, 2), string.Empty, NativePanel);
+            regionLabel.HorizontalAlignment = HorizontalAlignment.Center;
 
             // Borders around the region maps
             // borderTexture = DaggerfallUI.GetTextureFromImg(regionBorderImgName);
