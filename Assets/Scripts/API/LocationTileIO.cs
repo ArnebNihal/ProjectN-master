@@ -341,6 +341,7 @@ namespace DaggerfallConnect.Arena2
                         summary.LocationType = entry.MapTable.LocationType;
                         summary.DungeonType = entry.MapTable.DungeonType;
                         summary.Discovered = entry.MapTable.Discovered;
+                        summary.Name = !string.IsNullOrEmpty(entry.Name) ? entry.Name : entry.Location.Name;
                         generatedIndex[entry.MapTable.MapId.ToString()] = summary;
                     }
                 }

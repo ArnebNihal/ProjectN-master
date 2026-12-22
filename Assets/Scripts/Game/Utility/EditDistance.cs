@@ -1,5 +1,3 @@
-#define DEBUG_SHOW_EDITDISTANCE_TIMES
-
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -15,9 +13,19 @@ namespace DaggerfallWorkshop.Game.Utility
         private readonly Func<string, int, float> seek_cost;
         private readonly Func<string, int, float> trim_cost;
 
+        private sealed class DictionaryEntry
+        {
+            public string Canonical;
+            public float[] SeekCosts;
+            public float[] TrimCosts;
+        }
+
         // key: display string
-        // value: canonized string
-        private SortedDictionary<String, String> dictionary;
+        private Dictionary<string, DictionaryEntry> dictionary;
+
+        // Reused DP rows to avoid per-candidate array allocations.
+        private float[] rowBuffer;
+        private float[] futureRowBuffer;
 
         private class InternalMatchResult : IComparable<InternalMatchResult>
         {
@@ -67,31 +75,97 @@ namespace DaggerfallWorkshop.Game.Utility
 
         public void SetDictionary(String[] dictionary)
         {
-            SetDictionary(new List<String>(dictionary));
+            if (dictionary == null)
+            {
+                this.dictionary = new Dictionary<string, DictionaryEntry>();
+                return;
+            }
+            this.dictionary = new Dictionary<string, DictionaryEntry>(dictionary.Length);
+            foreach (string s in dictionary)
+            {
+                if (s == null)
+                    continue;
+                DictionaryEntry entry = CreateDictionaryEntry(s);
+                // Silently deduplicates keys, whereas Add() would throw an exception
+                this.dictionary[s] = entry;
+            }
         }
 
         public void SetDictionary(List<String> dictionary)
         {
-            this.dictionary = new SortedDictionary<string, string>();
+            if (dictionary == null)
+            {
+                this.dictionary = new Dictionary<string, DictionaryEntry>();
+                return;
+            }
+            this.dictionary = new Dictionary<string, DictionaryEntry>(dictionary.Count);
             foreach (string s in dictionary)
             {
+                if (s == null)
+                    continue;
+                DictionaryEntry entry = CreateDictionaryEntry(s);
                 // Silently deduplicates keys, whereas Add() would throw an exception
-                this.dictionary[s] = canonize_string(s);
+                this.dictionary[s] = entry;
             }
+        }
+
+        private DictionaryEntry CreateDictionaryEntry(string s)
+        {
+            string canonical = canonize_string(s);
+            DictionaryEntry entry = new DictionaryEntry();
+            entry.Canonical = canonical;
+            entry.SeekCosts = ComputeSeekCosts(canonical);
+            entry.TrimCosts = ComputeTrimCosts(canonical);
+            return entry;
+        }
+
+        protected virtual float[] ComputeSeekCosts(string canonical)
+        {
+            float[] costs = new float[canonical.Length + 1];
+            for (int j = 0; j <= canonical.Length; j++)
+                costs[j] = seek_cost(canonical, j);
+            return costs;
+        }
+
+        protected virtual float[] ComputeTrimCosts(string canonical)
+        {
+            float[] costs = new float[canonical.Length + 1];
+            for (int j = 0; j <= canonical.Length; j++)
+                costs[j] = trim_cost(canonical, j);
+            return costs;
         }
 
         public float GetDistance(string s1, string s2, float upperBound = float.PositiveInfinity)
         {
+            float[] seekCosts = new float[s2.Length + 1];
+            float[] trimCosts = new float[s2.Length + 1];
+            for (int j = 0; j <= s2.Length; j++)
+            {
+                seekCosts[j] = seek_cost(s2, j);
+                trimCosts[j] = trim_cost(s2, j);
+            }
+            return GetDistance(s1, s2, seekCosts, trimCosts, upperBound);
+        }
+
+        private float GetDistance(string s1, string s2, float[] seekCosts, float[] trimCosts, float upperBound)
+        {
             int l1 = s1.Length;
             int l2 = s2.Length;
 
-            float[] row = new float[l2 + 1];
+            if (rowBuffer == null || rowBuffer.Length < l2 + 1)
+            {
+                int capacity = Math.Max(l2 + 1, 64);
+                rowBuffer = new float[capacity];
+                futureRowBuffer = new float[capacity];
+            }
+
+            float[] row = rowBuffer;
+            float[] future_row = futureRowBuffer;
+
             for (int j = 0; j <= l2; j++)
-                row[j] = seek_cost(s2, j);
+                row[j] = seekCosts[j];
 
             // row[j] is the distance between the empty string (0th prefix of s1) and the jth prefix of s2
-
-            float[] future_row = new float[l2 + 1];
 
             for (int i = 0; i < l1; i++)
             {
@@ -137,10 +211,13 @@ namespace DaggerfallWorkshop.Game.Utility
             float min = float.MaxValue;
             for (int j = 0; j <= l2; j++)
             {
-                float cost = row[j] + trim_cost(s2, j);
+                float cost = row[j] + trimCosts[j];
                 if (cost < min)
                     min = cost;
             }
+
+            rowBuffer = row;
+            futureRowBuffer = future_row;
             return min;
         }
 
@@ -222,18 +299,16 @@ namespace DaggerfallWorkshop.Game.Utility
 
         public DistanceMatch[] FindBestMatches(string needle, int ntop)
         {
-#if DEBUG_SHOW_EDITDISTANCE_TIMES
-            // Start timing
-            System.Diagnostics.Stopwatch stopwatch = System.Diagnostics.Stopwatch.StartNew();
-            long startTime = stopwatch.ElapsedMilliseconds;
-#endif
+            if (dictionary == null || dictionary.Count == 0)
+                return new DistanceMatch[0];
 
             string canonized_needle = canonize_string(needle);
             PriorityQueue<InternalMatchResult> kept = new PriorityQueue<InternalMatchResult>();
             float worseKeptDistance = float.PositiveInfinity;
-            foreach (KeyValuePair<String, String> kv in dictionary)
+            foreach (KeyValuePair<string, DictionaryEntry> kv in dictionary)
             {
-                float answer_distance = GetDistance(canonized_needle, kv.Value, worseKeptDistance);
+                DictionaryEntry entry = kv.Value;
+                float answer_distance = GetDistance(canonized_needle, entry.Canonical, entry.SeekCosts, entry.TrimCosts, worseKeptDistance);
                 if (answer_distance < worseKeptDistance)
                 {
                     kept.Enqueue(new InternalMatchResult(kv.Key, answer_distance, GetRelevance(answer_distance)));
@@ -250,12 +325,6 @@ namespace DaggerfallWorkshop.Game.Utility
             DistanceMatch[] result = new DistanceMatch[kept.Count()];
             for (int i = kept.Count(); i-- > 0; )
                 result[i] = kept.Dequeue().GetMatchResult();
-
-#if DEBUG_SHOW_EDITDISTANCE_TIMES
-            // Show timer
-            long totalTime = stopwatch.ElapsedMilliseconds - startTime;
-            DaggerfallUnity.LogMessage(string.Format("Time to findBestMatches {0}: {1}ms", needle, totalTime), true);
-#endif
             return result;
         }
     }

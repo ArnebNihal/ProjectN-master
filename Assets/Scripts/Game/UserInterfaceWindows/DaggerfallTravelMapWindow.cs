@@ -117,6 +117,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected string[] globalSearchNames;
         protected readonly Dictionary<string, int> globalSearchNameLookup = new Dictionary<string, int>();
         protected readonly List<GlobalSearchLocation> globalSearchLocations = new List<GlobalSearchLocation>();
+        protected readonly Dictionary<string, MapSummary> lastPickerSummaries = new Dictionary<string, MapSummary>();
+        protected bool globalSearchDictionaryBuilt;
 
         // View state. mapScale is world pixels per screen pixel.
         protected float mapScale = 0.5f;
@@ -439,6 +441,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             gotoPlace = null;
             distanceRegionName = null;
             distance = null;
+            globalSearchDictionaryBuilt = false;
+            lastPickerSummaries.Clear();
         }
 
         public override void Update()
@@ -1323,38 +1327,52 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 if (tileX < 0 || tileY < 0 || tileX >= MapsFile.TileX || tileY >= MapsFile.TileY)
                     continue;
 
-                TravelMapTileData tile = GetTileData(tileX, tileY);
-                if (tile.Region.MapNames == null || tile.Region.MapTable == null)
-                    continue;
+                MapSummary summary;
+                string searchName;
 
-                int index = entry.MapIndex;
-                if (index < 0 || index >= tile.Region.MapNames.Length || index >= tile.Region.MapTable.Length ||
-                    tile.Region.MapTable[index].MapId != entry.ID)
+                if (!string.IsNullOrEmpty(entry.Name))
                 {
-                    if (tile.Region.MapIdLookup == null || !tile.Region.MapIdLookup.TryGetValue(entry.ID, out index))
+                    // Fast path: name and region metadata are precomputed in mapDictOld.json.
+                    summary = entry;
+                    searchName = entry.Name;
+                }
+                else
+                {
+                    // Fallback for older indexes without Name metadata.
+                    TravelMapTileData tile = GetTileData(tileX, tileY);
+                    if (tile.Region.MapNames == null || tile.Region.MapTable == null)
                         continue;
-                    if (index < 0 || index >= tile.Region.MapNames.Length || index >= tile.Region.MapTable.Length)
+
+                    int index = entry.MapIndex;
+                    if (index < 0 || index >= tile.Region.MapNames.Length || index >= tile.Region.MapTable.Length ||
+                        tile.Region.MapTable[index].MapId != entry.ID)
+                    {
+                        if (tile.Region.MapIdLookup == null || !tile.Region.MapIdLookup.TryGetValue(entry.ID, out index))
+                            continue;
+                        if (index < 0 || index >= tile.Region.MapNames.Length || index >= tile.Region.MapTable.Length)
+                            continue;
+                    }
+
+                    DFRegion.RegionMapTable table = tile.Region.MapTable[index];
+                    DFPosition pos = MapsFile.GetPixelFromPixelID(table.MapId);
+                    if (!HasLocation(pos.X, pos.Y, out summary))
                         continue;
+
+                    searchName = table.MapId != 0 ? TextManager.Instance.GetLocalizedLocationName(table.MapId, tile.Region.MapNames[index]) : null;
+                    if (string.IsNullOrEmpty(searchName))
+                        searchName = tile.Region.MapNames[index];
                 }
 
-                DFRegion.RegionMapTable table = tile.Region.MapTable[index];
-                DFPosition pos = MapsFile.GetPixelFromPixelID(table.MapId);
-                MapSummary summary;
-                if (!HasLocation(pos.X, pos.Y, out summary))
+                if (string.IsNullOrEmpty(searchName) || !seenNames.Add(searchName))
                     continue;
 
-                string localizedName = TextManager.Instance.GetLocalizedLocationName(table.MapId, tile.Region.MapNames[index]);
-                if (string.IsNullOrEmpty(localizedName))
-                    localizedName = tile.Region.MapNames[index];
-                if (!seenNames.Add(localizedName))
-                    continue;
-
-                globalSearchNameLookup.Add(localizedName, globalSearchLocations.Count);
-                globalSearchLocations.Add(new GlobalSearchLocation { Name = localizedName, Summary = summary });
-                names.Add(localizedName);
+                globalSearchNameLookup.Add(searchName, globalSearchLocations.Count);
+                globalSearchLocations.Add(new GlobalSearchLocation { Name = searchName, Summary = summary });
+                names.Add(searchName);
             }
 
             globalSearchNames = names.ToArray();
+            globalSearchDictionaryBuilt = false;
         }
 
         protected virtual bool IsLocationDiscoveredFast(MapSummary summary)
@@ -2093,13 +2111,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 distanceRegionName = "__global__";
                 distance = DaggerfallDistance.GetDistance();
+                globalSearchDictionaryBuilt = false;
             }
-            distance.SetDictionary(globalSearchNames);
+            if (!globalSearchDictionaryBuilt)
+            {
+                distance.SetDictionary(globalSearchNames);
+                globalSearchDictionaryBuilt = true;
+            }
 
             DistanceMatch[] bestMatches = distance.FindBestMatches(name, maxMatchingResults);
 
             // Check if selected locations actually exist/are visible
             MatchesCutOff cutoff = null;
+            lastPickerSummaries.Clear();
 
             foreach (DistanceMatch match in bestMatches)
             {
@@ -2127,6 +2151,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         break;
                 }
                 matching.Add(match);
+                if (!lastPickerSummaries.ContainsKey(match.text))
+                    lastPickerSummaries.Add(match.text, findLocationSummary);
             }
 
             return matching.Count > 0;
@@ -2174,7 +2200,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         public void HandleLocationPickEvent(int index, string locationName)
         {
+            MapSummary pickedSummary;
+            bool hasPickedSummary = lastPickerSummaries.TryGetValue(locationName, out pickedSummary);
             CloseWindow();
+            if (hasPickedSummary)
+            {
+                locationSummary = pickedSummary;
+                locationSelected = true;
+                findingLocation = true;
+                StartIdentify();
+                UpdateCrosshair();
+                return;
+            }
             HandleLocationFindEvent(null, locationName);
         }
 

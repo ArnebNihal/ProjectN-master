@@ -644,6 +644,7 @@ namespace DaggerfallConnect.Arena2
         public DFRegion.LocationTypes LocationType;
         public DFRegion.DungeonTypes DungeonType;
         public bool Discovered;
+        public string Name;               // Canonical/generated location name for lightweight global search
     }
 
     public class ClimateData

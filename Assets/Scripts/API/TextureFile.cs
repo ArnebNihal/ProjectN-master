@@ -634,11 +634,9 @@ namespace DaggerfallConnect.Arena2
             string recordPath = null;
             for (int i = 0; i < candidatePaths.Length; i++)
             {
-                if (File.Exists(candidatePaths[i]))
-                {
-                    recordPath = candidatePaths[i];
+                recordPath = ResolveLooseFilePath(candidatePaths[i]);
+                if (recordPath != null)
                     break;
-                }
             }
             if (recordPath == null)
                 throw new FileNotFoundException("Custom texture record not found for archive " + archive + " record " + record + " frame " + frame + ".", candidatePaths[0]);
@@ -669,6 +667,49 @@ namespace DaggerfallConnect.Arena2
             result.Palette = Palette;
 
             return result;
+        }
+
+        /// <summary>
+        /// Resolves a loose texture path on case-sensitive filesystems, allowing .png/.PNG variants
+        /// and case-insensitive filenames within the same directory.
+        /// </summary>
+        public static string ResolveLooseFilePath(string path)
+        {
+            if (string.IsNullOrEmpty(path))
+                return null;
+            if (File.Exists(path))
+                return path;
+
+            string extension = Path.GetExtension(path);
+            if (!string.IsNullOrEmpty(extension))
+            {
+                string stem = path.Substring(0, path.Length - extension.Length);
+                string upper = stem + extension.ToUpperInvariant();
+                if (File.Exists(upper))
+                    return upper;
+                string lower = stem + extension.ToLowerInvariant();
+                if (File.Exists(lower))
+                    return lower;
+            }
+
+            try
+            {
+                string directory = Path.GetDirectoryName(path);
+                string fileName = Path.GetFileName(path);
+                if (!string.IsNullOrEmpty(directory) && Directory.Exists(directory))
+                {
+                    foreach (string candidate in Directory.EnumerateFiles(directory))
+                    {
+                        if (string.Equals(Path.GetFileName(candidate), fileName, StringComparison.OrdinalIgnoreCase))
+                            return candidate;
+                    }
+                }
+            }
+            catch
+            {
+                // Fall through and treat the path as missing.
+            }
+            return null;
         }
 
         private static bool IsJsonFile(string path)

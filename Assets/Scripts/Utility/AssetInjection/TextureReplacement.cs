@@ -581,7 +581,7 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
             string fileName = TextureFile.IndexToFileName(archiveFolder);
             CustomMobileTextures textureFile;
             if (!LoadCustomMobileTexture(Path.Combine(WorldMaps.texturePath, fileName), out textureFile))
-                return null;
+                return TryGetLooseStaticBillboardMaterial(archiveFolder, archive, record, ref summary, out size);
             if (record < 0)
                 return null;
 
@@ -594,9 +594,8 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
             List<Texture2D> albedoTextures = new List<Texture2D>();
             for (int frame = 0; frame < frameCount; frame++)
             {
-                string recordArchive = (isMobileNPC && record != 0 && record != 5) ? archiveFolder.ToString("0000000") : archive.ToString("0000000");
-                string pngPath = Path.Combine(WorldMaps.texturePath, archiveFolder.ToString(), recordArchive + "_" + record + "-" + frame + ".png");
-                if (!File.Exists(pngPath))
+                string pngPath = ResolveCustomMobileFramePath(archiveFolder, archive, isMobileNPC, record, frame);
+                if (pngPath == null)
                     break;
                 Texture2D texture = new Texture2D(1, 1);
                 ImageConversion.LoadImage(texture, File.ReadAllBytes(pngPath));
@@ -604,7 +603,7 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
                 albedoTextures.Add(texture);
             }
             if (albedoTextures.Count == 0)
-                return null;
+                return TryGetLooseStaticBillboardMaterial(archiveFolder, archive, record, ref summary, out size);
 
             float width = albedoTextures[0].width;
             float height = albedoTextures[0].height;
@@ -639,6 +638,63 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
             summary.ImportedTextures.IsEmissive = isEmissive;
             summary.ImportedTextures.Albedo = albedoTextures;
             summary.ImportedTextures.Emission = isEmissive ? new List<Texture2D>(albedoTextures) : null;
+            return material;
+        }
+
+        private static string ResolveCustomMobileFramePath(int archiveFolder, int archive, bool isMobileNPC, int record, int frame)
+        {
+            string folder = Path.Combine(WorldMaps.texturePath, archiveFolder.ToString());
+            string recordArchive = (isMobileNPC && record != 0 && record != 5) ? archiveFolder.ToString("0000000") : archive.ToString("0000000");
+            string fileName = recordArchive + "_" + record + "-" + frame + ".png";
+            string resolved = TextureFile.ResolveLooseFilePath(Path.Combine(folder, fileName));
+            if (resolved != null)
+                return resolved;
+
+            // Some mobile packs split face/guard records across sibling archive prefixes in the same folder
+            // (for example archive 230421 using 230401/230402 record 0/5 files). Reuse a matching sibling.
+            try
+            {
+                if (Directory.Exists(folder))
+                {
+                    string suffix = "_" + record + "-" + frame + ".png";
+                    foreach (string candidate in Directory.EnumerateFiles(folder))
+                    {
+                        string candidateName = Path.GetFileName(candidate);
+                        if (candidateName.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                            return candidate;
+                    }
+                }
+            }
+            catch
+            {
+                // Treat as missing below.
+            }
+            return null;
+        }
+
+        private static Material TryGetLooseStaticBillboardMaterial(int archiveFolder, int archive, int record, ref BillboardSummary summary, out Vector2 size)
+        {
+            size = Vector2.zero;
+            string pngPath = ResolveCustomMobileFramePath(archiveFolder, archive, archive >= 100000, record, 0);
+            if (pngPath == null)
+                return null;
+            Texture2D texture = new Texture2D(1, 1);
+            if (!ImageConversion.LoadImage(texture, File.ReadAllBytes(pngPath)))
+                return null;
+            texture.filterMode = FilterMode.Point;
+
+            size = new Vector2(texture.width, texture.height) * MeshReader.GlobalScale;
+            Material material = MakeBillboardMaterial(null);
+            material.SetTexture(Uniforms.MainTex, texture);
+            material.SetTexture(Uniforms.EmissionMap, null);
+            ToggleEmission(material, false);
+
+            summary.Rect = new Rect(0f, 0f, 1f, 1f);
+            summary.ImportedTextures.HasImportedTextures = true;
+            summary.ImportedTextures.IsEmissive = false;
+            summary.ImportedTextures.FrameCount = 1;
+            summary.ImportedTextures.Albedo = new List<Texture2D> { texture };
+            summary.ImportedTextures.Emission = null;
             return material;
         }
 
@@ -776,7 +832,9 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
             Material material = MakeBillboardMaterial(renderMode);
 
             string fileName = TextureFile.IndexToFileName(archive);
-            LoadCustomMobileTexture(Path.Combine(WorldMaps.texturePath, fileName), out CustomMobileTextures textureFile);
+            CustomMobileTextures textureFile;
+            if (!LoadCustomMobileTexture(Path.Combine(WorldMaps.texturePath, fileName), out textureFile))
+                return null;
             List<Texture2D[]> allAlbedo = new List<Texture2D[]>();
             List<Texture2D[]> allEmission = new List<Texture2D[]>();
 
@@ -787,22 +845,36 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
             if (isMobileNPC) archiveFolder = archive / 100 * 100;
             for (int rec = 0; rec < textureFile.Records; rec++)
             {
-                Texture2D[] currentAlbedo = new Texture2D[textureFile.Frames[rec]];
-                Texture2D[] currentEmissiveAlbedo = new Texture2D[textureFile.Frames[rec]];
+                int frameCount = textureFile.Frames[rec];
+                if (frameCount <= 0)
+                    frameCount = 1;
+                Texture2D[] currentAlbedo = new Texture2D[frameCount];
+                Texture2D[] currentEmissiveAlbedo = new Texture2D[frameCount];
 
-                for (int frame = 0; frame < textureFile.Frames[rec]; frame++)
+                for (int frame = 0; frame < frameCount; frame++)
                 {
-                    byte[] fileBytes;
-                    if (isMobileNPC && rec != 0 && rec != 5) fileBytes = File.ReadAllBytes(Path.Combine(WorldMaps.texturePath, archiveFolder.ToString(), archiveFolder.ToString("0000000") + "_" + rec + "-" + frame + ".png"));
-                    else fileBytes = File.ReadAllBytes(Path.Combine(WorldMaps.texturePath, archiveFolder.ToString(), archive.ToString("0000000") + "_" + rec + "-" + frame + ".png"));
+                    string albedoPath = ResolveCustomMobileFramePath(archiveFolder, archive, isMobileNPC, rec, frame);
+                    if (albedoPath == null)
+                    {
+                        if (frame == 0)
+                            return null;
+                        currentAlbedo[frame] = currentAlbedo[frame - 1];
+                        if (textureFile.isEmissive)
+                            currentEmissiveAlbedo[frame] = currentEmissiveAlbedo[frame - 1];
+                        continue;
+                    }
+                    byte[] fileBytes = File.ReadAllBytes(albedoPath);
                     currentAlbedo[frame] = new Texture2D(1, 1);
                     ImageConversion.LoadImage(currentAlbedo[frame], fileBytes);
                     currentAlbedo[frame].filterMode = FilterMode.Point;
                     if (textureFile.isEmissive)
                     {
-                        byte[] emissiveFileBytes = File.ReadAllBytes(Path.Combine(WorldMaps.texturePath, archiveFolder.ToString(), archive.ToString("0000000") + "_" + rec + "-" + frame + "_Emission.png"));
+                        string emissionPath = TextureFile.ResolveLooseFilePath(Path.Combine(WorldMaps.texturePath, archiveFolder.ToString(), archive.ToString("0000000") + "_" + rec + "-" + frame + "_Emission.png"));
+                        if (emissionPath == null)
+                            emissionPath = albedoPath;
+                        byte[] emissiveFileBytes = File.ReadAllBytes(emissionPath);
                         currentEmissiveAlbedo[frame] = new Texture2D(1, 1);
-                        ImageConversion.LoadImage(currentEmissiveAlbedo[frame], fileBytes);
+                        ImageConversion.LoadImage(currentEmissiveAlbedo[frame], emissiveFileBytes);
                         currentEmissiveAlbedo[frame].filterMode = FilterMode.Point;
                     }
                 }
@@ -835,7 +907,18 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
 
         public static bool LoadCustomMobileTexture(string path, out CustomMobileTextures textureData)
         {
-            textureData = JsonConvert.DeserializeObject<CustomMobileTextures>(File.ReadAllText(path));
+            textureData = default(CustomMobileTextures);
+            try
+            {
+                string resolvedPath = TextureFile.ResolveLooseFilePath(path);
+                if (resolvedPath == null)
+                    return false;
+                textureData = JsonConvert.DeserializeObject<CustomMobileTextures>(File.ReadAllText(resolvedPath));
+            }
+            catch
+            {
+                return false;
+            }
 
             if (textureData.Records <= 0)
                 return false;

@@ -287,6 +287,18 @@ namespace DaggerfallWorkshop
                     0,
                     false,
                     true);
+                if (material == null ||
+                    summary.AtlasIndices == null || summary.AtlasRects == null ||
+                    record < 0 || record >= summary.AtlasIndices.Length ||
+                    summary.AtlasIndices[record].startIndex < 0 ||
+                    summary.AtlasIndices[record].startIndex >= summary.AtlasRects.Length)
+                {
+                    Debug.LogWarningFormat("DaggerfallBillboard: Skipping invalid billboard archive {0} record {1} (atlas records={2}, rects={3}).",
+                        archive, record,
+                        summary.AtlasIndices != null ? summary.AtlasIndices.Length : 0,
+                        summary.AtlasRects != null ? summary.AtlasRects.Length : 0);
+                    return null;
+                }
                 mesh = dfUnity.MeshReader.GetBillboardMesh(
                     summary.AtlasRects[summary.AtlasIndices[record].startIndex],
                     archive,

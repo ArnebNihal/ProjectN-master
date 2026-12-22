@@ -470,13 +470,33 @@ namespace DaggerfallWorkshop.Utility
                     -swapObj[counter].YPos + blockFlatsOffsetY,
                     swapObj[counter].ZPos + BlocksFile.RMBDimension) * MeshReader.GlobalScale;
                 
-                GameObject go = MeshReplacement.ImportCustomFlatGameobject(swapObj[counter].TextureArchive, swapObj[counter].TextureRecord, billboardPosition, flatsParent);
-                if (go == null)
+                GameObject go = null;
+                try
                 {
-                    // Add standalone billboard gameobject
-                    go = GameObjectHelper.CreateDaggerfallBillboardGameObject(swapObj[counter].TextureArchive, swapObj[counter].TextureRecord, flatsParent);
-                    go.transform.position = billboardPosition;
-                    AlignBillboardToBase(go);
+                    go = MeshReplacement.ImportCustomFlatGameobject(swapObj[counter].TextureArchive, swapObj[counter].TextureRecord, billboardPosition, flatsParent);
+                    if (go == null)
+                    {
+                        // Add standalone billboard gameobject
+                        go = GameObjectHelper.CreateDaggerfallBillboardGameObject(swapObj[counter].TextureArchive, swapObj[counter].TextureRecord, flatsParent);
+                        if (go == null)
+                            continue;
+                        MeshFilter flatMeshFilter = go.GetComponent<MeshFilter>();
+                        if (flatMeshFilter == null || flatMeshFilter.sharedMesh == null)
+                        {
+                            UnityEngine.Object.Destroy(go);
+                            continue;
+                        }
+                        go.transform.position = billboardPosition;
+                        AlignBillboardToBase(go);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarningFormat("RMBLayout: Skipping invalid flat archive {0} record {1} in block {2}: {3}",
+                        swapObj[counter].TextureArchive, swapObj[counter].TextureRecord, blockData.Name, ex.Message);
+                    if (go != null)
+                        UnityEngine.Object.Destroy(go);
+                    continue;
                 }
 
                 // Add animal sound

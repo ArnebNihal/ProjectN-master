@@ -3540,7 +3540,11 @@ namespace MapEditor
                     break;
             }
 
-            if (!isCapital && IsDesertSettlementType(locationType) &&
+            // Inland desert filler settlements are kept small, but canonical CSV cities must retain
+            // their normal city footprint (and wall expansion) rather than becoming 2x2 hamlets.
+            if (!isCapital &&
+                locationType != (int)DFRegion.LocationTypes.TownCity &&
+                IsDesertSettlementType(locationType) &&
                 ClimateInfo.Climate[position.X, position.Y] == (int)MapsFile.Climates.Desert &&
                 !IsCoastOrOasisSettlementSite(position))
             {
@@ -4070,6 +4074,9 @@ namespace MapEditor
 
         protected bool DetermineIfWalled(int width, int height)
         {
+            if (width < 4 || height < 4)
+                return false;
+
             int randomChance = UnityEngine.Random.Range(1, 101);
 
             if (randomChance <= (width * height * 2 + 18))
@@ -7808,6 +7815,25 @@ namespace MapEditor
                  locationType == DFRegion.LocationTypes.HomeWealthy || locationType == DFRegion.LocationTypes.HomePoor ||
                  locationType == DFRegion.LocationTypes.Tavern || locationType == DFRegion.LocationTypes.ReligionTemple))
                 throw new InvalidOperationException("Generated settlement/home/temple has no buildings.");
+
+            if (locationType == DFRegion.LocationTypes.TownCity)
+            {
+                int wallBlockCount = 0;
+                for (int i = 0; i < extData.BlockNames.Length; i++)
+                {
+                    if (extData.BlockNames[i].StartsWith("WAL", StringComparison.OrdinalIgnoreCase))
+                        wallBlockCount++;
+                }
+                if (wallBlockCount > 0)
+                {
+                    if (width < 6 || height < 6)
+                        throw new InvalidOperationException("Walled canonical city has an undersized footprint " + width + "x" + height + ".");
+                    int expectedInteriorBlocks = (width - 2) * (height - 2);
+                    if (extData.BlockNames.Length - wallBlockCount != expectedInteriorBlocks)
+                        throw new InvalidOperationException("Walled canonical city interior block count " +
+                            (extData.BlockNames.Length - wallBlockCount) + " does not match " + expectedInteriorBlocks + " interior cells.");
+                }
+            }
 
             uint generatedKey = loc.MapTableData.Key;
             if (generatedKey == uint.MaxValue)
