@@ -4462,6 +4462,15 @@ namespace BlockRotator
             }
         }
 
+        private sealed class CachedRmbBuildingData
+        {
+            public long LastWriteTicks;
+            public DFLocation.BuildingData[] Buildings;
+            public int EntranceMarkerCount;
+        }
+
+        private static readonly Dictionary<string, CachedRmbBuildingData> regenBuildingCache = new Dictionary<string, CachedRmbBuildingData>();
+
         public static DFLocation.BuildingData[] RegenerateBuildingsArray(string[] blocks, int regionInd, string locName, DFRegion.LocationTypes locType, out ushort buildingCount, out uint locationKey)
         {
             List<DFLocation.BuildingData> regBuildData = new List<DFLocation.BuildingData>();
@@ -4474,7 +4483,30 @@ namespace BlockRotator
             {
                 Debug.Log("Regeneratin building list for block " + blocks[i]);
                 string path = Path.Combine(testPath, "RMB", GetGenericBlockName(blocks[i], true));
-                DFBlock block = JsonConvert.DeserializeObject<DFBlock>(File.ReadAllText(path));
+                long ticks = File.GetLastWriteTimeUtc(path).Ticks;
+                CachedRmbBuildingData blockData;
+                if (!regenBuildingCache.TryGetValue(path, out blockData) || blockData.LastWriteTicks != ticks)
+                {
+                    DFBlock block = JsonConvert.DeserializeObject<DFBlock>(File.ReadAllText(path));
+                    int entranceCount = 0;
+                    if (block.RmbBlock.MiscFlatObjectRecords != null)
+                    {
+                        for (int e = 0; e < block.RmbBlock.MiscFlatObjectRecords.Length; e++)
+                        {
+                            if (block.RmbBlock.MiscFlatObjectRecords[e].TextureArchive == 199 &&
+                                block.RmbBlock.MiscFlatObjectRecords[e].TextureRecord == 10)
+                                entranceCount++;
+                        }
+                    }
+                    blockData = new CachedRmbBuildingData
+                    {
+                        LastWriteTicks = ticks,
+                        Buildings = block.RmbBlock.FldHeader.BuildingDataList ?? new DFLocation.BuildingData[0],
+                        EntranceMarkerCount = entranceCount,
+                    };
+                    regenBuildingCache[path] = blockData;
+                }
+                DFLocation.BuildingData[] buildingList = blockData.Buildings;
 
                 // This is used for one of the many useless things I thought about:
                 // if in a block two buildings have the same type AND quality, they
@@ -4483,22 +4515,22 @@ namespace BlockRotator
                 // use? Who knows...
                 List<(int, int)> sameNameBuilding = new List<(int, int)>();
 
-                for (int j = 0; j < block.RmbBlock.FldHeader.BuildingDataList.Length; j++)
+                for (int j = 0; j < buildingList.Length; j++)
                 {
                     DFLocation.BuildingData building = new DFLocation.BuildingData();
                     sectorCounter += (short)UnityEngine.Random.Range(3, 10);
                     buildingCount++;
 
-                    if (sameNameBuilding.Contains(((int)block.RmbBlock.FldHeader.BuildingDataList[j].BuildingType, block.RmbBlock.FldHeader.BuildingDataList[j].Quality)))
+                    if (sameNameBuilding.Contains(((int)buildingList[j].BuildingType, buildingList[j].Quality)))
                     {
-                        building.NameSeed = regBuildData[sameNameBuilding.IndexOf(((int)block.RmbBlock.FldHeader.BuildingDataList[j].BuildingType, block.RmbBlock.FldHeader.BuildingDataList[j].Quality))].NameSeed;
-                        building.Quality = regBuildData[sameNameBuilding.IndexOf(((int)block.RmbBlock.FldHeader.BuildingDataList[j].BuildingType, block.RmbBlock.FldHeader.BuildingDataList[j].Quality))].Quality;
+                        building.NameSeed = regBuildData[sameNameBuilding.IndexOf(((int)buildingList[j].BuildingType, buildingList[j].Quality))].NameSeed;
+                        building.Quality = regBuildData[sameNameBuilding.IndexOf(((int)buildingList[j].BuildingType, buildingList[j].Quality))].Quality;
 
                         sameNameBuilding.Add((-1, -1));
                     }
                     else
                     {
-                        sameNameBuilding.Add(((int)block.RmbBlock.FldHeader.BuildingDataList[j].BuildingType, block.RmbBlock.FldHeader.BuildingDataList[j].Quality));
+                        sameNameBuilding.Add(((int)buildingList[j].BuildingType, buildingList[j].Quality));
 
                         // Making sure the nameseed is unique for every building;
                         // chances of two buidlngs of the same type with the same nameseed
@@ -4534,10 +4566,10 @@ namespace BlockRotator
                             else building.FactionId = (ushort)GetTempleFactionId(UnityEngine.Random.Range(0, 8));
                         }
                     }
-                    else building.FactionId = block.RmbBlock.FldHeader.BuildingDataList[j].FactionId;
+                    else building.FactionId = buildingList[j].FactionId;
                     building.Sector = sectorCounter;
                     building.LocationId = 0;
-                    building.BuildingType = block.RmbBlock.FldHeader.BuildingDataList[j].BuildingType;
+                    building.BuildingType = buildingList[j].BuildingType;
 
                     regBuildData.Add(building);
 
@@ -4549,14 +4581,7 @@ namespace BlockRotator
                 locType == DFRegion.LocationTypes.DungeonRuin ||
                 locType == DFRegion.LocationTypes.DungeonMinor)
                 {
-                    short entrances = -1;
-                    for (int e = 0; e < block.RmbBlock.MiscFlatObjectRecords.Length; e++)
-                    {
-                        if (block.RmbBlock.MiscFlatObjectRecords[e].TextureArchive == 199 &&
-                            block.RmbBlock.MiscFlatObjectRecords[e].TextureRecord == 10)
-                            entrances++;
-                    }
-                    locationKey = (uint)entrances;
+                    locationKey = (uint)(blockData.EntranceMarkerCount - 1);
                 }
             }
 

@@ -355,20 +355,17 @@ namespace DaggerfallWorkshop.Game
                     {
                         hitBuilding = true;
 
-                        // Get building directory for location
+                        // Get building directory for location. Do not abort activation early:
+                        // a dungeon entrance door can sit inside a building model subrecord and must still reach the static-door check below.
                         BuildingDirectory buildingDirectory = GameManager.Instance.StreamingWorld.GetCurrentBuildingDirectory();
-                        if (!buildingDirectory)
-                            return;
-
-                        // Get detailed building data from directory
                         BuildingSummary buildingSummary;
-                        if (!buildingDirectory.GetBuildingSummary(building.buildingKey, out buildingSummary))
-                            return;
-
-                        buildingUnlocked = BuildingIsUnlocked(buildingSummary);
-                        buildingLockValue = GetBuildingLockValue(buildingSummary);
-                        buildingType = buildingSummary.BuildingType;
-                        ActivateBuilding(building, buildingType, buildingUnlocked);
+                        if (buildingDirectory && buildingDirectory.GetBuildingSummary(building.buildingKey, out buildingSummary))
+                        {
+                            buildingUnlocked = BuildingIsUnlocked(buildingSummary);
+                            buildingLockValue = GetBuildingLockValue(buildingSummary);
+                            buildingType = buildingSummary.BuildingType;
+                            ActivateBuilding(building, buildingType, buildingUnlocked);
+                        }
                     }
 
                     // Check for a static door hit
@@ -511,7 +508,14 @@ namespace DaggerfallWorkshop.Game
             Transform doorOwner)
         {
             StaticDoor door;
-            if (CustomDoor.HasHit(hit, out door) || (doors && doors.HasHit(hit.point, out door)))
+            bool customDoorHit = CustomDoor.HasHit(hit, out door);
+            if (!customDoorHit && doors)
+            {
+                // Exterior blocks can contain archive-95 exit quads; ignore them while outside so the visible entrance model wins.
+                DoorTypes excludedDoorType = (playerEnterExit && !playerEnterExit.IsPlayerInside) ? DoorTypes.DungeonExit : DoorTypes.None;
+                customDoorHit = doors.HasHit(hit.point, out door, excludedDoorType);
+            }
+            if (customDoorHit)
             {
                 // Check if close enough to activate
                 if (hit.distance > DoorActivationDistance)

@@ -57,6 +57,7 @@ namespace DaggerfallWorkshop
         bool restartAnims = true;
         bool freezeAnims = false;
         bool animReversed = false;
+        bool warnedImportedTextureBounds = false;
         int frameSpeedDivisor = 1;
 
         public override bool IsSetup
@@ -394,10 +395,40 @@ namespace DaggerfallWorkshop
                 if (meshRenderer == null)
                     meshRenderer = GetComponent<MeshRenderer>();
 
+                Texture2D[][] importedAlbedo = summary.ImportedTextures.Albedo;
+                int importedFrame = currentFrame < 0 ? 0 : currentFrame;
+                if (importedAlbedo == null || record < 0 || record >= importedAlbedo.Length ||
+                    importedAlbedo[record] == null || importedAlbedo[record].Length == 0)
+                {
+                    if (!warnedImportedTextureBounds)
+                    {
+                        warnedImportedTextureBounds = true;
+                        Debug.LogWarningFormat("DaggerfallMobileUnit: imported texture records out of range for enemy ID {0}: record {1}, imported records {2}.",
+                            summary.Enemy.ID, record, importedAlbedo != null ? importedAlbedo.Length : 0);
+                    }
+                    lastOrientation = orientation;
+                    return;
+                }
+                if (importedFrame >= importedAlbedo[record].Length)
+                {
+                    if (!warnedImportedTextureBounds)
+                    {
+                        warnedImportedTextureBounds = true;
+                        Debug.LogWarningFormat("DaggerfallMobileUnit: imported texture frame out of range for enemy ID {0}: record {1}, frame {2}, frames {3}.",
+                            summary.Enemy.ID, record, currentFrame, importedAlbedo[record].Length);
+                    }
+                    importedFrame = importedAlbedo[record].Length - 1;
+                }
+                currentFrame = importedFrame;
+
                 // Assign imported texture
-                meshRenderer.material.mainTexture = summary.ImportedTextures.Albedo[record][currentFrame];
-                if (summary.ImportedTextures.IsEmissive)
-                    meshRenderer.material.SetTexture(Uniforms.EmissionMap, summary.ImportedTextures.EmissionMaps[record][currentFrame]);
+                meshRenderer.material.mainTexture = importedAlbedo[record][importedFrame];
+                if (summary.ImportedTextures.IsEmissive &&
+                    summary.ImportedTextures.EmissionMaps != null &&
+                    record < summary.ImportedTextures.EmissionMaps.Length &&
+                    summary.ImportedTextures.EmissionMaps[record] != null &&
+                    importedFrame < summary.ImportedTextures.EmissionMaps[record].Length)
+                    meshRenderer.material.SetTexture(Uniforms.EmissionMap, summary.ImportedTextures.EmissionMaps[record][importedFrame]);
 
                 // Update UVs on mesh
                 Vector2[] uvs = new Vector2[4];
@@ -486,8 +517,12 @@ namespace DaggerfallWorkshop
 
                             if (frameIterator < summary.StateAnimFrames.Length)
                                 currentFrame = summary.StateAnimFrames[frameIterator++];
+                            else
+                                currentFrame = 0; // Do not leave currentFrame at the hit sentinel (-1) when an attack sequence ends.
                         }
                     }
+                    if (currentFrame < 0)
+                        currentFrame = 0;
 
                     if (currentFrame >= summary.StateAnims[lastOrientation].NumFrames ||
                         animReversed && currentFrame <= 0)
@@ -674,35 +709,47 @@ namespace DaggerfallWorkshop
                 true);
             }
 
-            // Update cached record values in case of non-classic texture
-            if (summary.RecordSizes == null || summary.RecordSizes.Length == 0)
+            // Update cached record values from imported textures so record/frame counts always match the texture arrays being indexed.
+            if (summary.ImportedTextures.HasImportedTextures &&
+                summary.ImportedTextures.Albedo != null &&
+                summary.ImportedTextures.Albedo.Length > 0)
             {
-                if (summary.ImportedTextures.Albedo != null && summary.ImportedTextures.Albedo.Length > 0)
+                int recordCount = summary.ImportedTextures.Albedo.Length;
+                bool preserveClassicSizes = summary.RecordSizes != null && summary.RecordSizes.Length == recordCount;
+
+                // Preserve classic record sizes when they match imported record count; always sync frame counts to the imported arrays.
+                Vector2[] recordSizes = preserveClassicSizes ? summary.RecordSizes : new Vector2[recordCount];
+                int[] recordFrames = new int[recordCount];
+                for (int i = 0; i < recordCount; i++)
                 {
-                    int recordCount = summary.ImportedTextures.Albedo.Length;
-
-                    // Cache size and scale for each record
-                    summary.RecordSizes = new Vector2[recordCount];
-                    summary.RecordFrames = new int[recordCount];
-                    for (int i = 0; i < recordCount; i++)
+                    Texture2D[] frames = summary.ImportedTextures.Albedo[i];
+                    if (frames == null || frames.Length == 0 || frames[0] == null)
                     {
-                        // Get size and scale of this texture
-                        Texture2D firstFrame = summary.ImportedTextures.Albedo[i][0];
+                        Debug.LogWarningFormat("DaggerfallMobileUnit: imported texture record {0} for archive {1} is empty.", i, archive);
+                        if (!preserveClassicSizes)
+                            recordSizes[i] = Vector2.one * MeshReader.GlobalScale;
+                        recordFrames[i] = 1;
+                        continue;
+                    }
 
+                    if (!preserveClassicSizes)
+                    {
+                        // Derive size from imported texture dimensions
+                        Texture2D firstFrame = frames[0];
                         Vector2 size = new Vector2(firstFrame.width, firstFrame.height);
 
                         // Set optional scale
                         TextureReplacement.SetBillboardScale(archive, i, ref size);
-
-                        // Store final size and frame count
-                        summary.RecordSizes[i] = size * MeshReader.GlobalScale;
-                        summary.RecordFrames[i] = summary.ImportedTextures.Albedo[i].Length;
+                        recordSizes[i] = size * MeshReader.GlobalScale;
                     }
+                    recordFrames[i] = frames.Length;
                 }
-                else
-                {
-                    Debug.LogError($"Texture archive {archive} has no valid records");
-                }
+                summary.RecordSizes = recordSizes;
+                summary.RecordFrames = recordFrames;
+            }
+            else if (summary.RecordSizes == null || summary.RecordSizes.Length == 0)
+            {
+                Debug.LogError($"Texture archive {archive} has no valid records");
             }
 
             // Set new enemy material
