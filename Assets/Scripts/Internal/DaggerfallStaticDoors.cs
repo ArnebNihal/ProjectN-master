@@ -42,9 +42,10 @@ namespace DaggerfallWorkshop
             //  * Unlike virtual door triggers that use a symmetric volume shape, this door trigger is physical and needs to be nicely sized
             //  * Collider size uses DF units, is scaled based on MeshReader.GlobalScale, then rotated into position
             Vector3 exitColliderSize = new Vector3(50f, 90f, 2f);
+            bool isDungeonInterior = GetComponentInParent<DaggerfallRDBBlock>() != null || GetComponentInParent<DaggerfallDungeon>() != null;
             for (int i = 0; i < Doors.Length; i++)
             {
-                if (Doors[i].doorType == DoorTypes.DungeonExit)
+                if (isDungeonInterior && Doors[i].doorType == DoorTypes.DungeonExit)
                 {
                     // Get correct facing of exit
                     Quaternion buildingRotation = GameObjectHelper.QuaternionFromMatrix(Doors[i].buildingMatrix);
@@ -98,8 +99,9 @@ namespace DaggerfallWorkshop
         /// </summary>
         /// <param name="point">Hit point from ray test in world space.</param>
         /// <param name="doorOut">StaticDoor out if hit found.</param>
+        /// <param name="excludeDoorType">Optional door type to ignore while testing hits.</param>
         /// <returns>True if point hits a static door.</returns>
-        public bool HasHit(Vector3 point, out StaticDoor doorOut)
+        public bool HasHit(Vector3 point, out StaticDoor doorOut, DoorTypes excludeDoorType = DoorTypes.None)
         {
             doorOut = new StaticDoor();
             if (Doors == null)
@@ -118,6 +120,9 @@ namespace DaggerfallWorkshop
             bool found = false;
             for (int i = 0; i < Doors.Length; i++)
             {
+                if (excludeDoorType != DoorTypes.None && Doors[i].doorType == excludeDoorType)
+                    continue;
+
                 Quaternion buildingRotation = GameObjectHelper.QuaternionFromMatrix(Doors[i].buildingMatrix);
                 Vector3 doorNormal = buildingRotation * Doors[i].normal;
                 Quaternion facingRotation = Quaternion.LookRotation(doorNormal, Vector3.up);
