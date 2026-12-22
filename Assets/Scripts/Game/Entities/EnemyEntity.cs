@@ -297,16 +297,30 @@ namespace DaggerfallWorkshop.Game.Entity
             }
             else if (entityType == EntityTypes.EnemyClass)
             {
-                if (mobileEnemy.ID <= ((int)ClassCareers.Knight + 128))
+                if (mobileEnemy.ID >= 128 && mobileEnemy.ID <= (int)MobileTypes.Knight_CityWatch)
                 {
                     careerIndex = mobileEnemy.ID - 128;
                     career = GetClassCareerTemplate((ClassCareers)careerIndex);
                 }
-                else{
+                else
+                {
                     careerIndex = GetNewClassCareerIndex(mobileEnemy.ID);
                     career = GetClassCareerTemplate((ClassCareers)careerIndex);
                 }
-                
+
+                // CLASS18 is the last shipped class template; never leave career null or the
+                // remaining setup path throws before guards/class enemies can spawn.
+                if (career == null)
+                {
+                    careerIndex = 18;
+                    career = GetClassCareerTemplate((ClassCareers)careerIndex);
+                }
+                if (career == null)
+                {
+                    career = new DFCareer();
+                    career.Name = "Class Enemy";
+                }
+
                 stats.SetPermanentFromCareer(career);
 
                 // Enemy class is levelled to player and uses similar health rules
@@ -521,12 +535,13 @@ namespace DaggerfallWorkshop.Game.Entity
 
         public static int GetNewClassCareerIndex(int careerID)
         {
+            // Only CLASS00..CLASS18 are shipped; fall back to CLASS18 for custom class enemies
+            // rather than requesting a missing CLASS19.CFG template.
             switch (careerID)
             {
                 case (int)ClassCareers.Spy:
-                    return 18;
                 default:
-                    return 19;
+                    return 18;
             }
         }
 

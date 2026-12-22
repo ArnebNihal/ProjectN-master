@@ -426,6 +426,25 @@ namespace DaggerfallWorkshop
             int[] faceRecords = GetFaceRecordArray(race, gender);
             int[] textures = GetTextureType(texture);
 
+            // Only Breton, Redguard, Nord, Dark Elf and Orc have mobile texture sets here.
+            // Other races (Imperial, High Elf, Wood Elf, Khajiit, Argonian) use the Breton fallback set.
+            if (race != Races.Breton && race != Races.Redguard && race != Races.Nord &&
+                race != Races.DarkElf && race != Races.Orc)
+            {
+                if (gender == Genders.Female)
+                {
+                    texture = 510;
+                    faceRecords = femaleBretonFaceRecordIndex;
+                    textures = femaleBretonTextures;
+                }
+                else
+                {
+                    texture = 10;
+                    faceRecords = maleBretonFaceRecordIndex;
+                    textures = maleBretonTextures;
+                }
+            }
+
             if (!TexturesAvailable(textures, out personVariant, faceRecords.Length))
             {
                 // If there are no billboards for that particular climate/season, fall back to a temperate townsperson of that race.
@@ -747,7 +766,7 @@ namespace DaggerfallWorkshop
 
             if (!TextureReplacement.LoadCustomMobileTexture(path, out CustomMobileTextures textureFile))
             {
-                Debug.LogErrorFormat("Invalid mobile NPC texture metadata: {0}", path);
+                Debug.LogWarningFormat("Invalid mobile NPC texture metadata: {0}", path);
                 recordSizes = new Vector2[0];
                 recordFrames = new int[0];
                 return false;
