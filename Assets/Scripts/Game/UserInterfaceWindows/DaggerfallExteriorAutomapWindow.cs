@@ -482,6 +482,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             InitGlobalResources(); // initialize gameobjectExteriorAutomap, daggerfallExteriorAutomap and layerAutomap
 
+            if (exteriorAutomap != null)
+                exteriorAutomap.SetExteriorAutomapActive(true);
+
             if (!isSetup) // if Setup() has not run, run it now
                 Setup();
 

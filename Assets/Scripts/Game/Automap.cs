@@ -1717,6 +1717,23 @@ namespace DaggerfallWorkshop.Game
         }
 
         /// <summary>
+        /// Returns the location data for the dungeon currently loaded, falling back
+        /// to PlayerGPS.CurrentLocation if the dungeon summary is unavailable.
+        /// </summary>
+        private DFLocation GetCurrentDungeonLocation()
+        {
+            PlayerEnterExit playerEnterExit = GameManager.Instance.PlayerEnterExit;
+            DaggerfallDungeon dungeon = playerEnterExit.Dungeon;
+            if (dungeon != null && dungeon.Summary.LocationData.Loaded)
+                return dungeon.Summary.LocationData;
+
+            if (playerEnterExit.LastDungeonLocation.Loaded)
+                return playerEnterExit.LastDungeonLocation;
+
+            return GameManager.Instance.PlayerGPS.CurrentLocation;
+        }
+
+        /// <summary>
         /// updates the micro map texture
         /// </summary>
         private void UpdateMicroMapTexture()
@@ -1727,7 +1744,7 @@ namespace DaggerfallWorkshop.Game
             }
             else
             {
-                DFLocation location = GameManager.Instance.PlayerGPS.CurrentLocation;
+                DFLocation location = GetCurrentDungeonLocation();
                 UpdateMicroMapTexture(location);
             }
         }
@@ -1914,7 +1931,7 @@ namespace DaggerfallWorkshop.Game
         /// </summary>
         private void CreateDungeonGeometryForAutomap()
         {
-            DFLocation location = GameManager.Instance.PlayerGPS.CurrentLocation;
+            DFLocation location = GetCurrentDungeonLocation();
             String newGeometryName = DaggerfallDungeon.GetSceneName(location);
 
             //SetupMicroMapTexture(location); // setup micro map texture for dungeon
@@ -2202,7 +2219,7 @@ namespace DaggerfallWorkshop.Game
             automapDungeonState.dictTeleporterConnections = new Dictionary<string, TeleporterConnection>(dictTeleporterConnections);
 
             // replace or add discovery state for current dungeon
-            DFLocation dfLocation = GameManager.Instance.PlayerGPS.CurrentLocation;
+            DFLocation dfLocation = GetCurrentDungeonLocation();
             string locationStringIdentifier = string.Format("{0}/{1}", dfLocation.RegionName, dfLocation.Name);
             if (dictAutomapDungeonsDiscoveryState.ContainsKey(locationStringIdentifier))
             {
@@ -2359,7 +2376,7 @@ namespace DaggerfallWorkshop.Game
             // make sure no teleporter markers are left over from previous dungeon run
             DestroyTeleporterMarkers();
 
-            DFLocation dfLocation = GameManager.Instance.PlayerGPS.CurrentLocation;
+            DFLocation dfLocation = GetCurrentDungeonLocation();
             string locationStringIdentifier = string.Format("{0}/{1}", dfLocation.RegionName, dfLocation.Name);
             if (dictAutomapDungeonsDiscoveryState.ContainsKey(locationStringIdentifier))
             {

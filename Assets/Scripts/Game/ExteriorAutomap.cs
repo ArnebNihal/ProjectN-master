@@ -195,6 +195,17 @@ namespace DaggerfallWorkshop.Game
             get { return (layoutMultiplier); }
         }
 
+        /// <summary>
+        /// Enables or disables the exterior automap geometry. The exterior and
+        /// interior/dungeon automap cameras share the Automap layer, so the town
+        /// layout must never stay active while an interior/dungeon map is shown.
+        /// </summary>
+        public void SetExteriorAutomapActive(bool active)
+        {
+            if (gameobjectExteriorAutomap != null)
+                gameobjectExteriorAutomap.SetActive(active);
+        }
+
         public BlockLayout[] ExteriorLayout
         {
             get { if (exteriorLayout == null) { LoadAndCreateLocationExteriorAutomap(); }; return (exteriorLayout); }
@@ -425,6 +436,7 @@ namespace DaggerfallWorkshop.Game
 
         void Awake()
         {
+            _instance = this;
             gameObjectPlayerAdvanced = GameObject.Find("PlayerAdvanced");
             if (!gameObjectPlayerAdvanced)
             {
@@ -469,6 +481,9 @@ namespace DaggerfallWorkshop.Game
 
         void OnDestroy()
         {
+            if (_instance == this)
+                _instance = null;
+
             // important that transition events/delegates are destroyed in OnDestroy() instead of OnDisable (since exteriorAutomap gameobject is disabled when going indoors and enabled when going outdoors)
             PlayerGPS.OnMapPixelChanged -= OnMapPixelChanged;
             PlayerEnterExit.OnTransitionExterior -= OnTransitionToExterior;

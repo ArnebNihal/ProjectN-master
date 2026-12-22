@@ -517,6 +517,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             InitGlobalResources(); // initialize gameobjectAutomap, daggerfallAutomap and layerAutomap
 
+            // Both automap views use the Automap layer. Make sure the town layout
+            // cannot render over the interior/dungeon map if it was left active.
+            ExteriorAutomap exteriorAutomap = ExteriorAutomap.instance;
+            if (exteriorAutomap != null)
+                exteriorAutomap.SetExteriorAutomapActive(false);
+
             if (!isSetup) // if Setup() has not run, run it now
             {
                 Setup();

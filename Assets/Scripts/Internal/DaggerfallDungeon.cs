@@ -216,13 +216,14 @@ namespace DaggerfallWorkshop
             // We can just check using rects, which is very fast
             Rect rect = new Rect();
             DFLocation.DungeonBlock block;
-            Vector2 pos = new Vector2(playerPos.x, playerPos.z);
+            Vector3 localPos = transform.InverseTransformPoint(playerPos);
+            Vector2 pos = new Vector2(localPos.x, localPos.z);
             for (int i = 0; i < summary.LocationData.Dungeon.Blocks.Length; i++)
             {
                 block = summary.LocationData.Dungeon.Blocks[i];
-                rect.xMin = transform.position.x + block.X * RDBLayout.RDBSide;
+                rect.xMin = block.X * RDBLayout.RDBSide;
                 rect.xMax = rect.xMin + RDBLayout.RDBSide;
-                rect.yMin = transform.position.y + block.Z * RDBLayout.RDBSide;
+                rect.yMin = block.Z * RDBLayout.RDBSide;
                 rect.yMax = rect.yMin + RDBLayout.RDBSide;
 
                 if (rect.Contains(pos))

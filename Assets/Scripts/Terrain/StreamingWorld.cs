@@ -242,16 +242,25 @@ namespace DaggerfallWorkshop
             if (!ReadyCheck())
                 return;
 
-            // Handle moving to new map pixel or first-time init
+            // Handle moving to new map pixel or first-time init.
+            // WorldMaps.GetRelativeTile() maps locations relative to the tile centered in
+            // WorldMaps.WorldMap, so rebuild the 3x3 cache whenever the player's tile changes
+            // (each 64-pixel tile, not only every other 128-pixel boundary).
             DFPosition mapPixel = LocalPlayerGPS.CurrentMapPixel;
-            if (((mapPixel.X != MapPixelX) && (mapPixel.X % (MapsFile.TileDim * 2) == 0)) ||
-                ((mapPixel.Y != MapPixelY) && (mapPixel.Y % (MapsFile.TileDim * 2) == 0)))
+            if (mapPixel.X != MapPixelX || mapPixel.Y != MapPixelY)
+            {
+                if (mapPixel.X / MapsFile.TileDim != MapPixelX / MapsFile.TileDim ||
+                    mapPixel.Y / MapsFile.TileDim != MapPixelY / MapsFile.TileDim)
                     updateWorldMaps = true;
+            }
 
             if (updateWorldMaps)
             {
                 UpdateWorldMaps();
                 updateWorldMaps = false;
+                // Recompute CurrentLocation against the refreshed tile cache in this
+                // frame; PlayerGPS.Update may already have run before StreamingWorld.
+                LocalPlayerGPS.UpdateWorldInfo();
             }
 
             if (mapPixel.X != MapPixelX ||

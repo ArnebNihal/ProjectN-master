@@ -94,6 +94,20 @@ namespace DaggerfallWorkshop
         }
 #endif
 
+        static int GetDoorHitPriority(DoorTypes doorType)
+        {
+            switch (doorType)
+            {
+                case DoorTypes.DungeonExit:
+                    return 3;
+                case DoorTypes.DungeonEntrance:
+                    return 2;
+                case DoorTypes.Building:
+                default:
+                    return 1;
+            }
+        }
+
         /// <summary>
         /// Check for a door hit in world space.
         /// </summary>
@@ -116,8 +130,11 @@ namespace DaggerfallWorkshop
             BoxCollider c = go.AddComponent<BoxCollider>();
             c.isTrigger = true;
 
-            // Test each door in array
+            // Test each door in array. Dungeon doors can overlap a building door
+            // when an entrance sits inside a building subrecord, so prefer the
+            // dungeon door instead of whichever happens to come last in the array.
             bool found = false;
+            int bestPriority = 0;
             for (int i = 0; i < Doors.Length; i++)
             {
                 if (excludeDoorType != DoorTypes.None && Doors[i].doorType == excludeDoorType)
@@ -138,8 +155,13 @@ namespace DaggerfallWorkshop
                 // Check if hit was inside trigger
                 if (c.bounds.Contains(point))
                 {
-                    found = true;
-                    doorOut = Doors[i];
+                    int priority = GetDoorHitPriority(Doors[i].doorType);
+                    if (!found || priority >= bestPriority)
+                    {
+                        found = true;
+                        bestPriority = priority;
+                        doorOut = Doors[i];
+                    }
                     if (doorOut.doorType == DoorTypes.DungeonExit)
                         break;
                 }

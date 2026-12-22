@@ -101,6 +101,17 @@ namespace DaggerfallConnect.Arena2
             return LocationTileIO.LoadMergedTile(mapPath, tileIndex);
         }
 
+        /// <summary>
+        /// Reloads the 3x3 world-map tile cache and location dictionary around the
+        /// current PlayerGPS map pixel. Use before location lookups after changing
+        /// PlayerGPS coordinates without going through StreamingWorld.TeleportToMapPixel.
+        /// </summary>
+        public static void RefreshWorldMaps()
+        {
+            WorldMap = LoadWorldMap();
+            mapDict = EnumerateMaps();
+        }
+
         public static WorldMap[] LoadWorldMap()
         {
             // if (!GameManager.Instance.IsReady)
