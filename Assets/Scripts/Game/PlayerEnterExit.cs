@@ -67,6 +67,7 @@ namespace DaggerfallWorkshop.Game
 
         int lastPlayerDungeonBlockIndex = -1;
         DFLocation.DungeonBlock playerDungeonBlockData = new DFLocation.DungeonBlock();
+        DFLocation lastDungeonLocation = new DFLocation();
 
         /// <summary>
         /// If different than <c>10000</c> this is the height level of water in current dungeon.
@@ -249,6 +250,15 @@ namespace DaggerfallWorkshop.Game
         public DaggerfallDungeon Dungeon
         {
             get { return dungeon; }
+        }
+
+        /// <summary>
+        /// Gets location data for the most recently entered/started dungeon.
+        /// Remains valid briefly after the dungeon object is destroyed on exit/teleport.
+        /// </summary>
+        public DFLocation LastDungeonLocation
+        {
+            get { return lastDungeonLocation; }
         }
 
         /// <summary>
@@ -515,6 +525,11 @@ namespace DaggerfallWorkshop.Game
             DFPosition pos = MapsFile.WorldCoordToMapPixel(worldX, worldZ);
             world.MapPixelX = pos.X;
             world.MapPixelY = pos.Y;
+
+            // Refresh the 3x3 world map cache around the loaded position before
+            // looking up the saved location. Otherwise a save made in a dungeon
+            // in another tile can miss the stale cache and fall back to exterior.
+            WorldMaps.RefreshWorldMaps();
 
             // Get location at this position
             MapSummary summary;
@@ -1051,6 +1066,8 @@ namespace DaggerfallWorkshop.Game
                     location = overrideLocation;
             }
 
+            lastDungeonLocation = location;
+
             // Raise event
             RaiseOnPreTransitionEvent(TransitionType.ToDungeonInterior, door);
 
@@ -1111,6 +1128,8 @@ namespace DaggerfallWorkshop.Game
             // Ensure we have component references
             if (!ReferenceComponents())
                 return;
+
+            lastDungeonLocation = location;
 
             // Raise event
             RaiseOnPreTransitionEvent(TransitionType.ToDungeonInterior);
