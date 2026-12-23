@@ -90,7 +90,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
 
             // Set background
-            backgroundImg = new ImgFile(Path.Combine(DaggerfallUnity.Arena2Path, nativeImgName), FileUsage.UseMemory, true);
+            backgroundImg = new ImgFile(Arena2Overlay.Resolve(Path.Combine(DaggerfallUnity.Arena2Path, nativeImgName)), FileUsage.UseMemory, true);
             backgroundBitmap = backgroundImg.GetDFBitmap(0, 0);
             nativeTexture = new Texture2D(backgroundBitmap.Width, backgroundBitmap.Height, TextureFormat.ARGB32, false);
             if (!nativeTexture)
@@ -101,8 +101,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             NativePanel.BackgroundTexture = nativeTexture;
 
             // Load both scroll images as one contiguous list of textures
-            scrollFile0 = new GfxFile(Path.Combine(DaggerfallUnity.Instance.Arena2Path, scroll0FileName), FileUsage.UseMemory, true);
-            scrollFile1 = new GfxFile(Path.Combine(DaggerfallUnity.Instance.Arena2Path, scroll1FileName), FileUsage.UseMemory, true);
+            scrollFile0 = new GfxFile(Arena2Overlay.Resolve(Path.Combine(DaggerfallUnity.Instance.Arena2Path, scroll0FileName)), FileUsage.UseMemory, true);
+            scrollFile1 = new GfxFile(Arena2Overlay.Resolve(Path.Combine(DaggerfallUnity.Instance.Arena2Path, scroll1FileName)), FileUsage.UseMemory, true);
             scrollFile0.Palette = backgroundBitmap.Palette;
             scrollFile1.Palette = backgroundBitmap.Palette;
             scrollTextures = new List<Texture2D>();
@@ -318,7 +318,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (questionsAnswered == questionCount - 1) // Final question was answered
             {
                 // Compute class index
-                FileProxy classFile = new FileProxy(Path.Combine(DaggerfallUnity.Instance.Arena2Path, classesFileName), FileUsage.UseDisk, true);
+                FileProxy classFile = new FileProxy(Arena2Overlay.Resolve(Path.Combine(DaggerfallUnity.Instance.Arena2Path, classesFileName)), FileUsage.UseDisk, true);
                 if (classFile == null)
                 {
                     throw new Exception("CreateCharClassQuestions: Could not load CLASSES.DAT.");

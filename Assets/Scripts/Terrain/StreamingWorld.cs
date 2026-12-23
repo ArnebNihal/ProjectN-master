@@ -1389,24 +1389,24 @@ namespace DaggerfallWorkshop
                 string path = string.Empty;
 
                 // Generating walled town signs
-                if (File.Exists(Path.Combine(DaggerfallUnity.Instance.RoadsignPath, "signdata_" + (dfTerrain.MapPixelX + dfTerrain.MapPixelY * MapsFile.MaxMapPixelX + (100 * Math.Pow(10, 8))) + ".json")))
+                if (Arena2Overlay.FileExists(Path.Combine(DaggerfallUnity.Instance.RoadsignPath, "signdata_" + (dfTerrain.MapPixelX + dfTerrain.MapPixelY * MapsFile.MaxMapPixelX + (100 * Math.Pow(10, 8))) + ".json")))
                 {
 
                 }
 
                 // Generating not-walled town signs
-                if (File.Exists(Path.Combine(DaggerfallUnity.Instance.RoadsignPath, "signdata_" + (dfTerrain.MapPixelX + dfTerrain.MapPixelY * MapsFile.MaxMapPixelX + (50 * Math.Pow(10, 8))) + ".json")))
+                if (Arena2Overlay.FileExists(Path.Combine(DaggerfallUnity.Instance.RoadsignPath, "signdata_" + (dfTerrain.MapPixelX + dfTerrain.MapPixelY * MapsFile.MaxMapPixelX + (50 * Math.Pow(10, 8))) + ".json")))
                 {
 
                 }
 
                 // Generating non-town roadsigns
                 int signCounter = 25;
-                if (File.Exists(Path.Combine(DaggerfallUnity.Instance.RoadsignPath, "signdata_" + (dfTerrain.MapPixelX + dfTerrain.MapPixelY * MapsFile.MaxMapPixelX + (signCounter * Math.Pow(10, 8))) + ".json")))
+                if (Arena2Overlay.FileExists(Path.Combine(DaggerfallUnity.Instance.RoadsignPath, "signdata_" + (dfTerrain.MapPixelX + dfTerrain.MapPixelY * MapsFile.MaxMapPixelX + (signCounter * Math.Pow(10, 8))) + ".json")))
                 {
                     path = Path.Combine(DaggerfallUnity.Instance.RoadsignPath, "signdata_" + (dfTerrain.MapPixelX + dfTerrain.MapPixelY * MapsFile.MaxMapPixelX + (signCounter * Math.Pow(10, 8))) + ".json");
 
-                    (DFPosition, string[][]) roadsign = JsonConvert.DeserializeObject<(DFPosition, string[][])>(File.ReadAllText(path));
+                    (DFPosition, string[][]) roadsign = JsonConvert.DeserializeObject<(DFPosition, string[][])>(Arena2Overlay.ReadAllText(path));
                     int terrainDist = GetTerrainDist(LocalPlayerGPS.CurrentMapPixel, dfTerrain.MapPixelX, dfTerrain.MapPixelY);
                     LayoutRoadsign(dfTerrain, TerrainScale, terrainDist, roadsign);
                 }

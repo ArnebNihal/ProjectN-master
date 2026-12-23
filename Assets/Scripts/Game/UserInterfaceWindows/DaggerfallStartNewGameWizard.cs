@@ -382,12 +382,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (classIndex != CreateCharClassQuestions.noClassIndex)
             {
                 string fileName = "CLASS" + classIndex.ToString("00") + ".CFG";
-                string[] files = Directory.GetFiles(DaggerfallUnity.Instance.Arena2Path, fileName);
-                if (files == null)
+                string[] files = Arena2Overlay.GetFiles(DaggerfallUnity.Instance.Arena2Path, fileName);
+                if (files == null || files.Length == 0)
                 {
                     throw new Exception("Could not load class file: " + fileName);
                 }
-                ClassFile classFile = new ClassFile(files[0]);
+                ClassFile classFile = new ClassFile(Arena2Overlay.Resolve(files[0]));
                 characterDocument.career = classFile.Career;
                 characterDocument.classIndex = classIndex;
                 SetChooseBioWindow();

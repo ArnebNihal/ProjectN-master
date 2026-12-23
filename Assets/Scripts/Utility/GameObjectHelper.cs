@@ -105,11 +105,11 @@ namespace DaggerfallWorkshop.Utility
                     return billboardDictCache;
 
                 string path = Path.Combine(DaggerfallUnity.Instance.MapsPath, "flatDict.json");
-                if (File.Exists(path))
+                if (Arena2Overlay.FileExists(path))
                 {
                     try
                     {
-                        billboardDictCache = JsonConvert.DeserializeObject<Dictionary<int, int>>(File.ReadAllText(path));
+                        billboardDictCache = JsonConvert.DeserializeObject<Dictionary<int, int>>(Arena2Overlay.ReadAllText(path));
                     }
                     catch (Exception ex)
                     {

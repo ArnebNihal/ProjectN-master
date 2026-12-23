@@ -94,7 +94,8 @@ namespace DaggerfallConnect.Arena2
 
             // Load book file
             string booksPath = Path.Combine(arena2, books);
-            if (!bookFile.Load(Path.Combine(booksPath, name), fileUsage, readOnly))
+            string bookPath = Arena2Overlay.Resolve(Path.Combine(booksPath, name));
+            if (!bookFile.Load(bookPath, fileUsage, readOnly))
                 return false;
 
             // Read book

@@ -214,9 +214,9 @@ namespace DaggerfallWorkshop
                 if (posY >= MapsFile.TileY) posY = MapsFile.TileY - 1;
 
                 Texture2D textureTiles = new Texture2D(MapsFile.TileDim * sizeModifier, MapsFile.TileDim * sizeModifier);
-                if (File.Exists(Path.Combine(DaggerfallUnity.Instance.Arena2Path, "Maps", "Tiles", matrixType + "_" + posX + "_" + posY + ".png")))
+                if (Arena2Overlay.FileExists(Path.Combine(DaggerfallUnity.Instance.Arena2Path, "Maps", "Tiles", matrixType + "_" + posX + "_" + posY + ".png")))
                 {
-                    if (!ImageConversion.LoadImage(textureTiles, File.ReadAllBytes(Path.Combine(DaggerfallUnity.Instance.Arena2Path, "Maps", "Tiles", matrixType + "_" + posX + "_" + posY + ".png"))))
+                    if (!ImageConversion.LoadImage(textureTiles, Arena2Overlay.ReadAllBytes(Path.Combine(DaggerfallUnity.Instance.Arena2Path, "Maps", "Tiles", matrixType + "_" + posX + "_" + posY + ".png"))))
                         Debug.Log("Failed to load tile " + matrixType + "_" + posX + "_" + posY + ".png");
                     else Debug.Log("Tile " + matrixType + "_" + posX + "_" + posY + ".png succesfully loaded");
 

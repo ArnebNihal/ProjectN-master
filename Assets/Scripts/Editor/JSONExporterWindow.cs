@@ -61,21 +61,21 @@ namespace DaggerfallWorkshop
 
             if (GUILayout.Button("Generate 'ItemTemplates.txt'"))
             {
-                string fallExePath = Path.Combine(Path.GetDirectoryName(dfUnity.Arena2Path), fallExe);
+                string fallExePath = Path.Combine(string.IsNullOrEmpty(dfUnity.OfficialDaggerfallPath) ? Path.GetDirectoryName(dfUnity.Arena2Path) : dfUnity.OfficialDaggerfallPath, fallExe);
                 string outputPath = Path.Combine(Application.dataPath, itemTemplatesFilename);
                 CreateItemTemplatesJSON(fallExePath, outputPath);
             }
 
             if (GUILayout.Button("Generate 'MagicItemTemplates.txt'"))
             {
-                string magicDefPath = Path.Combine(dfUnity.Arena2Path, magicDef);
+                string magicDefPath = Arena2Overlay.Resolve(Path.Combine(dfUnity.Arena2Path, magicDef));
                 string outputPath = Path.Combine(Application.dataPath, magicItemTemplatesFilename);
                 CreateMagicItemTemplatesJSON(magicDefPath, outputPath);
             }
 
             if (GUILayout.Button("Generate 'StartingSpells.txt'"))
             {
-                string fallExePath = Path.Combine(Path.GetDirectoryName(dfUnity.Arena2Path), fallExe);
+                string fallExePath = Path.Combine(string.IsNullOrEmpty(dfUnity.OfficialDaggerfallPath) ? Path.GetDirectoryName(dfUnity.Arena2Path) : dfUnity.OfficialDaggerfallPath, fallExe);
                 string outputPath = Path.Combine(Application.dataPath, startingSpellsFilename);
                 CreateStartingSpellsJSON(fallExePath, outputPath);
             }
@@ -141,7 +141,7 @@ namespace DaggerfallWorkshop
 
             // Read all CLASS*.CFG files
             List<DFCareer> classList = new List<DFCareer>();
-            string[] files = Directory.GetFiles(DaggerfallUnity.Instance.Arena2Path, "CLASS*.CFG");
+            string[] files = Arena2Overlay.GetFiles(DaggerfallUnity.Instance.Arena2Path, "CLASS*.CFG");
             if (files != null && files.Length > 0)
             {
                 for (int i = 0; i < files.Length - 1; i++)
@@ -152,7 +152,7 @@ namespace DaggerfallWorkshop
             }
 
             // Get list of spells
-            List<SpellRecord.SpellRecordData> standardSpells = DaggerfallSpellReader.ReadSpellsFile(Path.Combine(DaggerfallUnity.Instance.Arena2Path, spellsStd));
+            List<SpellRecord.SpellRecordData> standardSpells = DaggerfallSpellReader.ReadSpellsFile(Arena2Overlay.Resolve(Path.Combine(DaggerfallUnity.Instance.Arena2Path, spellsStd)));
 
             // Read starting spell records for these classes
             byte[] record;

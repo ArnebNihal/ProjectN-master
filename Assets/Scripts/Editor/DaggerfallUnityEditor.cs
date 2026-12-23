@@ -14,6 +14,7 @@ using UnityEditor;
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using DaggerfallConnect;
 using DaggerfallConnect.Arena2;
 using DaggerfallConnect.InternalTypes;
@@ -73,58 +74,48 @@ namespace DaggerfallWorkshop
             // Update
             dfUnity.EditorUpdate();
 
-#if UNITY_EDITOR_LINUX
-            string message = string.Empty;
-            message += "Linux users please set your Daggerfall installation path (i.e. parent folder of complete Daggerfall install) in Resources/defaults.ini then click 'Update Path' below.";
-            message += " This is a temporary limitation to work around Inspector bugs in experimental Linux build.";
-            EditorGUILayout.HelpBox(message, MessageType.Info);
-            EditorGUILayout.SelectableLabel(dfUnity.Arena2Path, EditorStyles.textField, GUILayout.Height(EditorGUIUtility.singleLineHeight));
-            if (GUILayout.Button("Update Path"))
-            {
-                dfUnity.Arena2Path = string.Empty;
-                dfUnity.EditorResetArena2Path();
-            }
-#else
-            // Get properties
-            var propArena2Path = Prop("Arena2Path");
-
-            // Browse for Arena2 path
+            // Bundled custom data lives in the project GameFiles/ARENA2 folder and always has priority.
             EditorGUILayout.Space();
+            EditorGUILayout.LabelField(new GUIContent("Bundled Arena2", "ProjectN custom ARENA2 data (highest priority)."));
+            EditorGUILayout.SelectableLabel(string.IsNullOrEmpty(dfUnity.BundledArena2Path) ? "<not found>" : dfUnity.BundledArena2Path, EditorStyles.textField, GUILayout.Height(EditorGUIUtility.singleLineHeight));
+            EditorGUILayout.LabelField(new GUIContent("Official Arena2", "Official Daggerfall ARENA2 folder used only for files missing from the bundled data."));
+            EditorGUILayout.SelectableLabel(string.IsNullOrEmpty(dfUnity.OfficialArena2Path) ? "<not selected>" : dfUnity.OfficialArena2Path, EditorStyles.textField, GUILayout.Height(EditorGUIUtility.singleLineHeight));
+
             GUILayoutHelper.Horizontal(() =>
             {
-                EditorGUILayout.LabelField(new GUIContent("Arena2 Path", "The local Arena2 path used for development only."), GUILayout.Width(EditorGUIUtility.labelWidth - 4));
-                EditorGUILayout.SelectableLabel(dfUnity.Arena2Path, EditorStyles.textField, GUILayout.Height(EditorGUIUtility.singleLineHeight));
-                if (GUILayout.Button("Browse..."))
+                if (GUILayout.Button("Browse Official..."))
                 {
-                    string path = EditorUtility.OpenFolderPanel("Locate Arena2 Path", "", "");
-                    if (!string.IsNullOrEmpty(path))
+                    string selected = EditorUtility.OpenFolderPanel("Locate Official Daggerfall ARENA2 Folder", "", "");
+                    if (!string.IsNullOrEmpty(selected))
                     {
-                        if (!DaggerfallUnity.ValidateArena2Path(path))
+                        string official = DaggerfallUnity.TestArena2Exists(selected);
+                        if (string.IsNullOrEmpty(official))
+                            official = selected;
+
+                        if (!DaggerfallUnity.ValidateArena2Path(official))
                         {
-                            EditorUtility.DisplayDialog("Invalid Path", "The selected Arena2 path is invalid", "Close");
+                            EditorUtility.DisplayDialog("Invalid Path", "The selected folder does not look like a valid Daggerfall ARENA2 folder.", "Close");
                         }
                         else
                         {
-                            dfUnity.Arena2Path = path;
-                            propArena2Path.stringValue = path;
-                            dfUnity.EditorResetArena2Path();
+                            string parent = Path.GetDirectoryName(official.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                            DaggerfallUnity.Settings.MyDaggerfallPath = parent ?? string.Empty;
+                            DaggerfallUnity.Settings.SaveSettings();
+                            dfUnity.ChangeArena2Path(official);
+                            EditorUtility.SetDirty(target);
                         }
                     }
                 }
-                if (GUILayout.Button("Clear"))
+                if (GUILayout.Button("Refresh Paths"))
                 {
-                    dfUnity.EditorClearArena2Path();
-                    EditorUtility.SetDirty(target);
+                    dfUnity.EditorResetArena2Path();
                 }
             });
 
-            // Prompt user to set Arena2 path
-            if (string.IsNullOrEmpty(dfUnity.Arena2Path))
+            if (!dfUnity.IsPathValidated)
             {
-                EditorGUILayout.HelpBox("Please set the Arena2 path of your Daggerfall installation.", MessageType.Info);
-                return;
+                EditorGUILayout.HelpBox("Official Daggerfall game files are required for files missing from the bundled custom data. Select the official ARENA2 folder above.", MessageType.Warning);
             }
-#endif
 
             // Display other GUI items
             DisplayOptionsGUI();

@@ -171,7 +171,7 @@ namespace DaggerfallConnect.Arena2
 
         public TextureFile(string filePath, FileUsage usage, bool readOnly, bool isCustom = false)
         {
-            FakeHeader fakeHeader = JsonConvert.DeserializeObject<FakeHeader>(File.ReadAllText(filePath));
+            FakeHeader fakeHeader = JsonConvert.DeserializeObject<FakeHeader>(Arena2Overlay.ReadAllText(filePath));
             ReadFakeHeader(fakeHeader);
             managedFile.Load(filePath, usage, readOnly);
         }
@@ -640,7 +640,7 @@ namespace DaggerfallConnect.Arena2
             }
             if (recordPath == null)
                 throw new FileNotFoundException("Custom texture record not found for archive " + archive + " record " + record + " frame " + frame + ".", candidatePaths[0]);
-            byte[] fileBytes = File.ReadAllBytes(recordPath);
+            byte[] fileBytes = Arena2Overlay.ReadAllBytes(recordPath);
 
             // Most custom archives keep FakeHeader JSON in TEXTURE.nnn; Maquis archives use nnn.json and a
             // loose TEXTURE.nnn image sheet instead. Support both without reading a PNG as JSON.
@@ -654,7 +654,7 @@ namespace DaggerfallConnect.Arena2
             if (metadataPath == null)
                 throw new FileNotFoundException("Custom texture metadata not found for archive " + archive + ".", legacyJsonPath);
 
-            fakeReader = JsonConvert.DeserializeObject<FakeHeader>(File.ReadAllText(metadataPath));
+            fakeReader = JsonConvert.DeserializeObject<FakeHeader>(Arena2Overlay.ReadAllText(metadataPath));
             ReadFakeHeader();
 
             // Debug.Log("archive: " + archive + ", fakeReader.record.Length: " + fakeReader.record.Length + ", record: " + record);
@@ -662,7 +662,7 @@ namespace DaggerfallConnect.Arena2
             result.Data = fileBytes;
             result.Width = fakeReader.record[record].Width;
             result.Height = fakeReader.record[record].Height;
-            if (!Palette.Load(Path.Combine(WorldMaps.texturePath, "ART_PAL.COL")))
+            if (!Palette.Load(Arena2Overlay.Resolve(Path.Combine(WorldMaps.texturePath, "ART_PAL.COL"))))
                 Debug.Log("GetCustomDFBitmap -> palette wasn't properly loaded!");
             result.Palette = Palette;
 
@@ -677,28 +677,28 @@ namespace DaggerfallConnect.Arena2
         {
             if (string.IsNullOrEmpty(path))
                 return null;
-            if (File.Exists(path))
-                return path;
+            if (Arena2Overlay.FileExists(path))
+                return Arena2Overlay.Resolve(path);
 
             string extension = Path.GetExtension(path);
             if (!string.IsNullOrEmpty(extension))
             {
                 string stem = path.Substring(0, path.Length - extension.Length);
                 string upper = stem + extension.ToUpperInvariant();
-                if (File.Exists(upper))
-                    return upper;
+                if (Arena2Overlay.FileExists(upper))
+                    return Arena2Overlay.Resolve(upper);
                 string lower = stem + extension.ToLowerInvariant();
-                if (File.Exists(lower))
-                    return lower;
+                if (Arena2Overlay.FileExists(lower))
+                    return Arena2Overlay.Resolve(lower);
             }
 
             try
             {
                 string directory = Path.GetDirectoryName(path);
                 string fileName = Path.GetFileName(path);
-                if (!string.IsNullOrEmpty(directory) && Directory.Exists(directory))
+                if (!string.IsNullOrEmpty(directory) && Arena2Overlay.DirectoryExists(directory))
                 {
-                    foreach (string candidate in Directory.EnumerateFiles(directory))
+                    foreach (string candidate in Arena2Overlay.GetFiles(directory))
                     {
                         if (string.Equals(Path.GetFileName(candidate), fileName, StringComparison.OrdinalIgnoreCase))
                             return candidate;
@@ -714,11 +714,11 @@ namespace DaggerfallConnect.Arena2
 
         private static bool IsJsonFile(string path)
         {
-            if (!File.Exists(path))
+            if (!Arena2Overlay.FileExists(path))
                 return false;
             try
             {
-                using (StreamReader reader = new StreamReader(path))
+                using (StreamReader reader = new StreamReader(Arena2Overlay.Resolve(path)))
                 {
                     int ch;
                     while ((ch = reader.Read()) >= 0)
@@ -788,9 +788,9 @@ namespace DaggerfallConnect.Arena2
             else if (archive >= 10000)
             {
                 recordName = "TEXTURE." + archive.ToString();
-                if (!File.Exists(Path.Combine(TextureReader.TexturePath, "TEXTURE." + archive.ToString())))
+                if (!Arena2Overlay.FileExists(Path.Combine(TextureReader.TexturePath, "TEXTURE." + archive.ToString())))
                     recordName = "TEXTURE." + archive.ToString("0000000");
-                fakeReader = JsonConvert.DeserializeObject<FakeHeader>(File.ReadAllText(Path.Combine(TextureReader.TexturePath, recordName)));
+                fakeReader = JsonConvert.DeserializeObject<FakeHeader>(Arena2Overlay.ReadAllText(Path.Combine(TextureReader.TexturePath, recordName)));
                 ReadFakeHeader();
             }
             else try

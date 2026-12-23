@@ -10,7 +10,9 @@
 //
 
 #region Using Statements
+using System.Collections.Generic;
 using System.IO;
+using System.Text.RegularExpressions;
 using DaggerfallConnect.Arena2;
 #endregion
 
@@ -76,6 +78,37 @@ namespace DaggerfallConnect.Utility
 
         #region Static Methods
 
+        static List<string> GetUnionFiles(string primaryPath, string fallbackPath, string searchPattern)
+        {
+            List<string> files = new List<string>();
+            HashSet<string> seen = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
+            AddRootFiles(primaryPath, searchPattern, seen, files);
+            AddRootFiles(fallbackPath, searchPattern, seen, files);
+            return files;
+        }
+
+        static void AddRootFiles(string path, string searchPattern, HashSet<string> seen, List<string> files)
+        {
+            if (string.IsNullOrEmpty(path) || !Directory.Exists(path))
+                return;
+            try
+            {
+                string regexPattern = "^" + Regex.Escape(searchPattern).Replace("\\*", ".*").Replace("\\?", ".") + "$";
+                Regex matcher = new Regex(regexPattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+                foreach (string file in Directory.EnumerateFiles(path))
+                {
+                    string name = Path.GetFileName(file);
+                    if (!matcher.IsMatch(name))
+                        continue;
+                    if (seen.Add(name))
+                        files.Add(file);
+                }
+            }
+            catch
+            {
+            }
+        }
+
         /// <summary>
         /// Validates an ARENA2 folder.
         ///  This currently just checks the right major files exist in the right quantities.
@@ -87,42 +120,52 @@ namespace DaggerfallConnect.Utility
         /// <param name="requireVideos">Videos must be present to pass final validation.</param>
         public static void ValidateArena2Folder(string path, out ValidationResults results, bool requireVideos = false)
         {
+            ValidateArena2Folders(path, null, out results, requireVideos);
+        }
+
+        /// <summary>
+        /// Validates the union of a primary (bundled) folder and an optional
+        /// fallback (official) folder. Primary files win on duplicate names.
+        /// </summary>
+        public static void ValidateArena2Folders(string primaryPath, string fallbackPath, out ValidationResults results, bool requireVideos = false)
+        {
             results = new ValidationResults();
-            results.PathTested = path;
+            results.PathTested = !string.IsNullOrEmpty(primaryPath) ? primaryPath : fallbackPath;
 
             // Check folder exists
-            if (string.IsNullOrEmpty(path) || !Directory.Exists(path))
+            if ((string.IsNullOrEmpty(primaryPath) || !Directory.Exists(primaryPath)) &&
+                (string.IsNullOrEmpty(fallbackPath) || !Directory.Exists(fallbackPath)))
                 return;
             else
                 results.FolderValid = true;
 
-            // Get files
-            string[] textures = Directory.GetFiles(path, textureSearchPattern);
-            string[] models = Directory.GetFiles(path, Arch3dFile.Filename);
-            string[] blocks = Directory.GetFiles(path, BlocksFile.Filename);
-            string[] maps = Directory.GetFiles(path, MapsFile.Filename);
-            string[] sounds = Directory.GetFiles(path, SndFile.Filename);
-            string[] videos = Directory.GetFiles(path, vidSearchPattern);
+            // Get files from both roots with primary priority
+            List<string> textures = GetUnionFiles(primaryPath, fallbackPath, textureSearchPattern);
+            List<string> models = GetUnionFiles(primaryPath, fallbackPath, Arch3dFile.Filename);
+            List<string> blocks = GetUnionFiles(primaryPath, fallbackPath, BlocksFile.Filename);
+            List<string> maps = GetUnionFiles(primaryPath, fallbackPath, MapsFile.Filename);
+            List<string> sounds = GetUnionFiles(primaryPath, fallbackPath, SndFile.Filename);
+            List<string> videos = GetUnionFiles(primaryPath, fallbackPath, vidSearchPattern);
 
             // Validate texture count
-            if (textures.Length >= minTextureCount)
+            if (textures.Count >= minTextureCount)
                 results.TexturesValid = true;
 
             // Validate models count
-            if (models.Length >= 1)
+            if (models.Count >= 1)
                 results.ModelsValid = true;
 
             // Validate blocks count
             // ProjectN: not required anymore
-            // if (blocks.Length >= 1)
+            // if (blocks.Count >= 1)
                 results.BlocksValid = true;
 
             // Validate maps count
-            if (maps.Length >= 1)
+            if (maps.Count >= 1)
                 results.MapsValid = true;
 
             // Validate sounds count
-            if (sounds.Length >= 1)
+            if (sounds.Count >= 1)
                 results.SoundsValid = true;
 
             // ProjectN always uses the tiled PNG world heightmap under
@@ -131,7 +174,7 @@ namespace DaggerfallConnect.Utility
             results.WoodsValid = true;
 
             // Validate videos count
-            if (videos.Length >= minVidCount)
+            if (videos.Count >= minVidCount)
                 results.VideosValid = true;
 
             // Support alternate ARCH3D.BSA from Resources if available

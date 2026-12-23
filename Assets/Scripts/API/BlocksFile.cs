@@ -203,10 +203,11 @@ namespace DaggerfallConnect.Arena2
                 return false;
 
             // Load file
-            if (!File.Exists(filePath))
+            if (!Arena2Overlay.FileExists(filePath))
                 return false;
 
-            bsaFile = JsonConvert.DeserializeObject<(string, int)[]>(File.ReadAllText(filePath));
+            filePath = Arena2Overlay.Resolve(filePath);
+            bsaFile = JsonConvert.DeserializeObject<(string, int)[]>(Arena2Overlay.ReadAllText(filePath));
 
             // Create records array
             blocks = new BlockRecord[bsaFile.Length];
@@ -365,11 +366,11 @@ namespace DaggerfallConnect.Arena2
                 switch (blocks[block].DFBlock.Type)
                 {
                     case DFBlock.BlockTypes.Rmb:
-                        blocks[block].DFBlock = JsonConvert.DeserializeObject<DFBlock>(File.ReadAllText(Path.Combine(DaggerfallUnity.Instance.RMBPath, blocks[block].Name + ".json")));
+                        blocks[block].DFBlock = JsonConvert.DeserializeObject<DFBlock>(Arena2Overlay.ReadAllText(Path.Combine(DaggerfallUnity.Instance.RMBPath, blocks[block].Name + ".json")));
                         blocks[block].DFBlock.ConvertTo2d();
                         break;
                     case DFBlock.BlockTypes.Rdb:
-                        blocks[block].DFBlock = JsonConvert.DeserializeObject<DFBlock>(File.ReadAllText(Path.Combine(DaggerfallUnity.Instance.RDBPath, blocks[block].Name + ".json")));
+                        blocks[block].DFBlock = JsonConvert.DeserializeObject<DFBlock>(Arena2Overlay.ReadAllText(Path.Combine(DaggerfallUnity.Instance.RDBPath, blocks[block].Name + ".json")));
                         break;
                     default:
                         Debug.Log("LoadBlock = Unknown block type.");

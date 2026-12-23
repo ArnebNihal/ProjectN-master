@@ -362,7 +362,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             string imageName = facePortraitArchive == FacePortraitArchive.CommonFaces ? portraitImgName : facesImgName;
             if (!TextureReplacement.TryImportCifRci(imageName, recordId, 0, false, out texturePortrait))
             {
-                CifRciFile rciFile = new CifRciFile(Path.Combine(DaggerfallUnity.Instance.Arena2Path, imageName), FileUsage.UseMemory, false);
+                CifRciFile rciFile = new CifRciFile(Path.Combine(DaggerfallUnity.Instance.Arena2Path, imageName), FileUsage.UseMemory, true);
                 rciFile.LoadPalette(Path.Combine(DaggerfallUnity.Instance.Arena2Path, rciFile.PaletteName));
                 DFBitmap bitmap = rciFile.GetDFBitmap(recordId, 0);
                 texturePortrait = new Texture2D(bitmap.Width, bitmap.Height, TextureFormat.ARGB32, false);

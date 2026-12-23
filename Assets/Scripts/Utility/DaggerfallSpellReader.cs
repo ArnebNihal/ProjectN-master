@@ -41,8 +41,9 @@ namespace DaggerfallWorkshop.Utility
 
             if(string.IsNullOrEmpty(filePath))
                 filePath = Path.Combine(DaggerfallUnity.Instance.Arena2Path, DEFAULT_FILENAME);
-            
-            if (!File.Exists(filePath))
+
+            filePath = Arena2Overlay.Resolve(filePath);
+            if (!Arena2Overlay.FileExists(filePath))
             {
                 Debug.LogError(string.Format("{0} file not found", DEFAULT_FILENAME));
                 return null;

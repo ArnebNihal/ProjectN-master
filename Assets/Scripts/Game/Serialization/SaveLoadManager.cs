@@ -687,8 +687,10 @@ namespace DaggerfallWorkshop.Game.Serialization
 
             string result = string.Empty;
 
-            // Test result is a valid path
-            result = Path.GetDirectoryName(DaggerfallUnity.Instance.Arena2Path);
+            // Classic saves live beside the official Daggerfall ARENA2 folder, not the bundled data.
+            result = DaggerfallUnity.Instance.OfficialDaggerfallPath;
+            if (string.IsNullOrEmpty(result) && string.IsNullOrEmpty(DaggerfallUnity.Instance.BundledArena2Path))
+                result = Path.GetDirectoryName(DaggerfallUnity.Instance.Arena2Path);
             if (!Directory.Exists(result))
                 throw new Exception("Could not locate valid path for Daggerfall save files. Check 'MyDaggerfallPath' in settings.ini points to your Daggerfall folder.");
 

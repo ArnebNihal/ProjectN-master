@@ -824,7 +824,8 @@ namespace DaggerfallWorkshop.Utility
                 if (WorldData.WorldSetting.regionInProvince[i].Contains(regionIndex))
                     return i - 1;
             }
-            return -1;            
+            // Fall back to the first province rather than an invalid array index for fauna selection.
+            return 0;
         }
 
         // Get the type of fauna (pet, livestock, wild or "not to randomise")

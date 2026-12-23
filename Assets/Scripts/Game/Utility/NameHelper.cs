@@ -29,7 +29,7 @@ namespace DaggerfallWorkshop.Game.Utility
         #region Fields
 
         const string nameGenFilename = "NameGen.json";
-        static string mapPath = DaggerfallUnity.Instance.MapsPath;
+        static string mapPath { get { return DaggerfallUnity.Instance.MapsPath; } }
 
         Dictionary<BankTypes, NameBank> bankDict = null;
 
@@ -833,7 +833,7 @@ namespace DaggerfallWorkshop.Game.Utility
         {
             try
             {
-                bankDict = JsonConvert.DeserializeObject<Dictionary<BankTypes, NameBank>>(File.ReadAllText(Path.Combine(mapPath, nameGenFilename)));
+                bankDict = JsonConvert.DeserializeObject<Dictionary<BankTypes, NameBank>>(Arena2Overlay.ReadAllText(Path.Combine(mapPath, nameGenFilename)));
             }
             catch
             {

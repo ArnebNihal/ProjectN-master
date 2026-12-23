@@ -222,15 +222,26 @@ namespace DaggerfallConnect.Utility
                 isReadOnly = false;
             }
 
+            // Resolve through the bundled/official ARENA2 overlay. Keep the requested
+            // path as FilePath identity so caches still match on repeated loads.
+            string resolvedFilePath = Arena2Overlay.Resolve(filePath);
+
             // Load based on usage
+            bool loaded;
             switch (usage)
             {
                 case FileUsage.UseMemory:
-                    return LoadMemory(filePath, fileAccess, fileShare);
+                    loaded = LoadMemory(resolvedFilePath, fileAccess, fileShare);
+                    break;
                 case FileUsage.UseDisk:
                 default:
-                    return LoadDisk(filePath, fileAccess, fileShare);
+                    loaded = LoadDisk(resolvedFilePath, fileAccess, fileShare);
+                    break;
             }
+
+            if (loaded)
+                managedFilePath = filePath;
+            return loaded;
         }
 
         /// <summary>
@@ -527,19 +538,9 @@ namespace DaggerfallConnect.Utility
             return false;
 #else
 
-            // Attempt to locate in Unity Resources folder first
-            string fileName = Path.GetFileName(filePath);
-            TextAsset asset = Resources.Load<TextAsset>(fileName);
-            if (asset != null)
+            // Bundled/official files take priority; Unity Resources is only a fallback.
+            if (File.Exists(filePath))
             {
-                fileBuffer = asset.bytes;
-            }
-            else
-            {
-                // File must exist
-                if (!File.Exists(filePath))
-                    return false;
-
                 // Load file into memory buffer
                 try
                 {
@@ -557,6 +558,15 @@ namespace DaggerfallConnect.Utility
                     Console.WriteLine(e.Message);
                     return false;
                 }
+            }
+            else
+            {
+                string fileName = Path.GetFileName(filePath);
+                TextAsset asset = Resources.Load<TextAsset>(fileName);
+                if (asset != null)
+                    fileBuffer = asset.bytes;
+                else
+                    return false;
             }
 
             // Store filename

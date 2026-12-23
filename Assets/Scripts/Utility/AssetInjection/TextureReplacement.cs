@@ -251,7 +251,7 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
                     record = 0;
             }
             string fileName = archive.ToString("0000000") + "_" + record.ToString() + "-" + frame.ToString() + mask + ".png";
-            return TryImportCustomTexture(Path.Combine(DaggerfallUnity.Instance.TexturePath, archive.ToString()), fileName, false, textureMap, out tex, out dfBitmap);
+            return TryImportCustomTexture(Arena2Overlay.Resolve(Path.Combine(DaggerfallUnity.Instance.TexturePath, archive.ToString())), fileName, false, textureMap, out tex, out dfBitmap);
         }
 
         public static bool TryImportCustomTexture(int archive, int record, int frame, DyeColors dye, TextureMap textureMap, out Texture2D tex)
@@ -264,7 +264,7 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
                     record = 0;
             }
             string fileName = archive.ToString("0000000") + "_" + record.ToString() + "-" + frame.ToString() + mask + ".png";
-            return TryImportCustomTexture(Path.Combine(DaggerfallUnity.Instance.TexturePath, archive.ToString()), fileName, false, textureMap, out tex);
+            return TryImportCustomTexture(Arena2Overlay.Resolve(Path.Combine(DaggerfallUnity.Instance.TexturePath, archive.ToString())), fileName, false, textureMap, out tex);
         }
 
         /// <summary>
@@ -598,7 +598,7 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
                 if (pngPath == null)
                     break;
                 Texture2D texture = new Texture2D(1, 1);
-                ImageConversion.LoadImage(texture, File.ReadAllBytes(pngPath));
+                ImageConversion.LoadImage(texture, Arena2Overlay.ReadAllBytes(pngPath));
                 texture.filterMode = FilterMode.Point;
                 albedoTextures.Add(texture);
             }
@@ -654,10 +654,10 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
             // (for example archive 230421 using 230401/230402 record 0/5 files). Reuse a matching sibling.
             try
             {
-                if (Directory.Exists(folder))
+                if (Arena2Overlay.DirectoryExists(folder))
                 {
                     string suffix = "_" + record + "-" + frame + ".png";
-                    foreach (string candidate in Directory.EnumerateFiles(folder))
+                    foreach (string candidate in Arena2Overlay.GetFiles(folder))
                     {
                         string candidateName = Path.GetFileName(candidate);
                         if (candidateName.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
@@ -679,7 +679,7 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
             if (pngPath == null)
                 return null;
             Texture2D texture = new Texture2D(1, 1);
-            if (!ImageConversion.LoadImage(texture, File.ReadAllBytes(pngPath)))
+            if (!ImageConversion.LoadImage(texture, Arena2Overlay.ReadAllBytes(pngPath)))
                 return null;
             texture.filterMode = FilterMode.Point;
 
@@ -741,11 +741,11 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
                 string fileName = TextureFile.IndexToFileName(archive);
                 var textureFile = new TextureFile();
                 bool loadSuccessful = false;
-                if (archive < 1000) loadSuccessful = textureFile.Load(Path.Combine(DaggerfallUnity.Instance.Arena2Path, fileName), FileUsage.UseMemory, true);
+                if (archive < 1000) loadSuccessful = textureFile.Load(Arena2Overlay.Resolve(Path.Combine(DaggerfallUnity.Instance.Arena2Path, fileName)), FileUsage.UseMemory, true);
                 else
                 {
                     loadSuccessful = true;
-                    textureFile = new TextureFile(Path.Combine(DaggerfallUnity.Instance.TexturePath, fileName), FileUsage.UseMemory, true, true);
+                    textureFile = new TextureFile(Arena2Overlay.Resolve(Path.Combine(DaggerfallUnity.Instance.TexturePath, fileName)), FileUsage.UseMemory, true, true);
                 }
                 if (loadSuccessful)
                 {
@@ -863,7 +863,7 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
                             currentEmissiveAlbedo[frame] = currentEmissiveAlbedo[frame - 1];
                         continue;
                     }
-                    byte[] fileBytes = File.ReadAllBytes(albedoPath);
+                    byte[] fileBytes = Arena2Overlay.ReadAllBytes(albedoPath);
                     currentAlbedo[frame] = new Texture2D(1, 1);
                     ImageConversion.LoadImage(currentAlbedo[frame], fileBytes);
                     currentAlbedo[frame].filterMode = FilterMode.Point;
@@ -872,7 +872,7 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
                         string emissionPath = TextureFile.ResolveLooseFilePath(Path.Combine(WorldMaps.texturePath, archiveFolder.ToString(), archive.ToString("0000000") + "_" + rec + "-" + frame + "_Emission.png"));
                         if (emissionPath == null)
                             emissionPath = albedoPath;
-                        byte[] emissiveFileBytes = File.ReadAllBytes(emissionPath);
+                        byte[] emissiveFileBytes = Arena2Overlay.ReadAllBytes(emissionPath);
                         currentEmissiveAlbedo[frame] = new Texture2D(1, 1);
                         ImageConversion.LoadImage(currentEmissiveAlbedo[frame], emissiveFileBytes);
                         currentEmissiveAlbedo[frame].filterMode = FilterMode.Point;
@@ -913,7 +913,7 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
                 string resolvedPath = TextureFile.ResolveLooseFilePath(path);
                 if (resolvedPath == null)
                     return false;
-                textureData = JsonConvert.DeserializeObject<CustomMobileTextures>(File.ReadAllText(resolvedPath));
+                textureData = JsonConvert.DeserializeObject<CustomMobileTextures>(Arena2Overlay.ReadAllText(resolvedPath));
             }
             catch
             {
@@ -1116,7 +1116,7 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
         /// <returns>Results for the given material.</returns>
         public static GetTextureResults MakeResults(Material material, int archive, int record)
         {
-            string path = Path.Combine(DaggerfallUnity.Instance.MaterialReader.TextureReader.Arena2Path, TextureFile.IndexToFileName(archive));
+            string path = Arena2Overlay.Resolve(Path.Combine(DaggerfallUnity.Instance.MaterialReader.TextureReader.Arena2Path, TextureFile.IndexToFileName(archive)));
             TextureFile textureFile = new TextureFile(path, FileUsage.UseMemory, true);
             return new GetTextureResults()
             {
@@ -1154,7 +1154,7 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
         public static bool TextureExistsAmongLooseFiles(int archive, int record, int frame = 0, TextureMap textureMap = TextureMap.Albedo)
         {
             return DaggerfallUnity.Settings.AssetInjection
-                && File.Exists(Path.Combine(texturesPath, GetName(archive, record, frame, textureMap) + extension));
+                && Arena2Overlay.FileExists(Path.Combine(texturesPath, GetName(archive, record, frame, textureMap) + extension));
         }
 
         /// <summary>
@@ -1395,10 +1395,10 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
             if (!path.EndsWith(extension))
                 path += extension;
 
-            if (File.Exists(path))
+            if (Arena2Overlay.FileExists(path))
             {
                 Debug.Log("Writing image in byte format for " + path);
-                byte[] bytes = File.ReadAllBytes(path);
+                byte[] bytes = Arena2Overlay.ReadAllBytes(path);
                 // string fileDataPath = Path.Combine(WorldMaps.texturePath, "test.json");
                 // File.WriteAllBytes(fileDataPath, bytes);
                 Vector2Int resolution = FindPngResolution(bytes) ?? throw new Exception($"Failed to find PNG resolution for {path}");
@@ -1429,9 +1429,9 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
 
             dfBitmap = Array.Empty<byte>();
 
-            if (File.Exists(path))
+            if (Arena2Overlay.FileExists(path))
             {
-                byte[] bytes = File.ReadAllBytes(path);
+                byte[] bytes = Arena2Overlay.ReadAllBytes(path);
                 // string fileDataPath = Path.Combine(WorldMaps.texturePath, "test.json");
                 // File.WriteAllBytes(fileDataPath, bytes);
                 Vector2Int resolution = FindPngResolution(bytes) ?? throw new Exception($"Failed to find PNG resolution for {path}");
@@ -1461,9 +1461,9 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
             if (!path.EndsWith(extension))
                 path += extension;
 
-            if (File.Exists(path))
+            if (Arena2Overlay.FileExists(path))
             {
-                byte[] bytes = File.ReadAllBytes(path);
+                byte[] bytes = Arena2Overlay.ReadAllBytes(path);
                 // string fileDataPath = Path.Combine(WorldMaps.texturePath, "test.json");
                 // File.WriteAllBytes(fileDataPath, bytes);
                 Vector2Int resolution = FindPngResolution(bytes) ?? throw new Exception($"Failed to find PNG resolution for {path}");

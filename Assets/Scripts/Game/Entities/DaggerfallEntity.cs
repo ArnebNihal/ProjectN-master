@@ -930,7 +930,7 @@ namespace DaggerfallWorkshop.Game.Entity
         {
             string filename = string.Format("CLASS{0:00}.CFG", (int)career);
             ClassFile file = new ClassFile();
-            if (!file.Load(Path.Combine(DaggerfallUnity.Instance.Arena2Path, filename)))
+            if (!file.Load(Arena2Overlay.Resolve(Path.Combine(DaggerfallUnity.Instance.Arena2Path, filename))))
                 return null;
 
             return file.Career;
@@ -944,7 +944,7 @@ namespace DaggerfallWorkshop.Game.Entity
         /// <returns></returns>
         public static DFCareer GetMonsterCareerTemplate(MonsterCareers career)
         {
-            List<DFCareer> monsterFile = JsonConvert.DeserializeObject<List<DFCareer>>(File.ReadAllText(Path.Combine(DaggerfallUnity.Instance.MapsPath, MonsterFile.Filename)));
+            List<DFCareer> monsterFile = JsonConvert.DeserializeObject<List<DFCareer>>(Arena2Overlay.ReadAllText(Path.Combine(DaggerfallUnity.Instance.MapsPath, MonsterFile.Filename)));
             // if (!monsterFile.Load(Path.Combine(WorldMaps.mapPath, MonsterFile.Filename), FileUsage.UseMemory, true))
             //     throw new Exception("Could not load " + MonsterFile.Filename);
 

@@ -2,6 +2,7 @@ using UnityEngine;
 using UnityEditor;
 using Newtonsoft.Json;
 using DaggerfallConnect.Arena2;
+using System;
 using System.Collections.Generic;
 using System.IO;
 
@@ -42,12 +43,59 @@ namespace DaggerfallWorkshop.Utility
 
         public static Dictionary<int, (int, int)[]> InitialiseProvincialStartEnd()
         {
-            return JsonConvert.DeserializeObject<Dictionary<int, (int, int)[]>>(File.ReadAllText(Path.Combine(DaggerfallUnity.Instance.MapsPath, "provincialStartEnd.json")));
+            string path = Path.Combine(DaggerfallUnity.Instance.MapsPath, "provincialStartEnd.json");
+            if (Arena2Overlay.FileExists(path))
+            {
+                try
+                {
+                    Dictionary<int, (int, int)[]> data = JsonConvert.DeserializeObject<Dictionary<int, (int, int)[]>>(Arena2Overlay.ReadAllText(path));
+                    if (data != null && data.Count > 0)
+                        return data;
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarningFormat("FlatCategories: could not parse provincialStartEnd.json ({0}); using built-in defaults.", ex.Message);
+                }
+            }
+
+            // Built-in fallback matching the original province fauna ranges.
+            // Keys are province indices (0 = High Rock through 8 = Cyrodiil), plus -1 as a safe fallback.
+            Dictionary<int, (int, int)[]> defaults = new Dictionary<int, (int, int)[]>();
+            defaults[-1] = new (int, int)[] { (0, 2), (2, 6), (-1, -1), (8, 11) };
+            defaults[0] = new (int, int)[] { (0, 2), (2, 6), (7, 7), (8, 11) };  // High Rock
+            defaults[1] = new (int, int)[] { (0, 3), (2, 5), (6, 7), (8, 12) };  // Hammerfell
+            defaults[2] = new (int, int)[] { (0, 2), (2, 5), (-1, -1), (6, 7) }; // Skyrim
+            defaults[3] = new (int, int)[] { (0, 2), (2, 4), (-1, -1), (5, 6) }; // Morrowind
+            defaults[4] = new (int, int)[] { (0, 2), (2, 5), (-1, -1), (6, 7) }; // Sumurset
+            defaults[5] = new (int, int)[] { (0, 2), (2, 4), (-1, -1), (5, 6) }; // Valenwood
+            defaults[6] = new (int, int)[] { (2, 2), (2, 4), (-1, -1), (5, 6) }; // Elsweyr
+            defaults[7] = new (int, int)[] { (2, 2), (2, 4), (-1, -1), (5, 6) }; // Black Marsh
+            defaults[8] = new (int, int)[] { (0, 2), (2, 5), (-1, -1), (6, 7) }; // Cyrodiil
+            return defaults;
         }
 
         public static Dictionary<int, (int, int)[]> InitialiseRegionalStartEnd()
         {
-            return JsonConvert.DeserializeObject<Dictionary<int, (int, int)[]>>(File.ReadAllText(Path.Combine(DaggerfallUnity.Instance.MapsPath, "regionalStartEnd.json")));
+            string path = Path.Combine(DaggerfallUnity.Instance.MapsPath, "regionalStartEnd.json");
+            if (Arena2Overlay.FileExists(path))
+            {
+                try
+                {
+                    Dictionary<int, (int, int)[]> data = JsonConvert.DeserializeObject<Dictionary<int, (int, int)[]>>(Arena2Overlay.ReadAllText(path));
+                    if (data != null && data.Count > 0)
+                        return data;
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarningFormat("FlatCategories: could not parse regionalStartEnd.json ({0}); using built-in defaults.", ex.Message);
+                }
+            }
+
+            // No regional fauna overrides when the optional data file is absent.
+            Dictionary<int, (int, int)[]> defaults = new Dictionary<int, (int, int)[]>();
+            for (int i = -1; i <= 8; i++)
+                defaults[i] = new (int, int)[] { (-1, -1), (-1, -1), (-1, -1), (-1, -1) };
+            return defaults;
         }
         
         public static (int, int)[][][][] InitialiseBillboardType()
