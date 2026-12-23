@@ -49,12 +49,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             base.Setup();
 
             // Read all CLASS*.CFG files and add to listbox
-            string[] files = Directory.GetFiles(DaggerfallUnity.Instance.Arena2Path, "CLASS*.CFG");
+            string[] files = Arena2Overlay.GetFiles(DaggerfallUnity.Instance.Arena2Path, "CLASS*.CFG");
             if (files != null && files.Length > 0)
             {
                 for (int i = 0; i < files.Length - 1; i++)
                 {
-                    ClassFile classFile = new ClassFile(files[i]);
+                    ClassFile classFile = new ClassFile(Arena2Overlay.Resolve(files[i]));
                     classList.Add(classFile.Career);
                     listBox.AddItem(classFile.Career.Name);
                 }

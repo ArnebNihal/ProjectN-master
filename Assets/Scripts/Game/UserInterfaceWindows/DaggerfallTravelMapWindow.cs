@@ -320,7 +320,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             // Set location pixel colors and identify flash color from palette file
             DFPalette colors = new DFPalette();
-            if (!colors.Load(Path.Combine(DaggerfallUnity.Instance.Arena2Path, colorPaletteColName)))
+            if (!colors.Load(Arena2Overlay.Resolve(Path.Combine(DaggerfallUnity.Instance.Arena2Path, colorPaletteColName))))
                 throw new Exception("DaggerfallTravelMap: Could not load color palette.");
 
             locationPixelColors = new Color32[]
@@ -1089,11 +1089,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             loaded = false;
             string path = Path.Combine(WorldMaps.tilesPath, matrixType + "_" + tileX + "_" + tileY + ".png");
-            if (!File.Exists(path))
+            if (!Arena2Overlay.FileExists(path))
                 return new int[MapsFile.TileDim, MapsFile.TileDim];
 
             int[,] matrix;
-            if (!ImageConversion.LoadImage(tileDecodeTexture, File.ReadAllBytes(path)))
+            if (!ImageConversion.LoadImage(tileDecodeTexture, Arena2Overlay.ReadAllBytes(path)))
                 return new int[MapsFile.TileDim, MapsFile.TileDim];
 
             if (matrixType == "climate")
@@ -1109,10 +1109,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             loaded = false;
             string path = Path.Combine(WorldMaps.tilesPath, "woods_" + tileX + "_" + tileY + ".png");
-            if (!File.Exists(path))
+            if (!Arena2Overlay.FileExists(path))
                 return new byte[MapsFile.TileDim, MapsFile.TileDim];
 
-            if (!ImageConversion.LoadImage(tileDecodeTexture, File.ReadAllBytes(path)))
+            if (!ImageConversion.LoadImage(tileDecodeTexture, Arena2Overlay.ReadAllBytes(path)))
                 return new byte[MapsFile.TileDim, MapsFile.TileDim];
 
             byte[,] matrix;
@@ -1161,11 +1161,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             pixels = null;
             width = 0;
             height = 0;
-            if (!File.Exists(path))
+            if (!Arena2Overlay.FileExists(path))
                 return false;
 
             Texture2D texture = new Texture2D(2, 2, TextureFormat.ARGB32, false);
-            if (!ImageConversion.LoadImage(texture, File.ReadAllBytes(path)))
+            if (!ImageConversion.LoadImage(texture, Arena2Overlay.ReadAllBytes(path)))
             {
                 UnityEngine.Object.Destroy(texture);
                 return false;
@@ -1266,11 +1266,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             globalLocationIndex = new Dictionary<ulong, MapSummary>();
             string path = Path.Combine(WorldMaps.mapPath, "mapDictOld.json");
-            if (File.Exists(path))
+            if (Arena2Overlay.FileExists(path))
             {
                 try
                 {
-                    Dictionary<string, MapSummary> raw = JsonConvert.DeserializeObject<Dictionary<string, MapSummary>>(File.ReadAllText(path));
+                    Dictionary<string, MapSummary> raw = JsonConvert.DeserializeObject<Dictionary<string, MapSummary>>(Arena2Overlay.ReadAllText(path));
                     foreach (KeyValuePair<string, MapSummary> pair in raw)
                     {
                         ulong id;

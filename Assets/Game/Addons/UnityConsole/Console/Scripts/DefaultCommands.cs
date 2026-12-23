@@ -2802,7 +2802,7 @@ namespace Wenzil.Console
                 }
                 string fileName = "SpellList.json";
                 string spellJson = SaveLoadManager.Serialize(spellList.GetType(), spellList);
-                File.WriteAllText(Path.Combine(DaggerfallUnity.Instance.MapsPath, fileName), spellJson);
+                File.WriteAllText(Path.Combine(DaggerfallUnity.Settings.PersistentDataPath, fileName), spellJson);
 
                 return "Success..?";
             }
@@ -2867,7 +2867,7 @@ namespace Wenzil.Console
                 DFCareer monsterClass = new DFCareer();
                 List<DFCareer> monsterClasses = new List<DFCareer>();
                 MonsterFile monsterFile = new MonsterFile();
-                if (!monsterFile.Load(Path.Combine(DaggerfallUnity.Instance.Arena2Path, MonsterFile.Filename), FileUsage.UseMemory, true))
+                if (!monsterFile.Load(Arena2Overlay.Resolve(Path.Combine(DaggerfallUnity.Instance.Arena2Path, MonsterFile.Filename)), FileUsage.UseMemory, true))
                     throw new Exception("Could not load " + MonsterFile.Filename);
 
                 for (int i = 0; i <= 42; i++)
@@ -2876,7 +2876,7 @@ namespace Wenzil.Console
                     monsterClasses.Add(monsterClass);
                 }
 
-                string path = Path.Combine(Path.Combine(DaggerfallUnity.Instance.MapsPath, "Monster.bsa.json"));
+                string path = Path.Combine(DaggerfallUnity.Settings.PersistentDataPath, "Monster.bsa.json");
                 var json = JsonConvert.SerializeObject(monsterClasses, new JsonSerializerSettings { ReferenceLoopHandling = ReferenceLoopHandling.Ignore });
                 File.WriteAllText(path, json);
 

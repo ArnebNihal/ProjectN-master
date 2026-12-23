@@ -480,7 +480,10 @@ namespace DaggerfallWorkshop
                 saveTrees = new SaveTree[6];
                 saveVars = new SaveVars[6];
                 saveTextures = new Texture2D[6];
-                if (saveGames.OpenSavesPath(Path.GetDirectoryName(DaggerfallUnity.Instance.Arena2Path)))
+                string classicSavePath = DaggerfallUnity.Instance.OfficialDaggerfallPath;
+                if (string.IsNullOrEmpty(classicSavePath) && string.IsNullOrEmpty(DaggerfallUnity.Instance.BundledArena2Path))
+                    classicSavePath = Path.GetDirectoryName(DaggerfallUnity.Instance.Arena2Path);
+                if (saveGames.OpenSavesPath(classicSavePath))
                 {
                     for (int i = 0; i < 6; i++)
                     {

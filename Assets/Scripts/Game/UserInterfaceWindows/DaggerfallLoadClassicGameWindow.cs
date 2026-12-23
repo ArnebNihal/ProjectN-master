@@ -102,7 +102,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             if (DaggerfallUnity.Instance.IsPathValidated)
             {
-                string savePath = Path.GetDirectoryName(DaggerfallUnity.Instance.Arena2Path);
+                string savePath = DaggerfallUnity.Instance.OfficialDaggerfallPath;
+                if (string.IsNullOrEmpty(savePath) && string.IsNullOrEmpty(DaggerfallUnity.Instance.BundledArena2Path))
+                    savePath = Path.GetDirectoryName(DaggerfallUnity.Instance.Arena2Path);
                 saveGames.OpenSavesPath(savePath);
             }
         }

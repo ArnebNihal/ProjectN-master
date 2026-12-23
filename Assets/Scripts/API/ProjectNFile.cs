@@ -64,10 +64,10 @@ namespace DaggerfallConnect.Arena2
 
         public static WorldMap[] WorldMap;
         public static Dictionary<ulong, MapSummary> mapDict;
-        public static string mapPath =  Path.Combine(DaggerfallUnity.Instance.Arena2Path, "Maps");
-        public static string tilesPath = Path.Combine(DaggerfallUnity.Instance.Arena2Path, "Maps", "Tiles");
-        public static string locationPath = Path.Combine(DaggerfallUnity.Instance.Arena2Path, "Maps", "Locations");
-        public static string texturePath = Path.Combine(DaggerfallUnity.Instance.Arena2Path, "Maps", "Textures");
+        public static string mapPath { get { return Path.Combine(DaggerfallUnity.Instance.Arena2Path, "Maps"); } }
+        public static string tilesPath { get { return Path.Combine(DaggerfallUnity.Instance.Arena2Path, "Maps", "Tiles"); } }
+        public static string locationPath { get { return Path.Combine(DaggerfallUnity.Instance.Arena2Path, "Maps", "Locations"); } }
+        public static string texturePath { get { return Path.Combine(DaggerfallUnity.Instance.Arena2Path, "Maps", "Textures"); } }
 
         static WorldMaps()
         {
@@ -581,7 +581,7 @@ namespace DaggerfallConnect.Arena2
             string fileDataPath = Path.Combine(mapPath, "mapDict.json");
             // if (regionTiles == null && File.Exists(fileDataPath))
             // {
-            regionTiles = JsonConvert.DeserializeObject<Dictionary<int, List<int>>>(File.ReadAllText(fileDataPath));
+            regionTiles = JsonConvert.DeserializeObject<Dictionary<int, List<int>>>(Arena2Overlay.ReadAllText(fileDataPath));
             // }
             // else
             // {
@@ -713,12 +713,12 @@ namespace DaggerfallConnect.Arena2
                 return climate;
 
             string path = Path.Combine(WorldMaps.tilesPath, "climate_" + tileX + "_" + tileY + ".png");
-            if (!File.Exists(path))
+            if (!Arena2Overlay.FileExists(path))
                 climate = new int[MapsFile.TileDim, MapsFile.TileDim];
             else
             {
                 Texture2D textureTiles = new Texture2D(MapsFile.TileDim, MapsFile.TileDim);
-                ImageConversion.LoadImage(textureTiles, File.ReadAllBytes(path));
+                ImageConversion.LoadImage(textureTiles, Arena2Overlay.ReadAllBytes(path));
                 PoliticData.ConvertToMatrix(textureTiles, out climate);
             }
 
@@ -796,9 +796,9 @@ namespace DaggerfallConnect.Arena2
                 if (posY >= MapsFile.TileY) posY = MapsFile.TileY - 1;
 
                 Texture2D textureTiles = new Texture2D(MapsFile.TileDim * sizeModifier, MapsFile.TileDim * sizeModifier);
-                if (File.Exists(Path.Combine(WorldMaps.tilesPath, matrixType + "_" + posX + "_" + posY + ".png")))
+                if (Arena2Overlay.FileExists(Path.Combine(WorldMaps.tilesPath, matrixType + "_" + posX + "_" + posY + ".png")))
                 {
-                    if (!ImageConversion.LoadImage(textureTiles, File.ReadAllBytes(Path.Combine(WorldMaps.tilesPath, matrixType + "_" + posX + "_" + posY + ".png"))))
+                    if (!ImageConversion.LoadImage(textureTiles, Arena2Overlay.ReadAllBytes(Path.Combine(WorldMaps.tilesPath, matrixType + "_" + posX + "_" + posY + ".png"))))
                         Debug.Log("Failed to load tile " + matrixType + "_" + posX + "_" + posY + ".png");
                     else Debug.Log("Tile " + matrixType + "_" + posX + "_" + posY + ".png succesfully loaded");
 
@@ -876,7 +876,7 @@ namespace DaggerfallConnect.Arena2
         public static int GetAbsPoliticValue(int x, int y)
         {
             Texture2D textureTiles = new Texture2D(MapsFile.TileDim, MapsFile.TileDim);
-            ImageConversion.LoadImage(textureTiles, File.ReadAllBytes(Path.Combine(WorldMaps.tilesPath, "politic_" + (x / MapsFile.TileDim) + "_" + (y / MapsFile.TileDim) + ".png")));
+            ImageConversion.LoadImage(textureTiles, Arena2Overlay.ReadAllBytes(Path.Combine(WorldMaps.tilesPath, "politic_" + (x / MapsFile.TileDim) + "_" + (y / MapsFile.TileDim) + ".png")));
             int[,] politic = new int[MapsFile.TileDim, MapsFile.TileDim];
             PoliticData.ConvertToMatrix(textureTiles, out politic);
 
@@ -1016,10 +1016,10 @@ namespace DaggerfallConnect.Arena2
                 if (posY >= MapsFile.TileY) posY = MapsFile.TileY - 1;
 
                 string tilePath = Path.Combine(WorldMaps.tilesPath, matrixType + "_" + posX + "_" + posY + ".png");
-                if (File.Exists(tilePath))
+                if (Arena2Overlay.FileExists(tilePath))
                 {
                     Texture2D textureTiles = new Texture2D(MapsFile.TileDim, MapsFile.TileDim);
-                    ImageConversion.LoadImage(textureTiles, File.ReadAllBytes(tilePath));
+                    ImageConversion.LoadImage(textureTiles, Arena2Overlay.ReadAllBytes(tilePath));
                     ConvertToMatrix(textureTiles, out textureArray[i]);
                 }
                 else
@@ -1096,10 +1096,10 @@ namespace DaggerfallConnect.Arena2
                 if (posY >= MapsFile.TileY) posY = MapsFile.TileY - 1;
 
                 string tilePath = Path.Combine(WorldMaps.tilesPath, matrixType + "_" + posX + "_" + posY + ".png");
-                if (File.Exists(tilePath))
+                if (Arena2Overlay.FileExists(tilePath))
                 {
                     Texture2D textureTiles = new Texture2D(MapsFile.TileDim * 5, MapsFile.TileDim * 5);
-                    ImageConversion.LoadImage(textureTiles, File.ReadAllBytes(tilePath));
+                    ImageConversion.LoadImage(textureTiles, Arena2Overlay.ReadAllBytes(tilePath));
                     ConvertToMatrix(textureTiles, out textureArray[i]);
                 }
                 else
@@ -1142,7 +1142,7 @@ namespace DaggerfallConnect.Arena2
                 if (posX >= MapsFile.TileX) posX = MapsFile.TileX - 1;
                 if (posY >= MapsFile.TileY) posY = MapsFile.TileY - 1;
 
-                textureArray[i] = JsonConvert.DeserializeObject<byte[,]>(File.ReadAllText(Path.Combine(WorldMaps.tilesPath, "woodsLarge_" + posX + "_" + posY + ".json")));
+                textureArray[i] = JsonConvert.DeserializeObject<byte[,]>(Arena2Overlay.ReadAllText(Path.Combine(WorldMaps.tilesPath, "woodsLarge_" + posX + "_" + posY + ".json")));
                 // Texture2D textureTiles = new Texture2D(MapsFile.TileDim * 5, MapsFile.TileDim * 5);
                 // ImageConversion.LoadImage(textureTiles, File.ReadAllBytes(Path.Combine(WorldMaps.tilesPath, "woodsLarge_" + posX + "_" + posY + ".json")));
                 // ConvertToMatrix(textureTiles, out textureArray[i]);
@@ -1233,7 +1233,7 @@ namespace DaggerfallConnect.Arena2
             // while (!GameManager.Instance.IsReady)
             //     return;
 
-            WorldSetting = JsonConvert.DeserializeObject<WorldSettings>(File.ReadAllText(Path.Combine(DaggerfallUnity.Instance.MapsPath, "WorldData.json")));
+            WorldSetting = JsonConvert.DeserializeObject<WorldSettings>(Arena2Overlay.ReadAllText(Path.Combine(DaggerfallUnity.Instance.MapsPath, "WorldData.json")));
         }
     }
 
@@ -1270,7 +1270,7 @@ namespace DaggerfallConnect.Arena2
             // while (!DaggerfallUnity.Instance.IsReady)
             //     return;
 
-            FactionDictionary = JsonConvert.DeserializeObject<Dictionary<int, FactionFile.FactionData>>(File.ReadAllText(Path.Combine(DaggerfallUnity.Instance.MapsPath, "Faction.json")));
+            FactionDictionary = JsonConvert.DeserializeObject<Dictionary<int, FactionFile.FactionData>>(Arena2Overlay.ReadAllText(Path.Combine(DaggerfallUnity.Instance.MapsPath, "Faction.json")));
 
             foreach (KeyValuePair<int, FactionFile.FactionData> faction in FactionDictionary)
             {

@@ -96,6 +96,15 @@ namespace DaggerfallWorkshop
 
                 builder.AppendLine(string.Format("Arena2Path: | {0} ", DaggerfallUnity.Instance.Arena2Path)).AppendLine(Environment.NewLine);
 
+                if (!string.IsNullOrEmpty(DaggerfallUnity.Instance.BundledArena2Path))
+                    builder.AppendLine(string.Format("BundledArena2Path: | {0} ", DaggerfallUnity.Instance.BundledArena2Path)).AppendLine(Environment.NewLine);
+
+                if (!string.IsNullOrEmpty(DaggerfallUnity.Instance.OfficialArena2Path))
+                    builder.AppendLine(string.Format("OfficialArena2Path: | {0} ", DaggerfallUnity.Instance.OfficialArena2Path)).AppendLine(Environment.NewLine);
+
+                if (!string.IsNullOrEmpty(DaggerfallUnity.Instance.OfficialDaggerfallPath))
+                    builder.AppendLine(string.Format("OfficialDaggerfallPath: | {0} ", DaggerfallUnity.Instance.OfficialDaggerfallPath)).AppendLine(Environment.NewLine);
+
                 builder.AppendLine(string.Format("IsPathValidated: | {0} ", DaggerfallUnity.Instance.IsPathValidated)).AppendLine(Environment.NewLine);
 
                 builder.AppendLine(string.Format("### End DFTFU Settings Manager Properties ### ")).AppendLine(Environment.NewLine).AppendLine(Environment.NewLine);
@@ -206,45 +215,41 @@ namespace DaggerfallWorkshop
 
             }
 
-            if (string.IsNullOrEmpty(path) || !Directory.Exists(path))
+            List<string> roots = new List<string>();
+            AddExistingRoot(roots, path);
+            AddExistingRoot(roots, DaggerfallUnity.Instance.BundledArena2Path);
+            AddExistingRoot(roots, DaggerfallUnity.Instance.OfficialArena2Path);
+            if (roots.Count == 0)
             {
-                builder.AppendLine(string.Format("!!! Path: {0} invalid; trying DaggerfallUnity.Arena2 instead !!! ", path)).AppendLine(Environment.NewLine);
-                try
-                {
-                    path = DaggerfallUnity.Instance.Arena2Path;
-                    path = path.Substring(0, path.Length - 6);
-                    if (!Directory.Exists(path))
-                    {
-                        builder.AppendLine(string.Format("!!! No valid path found, stoping !!!")).AppendLine(Environment.NewLine);
-                        return false;
-                    }
+                builder.AppendLine(string.Format("!!! Path: {0} invalid; trying configured Arena2 roots instead !!! ", path)).AppendLine(Environment.NewLine);
+                AddExistingRoot(roots, Arena2Overlay.BundledRoot);
+                AddExistingRoot(roots, Arena2Overlay.OfficialRoot);
+                AddExistingRoot(roots, DaggerfallUnity.Instance.Arena2Path);
+            }
 
-                }
-                catch (Exception ex)
-                {
-                    DaggerfallUnity.LogMessage("Error in GetDirs()");
-
-                    builder.AppendLine(string.Format("!!! Error in GETDirs() : {0} !!!", ex.Message)).AppendLine(Environment.NewLine);
-                    return false;
-
-                }
-
-
+            if (roots.Count == 0)
+            {
+                builder.AppendLine(string.Format("!!! No valid path found, stoping !!!")).AppendLine(Environment.NewLine);
+                return false;
             }
 
             try
             {
                 builder.AppendLine(string.Format("### START FILE CHECK ###")).AppendLine(Environment.NewLine);
 
-                var subDirs = Directory.GetDirectories(path, "*", SearchOption.AllDirectories);
-                var files = GetFiles(path);
-                PrintDirectoryInfo(path, files, builder);
-
-                foreach (string subDir in subDirs)
+                foreach (string root in roots)
                 {
-                    files = GetFiles(subDir);
-                    PrintDirectoryInfo(subDir, files, builder);
+                    builder.AppendLine(string.Format("Arena2 root: {0}", root)).AppendLine(Environment.NewLine);
+                    var subDirs = Arena2Overlay.GetDirectories(root, "*", SearchOption.AllDirectories);
+                    var files = GetFiles(root);
+                    PrintDirectoryInfo(root, files, builder);
 
+                    foreach (string subDir in subDirs)
+                    {
+                        files = GetFiles(subDir);
+                        PrintDirectoryInfo(subDir, files, builder);
+
+                    }
                 }
             }
             catch (Exception ex)
@@ -259,9 +264,23 @@ namespace DaggerfallWorkshop
             return true;
         }
 
+        private static void AddExistingRoot(List<string> roots, string root)
+        {
+            if (string.IsNullOrEmpty(root) || !Arena2Overlay.DirectoryExists(root))
+                return;
+
+            foreach (string existing in roots)
+            {
+                if (string.Equals(existing, root, StringComparison.OrdinalIgnoreCase))
+                    return;
+            }
+
+            roots.Add(root);
+        }
+
         private static string[] GetFiles(string path)
         {
-            var files = Directory.GetFiles(path, "*", SearchOption.TopDirectoryOnly);
+            var files = Arena2Overlay.GetFiles(path, "*", SearchOption.TopDirectoryOnly);
             if (files != null)
             {
                 return files;

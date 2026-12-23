@@ -98,7 +98,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             {
                 String filename = raceGender == Genders.Male ? raceTemplate.PaperDollHeadsMale : raceTemplate.PaperDollHeadsFemale;
                 int faceCounter = 10;
-                while (File.Exists(Path.Combine(WorldMaps.texturePath, "Races", filename + "_" + faceCounter + "-0.png")))
+                while (Arena2Overlay.FileExists(Path.Combine(WorldMaps.texturePath, "Races", filename + "_" + faceCounter + "-0.png")))
                     faceCounter++;
                 faceTextures = new ImageData[faceCounter];
                 faceCount = faceCounter;

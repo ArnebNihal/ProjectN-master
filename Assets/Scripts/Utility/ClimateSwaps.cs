@@ -124,14 +124,14 @@ namespace DaggerfallWorkshop.Utility
                 if (string.IsNullOrEmpty(texturePath))
                     return true;
                 string padded = archive.ToString("0000000");
-                if (File.Exists(Path.Combine(texturePath, padded + ".json")))
+                if (Arena2Overlay.FileExists(Path.Combine(texturePath, padded + ".json")))
                     return true;
-                if (Directory.Exists(Path.Combine(texturePath, archive.ToString())))
+                if (Arena2Overlay.DirectoryExists(Path.Combine(texturePath, archive.ToString())))
                     return true;
                 string textureFile = Path.Combine(texturePath, "TEXTURE." + padded);
-                if (!File.Exists(textureFile))
+                if (!Arena2Overlay.FileExists(textureFile))
                     return false;
-                using (StreamReader reader = new StreamReader(textureFile))
+                using (StreamReader reader = new StreamReader(Arena2Overlay.Resolve(textureFile)))
                 {
                     int ch;
                     while ((ch = reader.Read()) >= 0)

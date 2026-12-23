@@ -55,12 +55,12 @@ namespace DaggerfallConnect.Arena2
         public static WorldMap LoadCanonicalTile(string mapsPath, int tileIndex)
         {
             string path = GetCanonicalPath(mapsPath, tileIndex);
-            if (!File.Exists(path))
+            if (!Arena2Overlay.FileExists(path))
                 return EmptyTile(tileIndex);
 
             try
             {
-                WorldMap map = JsonConvert.DeserializeObject<WorldMap>(File.ReadAllText(path));
+                WorldMap map = JsonConvert.DeserializeObject<WorldMap>(Arena2Overlay.ReadAllText(path));
                 return map ?? EmptyTile(tileIndex);
             }
             catch
@@ -72,12 +72,12 @@ namespace DaggerfallConnect.Arena2
         public static GeneratedLocationFile LoadGeneratedFile(string mapsPath, int tileIndex)
         {
             string path = GetGeneratedPath(mapsPath, tileIndex);
-            if (!File.Exists(path))
+            if (!Arena2Overlay.FileExists(path))
                 return null;
 
             try
             {
-                return JsonConvert.DeserializeObject<GeneratedLocationFile>(File.ReadAllText(path));
+                return JsonConvert.DeserializeObject<GeneratedLocationFile>(Arena2Overlay.ReadAllText(path));
             }
             catch
             {
@@ -116,9 +116,9 @@ namespace DaggerfallConnect.Arena2
             try
             {
                 string worldDataPath = Path.Combine(mapsPath, "WorldData.json");
-                if (File.Exists(worldDataPath))
+                if (Arena2Overlay.FileExists(worldDataPath))
                 {
-                    WorldSettings settings = JsonConvert.DeserializeObject<WorldSettings>(File.ReadAllText(worldDataPath));
+                    WorldSettings settings = JsonConvert.DeserializeObject<WorldSettings>(Arena2Overlay.ReadAllText(worldDataPath));
                     if (settings != null)
                         names = settings.RegionNames;
                 }
@@ -296,9 +296,9 @@ namespace DaggerfallConnect.Arena2
         {
             string generatedDir = Path.Combine(mapsPath, "GeneratedLocations");
             Dictionary<string, MapSummary> generatedIndex = new Dictionary<string, MapSummary>();
-            if (Directory.Exists(generatedDir))
+            if (Arena2Overlay.DirectoryExists(generatedDir))
             {
-                foreach (string path in Directory.GetFiles(generatedDir, "map*.json"))
+                foreach (string path in Arena2Overlay.GetFiles(generatedDir, "map*.json"))
                 {
                     string fileName = Path.GetFileName(path);
                     int tileIndex;
@@ -308,7 +308,7 @@ namespace DaggerfallConnect.Arena2
                     GeneratedLocationFile file;
                     try
                     {
-                        file = JsonConvert.DeserializeObject<GeneratedLocationFile>(File.ReadAllText(path));
+                        file = JsonConvert.DeserializeObject<GeneratedLocationFile>(Arena2Overlay.ReadAllText(path));
                     }
                     catch
                     {
@@ -356,11 +356,11 @@ namespace DaggerfallConnect.Arena2
         {
             Dictionary<ulong, MapSummary> result = new Dictionary<ulong, MapSummary>();
             string indexPath = Path.Combine(mapsPath, "GeneratedLocations", "mapDictOld.json");
-            if (!File.Exists(indexPath))
+            if (!Arena2Overlay.FileExists(indexPath))
                 return result;
             try
             {
-                Dictionary<string, MapSummary> raw = JsonConvert.DeserializeObject<Dictionary<string, MapSummary>>(File.ReadAllText(indexPath));
+                Dictionary<string, MapSummary> raw = JsonConvert.DeserializeObject<Dictionary<string, MapSummary>>(Arena2Overlay.ReadAllText(indexPath));
                 if (raw != null)
                 {
                     foreach (KeyValuePair<string, MapSummary> pair in raw)

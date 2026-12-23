@@ -380,7 +380,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if ((int)messageBoxButton <= (int)MessageBoxButtons.Teleport) 
                 background = DaggerfallUI.GetTextureFromCifRci(buttonsFilename, (int)messageBoxButton);
             else {
-                ImageConversion.LoadImage(background, File.ReadAllBytes(Path.Combine(WorldMaps.texturePath, "Buttons", Enum.GetName(typeof(MessageBoxButtons), messageBoxButton) + ".png")));
+                ImageConversion.LoadImage(background, Arena2Overlay.ReadAllBytes(Path.Combine(WorldMaps.texturePath, "Buttons", Enum.GetName(typeof(MessageBoxButtons), messageBoxButton) + ".png")));
                 background.filterMode = DaggerfallUI.Instance.GlobalFilterMode;
             }
             Button button = DaggerfallUI.AddButton(Vector2.zero, 

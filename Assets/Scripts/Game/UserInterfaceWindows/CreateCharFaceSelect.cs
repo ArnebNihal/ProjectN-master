@@ -51,7 +51,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // nativeTexture = DaggerfallUI.GetTextureFromImg(nativeImgName);
             nativeTexture = new Texture2D(1, 1);
             nativeTexturePath = Path.Combine(WorldMaps.texturePath, "Img", nativeImgName + ".png");
-            ImageConversion.LoadImage(nativeTexture, File.ReadAllBytes(nativeTexturePath));
+            ImageConversion.LoadImage(nativeTexture, Arena2Overlay.ReadAllBytes(nativeTexturePath));
             if (!nativeTexture)
                 throw new Exception("CreateCharSummary: Could not load native texture.");
             nativeTexture.filterMode = FilterMode.Point;

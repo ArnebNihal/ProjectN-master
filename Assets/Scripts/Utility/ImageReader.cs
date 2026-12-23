@@ -274,7 +274,7 @@ namespace DaggerfallWorkshop.Utility
                 record.Frames = null;
 
                 string path = Path.Combine(WorldMaps.texturePath, "ArchiveRecord", "TEXTURE." + (i + 113 + 10000).ToString("0000000"));
-                if (!File.Exists(path))
+                if (!Arena2Overlay.FileExists(path))
                 {
                     var jsonRecord = JsonConvert.SerializeObject(record, new JsonSerializerSettings { ReferenceLoopHandling = ReferenceLoopHandling.Ignore });
                     File.WriteAllText(path, jsonRecord);
@@ -334,8 +334,8 @@ namespace DaggerfallWorkshop.Utility
                     TextureFile textureFile;
                     if (textureNumber < 1000)
                     {
-                        textureFile = new TextureFile(Path.Combine(dfUnity.Arena2Path, filename), FileUsage.UseMemory, true);
-                        textureFile.LoadPalette(Path.Combine(dfUnity.Arena2Path, textureFile.PaletteName));
+                        textureFile = new TextureFile(Arena2Overlay.Resolve(Path.Combine(dfUnity.Arena2Path, filename)), FileUsage.UseMemory, true);
+                        textureFile.LoadPalette(Arena2Overlay.Resolve(Path.Combine(dfUnity.Arena2Path, textureFile.PaletteName)));
                         dfBitmap = textureFile.GetDFBitmap(record, frame);
 
                         // if (textureNumber == 233 || textureNumber == 234)
@@ -344,10 +344,10 @@ namespace DaggerfallWorkshop.Utility
                     else
                     {
                         // Debug.Log("Now loading textureNumber: " + textureNumber);
-                        textureFile = new TextureFile(Path.Combine(DaggerfallUnity.Instance.TexturePath, filename), FileUsage.UseMemory, true, true);
-                        if (!textureFile.LoadPalette(Path.Combine(dfUnity.Arena2Path, textureFile.PaletteName)))
-                            Debug.Log("GetImageData -> loading palette at " + Path.Combine(dfUnity.Arena2Path, textureFile.PaletteName) + " for " + textureNumber + "." + record + " wasn't successful!");
-                        dfBitmap = textureFile.GetCustomDFBitmap(textureNumber, record, frame, TextureReader.TexturePath);
+                        textureFile = new TextureFile(Arena2Overlay.Resolve(Path.Combine(DaggerfallUnity.Instance.TexturePath, filename)), FileUsage.UseMemory, true, true);
+                        if (!textureFile.LoadPalette(Arena2Overlay.Resolve(Path.Combine(dfUnity.Arena2Path, textureFile.PaletteName))))
+                            Debug.Log("GetImageData -> loading palette at " + Arena2Overlay.Resolve(Path.Combine(dfUnity.Arena2Path, textureFile.PaletteName)) + " for " + textureNumber + "." + record + " wasn't successful!");
+                        dfBitmap = textureFile.GetCustomDFBitmap(textureNumber, record, frame, Arena2Overlay.Resolve(TextureReader.TexturePath));
                     }
 
                     int frameCount = textureFile.GetFrameCount(record);
@@ -358,7 +358,7 @@ namespace DaggerfallWorkshop.Utility
                         {
                             if (textureNumber < 1000)
                                 dfBitmapAllFrames[i] = textureFile.GetDFBitmap(record, i);
-                            else dfBitmapAllFrames[i] = textureFile.GetCustomDFBitmap(textureNumber, record, i, TextureReader.TexturePath);
+                            else dfBitmapAllFrames[i] = textureFile.GetCustomDFBitmap(textureNumber, record, i, Arena2Overlay.Resolve(TextureReader.TexturePath));
                         }
                     }
                     imageData.offset = textureFile.GetOffset(record, textureNumber);
@@ -380,8 +380,8 @@ namespace DaggerfallWorkshop.Utility
                 case ImageTypes.IMG:
                     if (!filename.StartsWith("BODY08") && !filename.StartsWith("BODY18") && !filename.StartsWith("BODY09") && !filename.StartsWith("BODY19"))
                     {
-                        ImgFile imgFile = new ImgFile(Path.Combine(dfUnity.Arena2Path, filename), FileUsage.UseMemory, true);
-                        imgFile.LoadPalette(Path.Combine(dfUnity.Arena2Path, imgFile.PaletteName));
+                        ImgFile imgFile = new ImgFile(Arena2Overlay.Resolve(Path.Combine(dfUnity.Arena2Path, filename)), FileUsage.UseMemory, true);
+                        imgFile.LoadPalette(Arena2Overlay.Resolve(Path.Combine(dfUnity.Arena2Path, imgFile.PaletteName)));
                         dfBitmap = imgFile.GetDFBitmap();
                         imageData.offset = imgFile.ImageOffset;
                         imageData.scale = new DFSize();
@@ -391,8 +391,8 @@ namespace DaggerfallWorkshop.Utility
                     {
                         filename = filename + ".png";
                         ImgFile fakeHeader = new ImgFile();
-                        ImgFile imgFile = new ImgFile(Path.Combine(DaggerfallUnity.Instance.TexturePath, "Races", filename), FileUsage.UseMemory, true);
-                        imgFile.LoadPalette(Path.Combine(DaggerfallUnity.Instance.TexturePath, "Races", imgFile.PaletteName));
+                        ImgFile imgFile = new ImgFile(Arena2Overlay.Resolve(Path.Combine(DaggerfallUnity.Instance.TexturePath, "Races", filename)), FileUsage.UseMemory, true);
+                        imgFile.LoadPalette(Arena2Overlay.Resolve(Path.Combine(DaggerfallUnity.Instance.TexturePath, "Races", imgFile.PaletteName)));
                         dfBitmap = imgFile.GetCustomDFBitmap(filename, out fakeHeader);
                         imageData.offset = fakeHeader.ImageOffset;
                         imageData.scale = new DFSize();
@@ -414,8 +414,8 @@ namespace DaggerfallWorkshop.Utility
                 case ImageTypes.RCI:
                     if (!filename.StartsWith("FACE08") && !filename.StartsWith("FACE18") && !filename.StartsWith("FACE09") && !filename.StartsWith("FACE19"))
                     {
-                        CifRciFile cifFile = new CifRciFile(Path.Combine(dfUnity.Arena2Path, filename), FileUsage.UseMemory, true);
-                        cifFile.LoadPalette(Path.Combine(dfUnity.Arena2Path, cifFile.PaletteName));
+                        CifRciFile cifFile = new CifRciFile(Arena2Overlay.Resolve(Path.Combine(dfUnity.Arena2Path, filename)), FileUsage.UseMemory, true);
+                        cifFile.LoadPalette(Arena2Overlay.Resolve(Path.Combine(dfUnity.Arena2Path, cifFile.PaletteName)));
                         dfBitmap = cifFile.GetDFBitmap(record, frame);
                         imageData.offset = cifFile.GetOffset(record);
                         imageData.scale = new DFSize();
@@ -424,8 +424,8 @@ namespace DaggerfallWorkshop.Utility
                     else
                     {
                         filename = filename + "_" + record + "-" + frame + ".png";
-                        CifRciFile cifFile = new CifRciFile(Path.Combine(DaggerfallUnity.Instance.TexturePath, "Races", filename), FileUsage.UseMemory, true);
-                        cifFile.LoadPalette(Path.Combine(DaggerfallUnity.Instance.TexturePath, "Races", cifFile.PaletteName));
+                        CifRciFile cifFile = new CifRciFile(Arena2Overlay.Resolve(Path.Combine(DaggerfallUnity.Instance.TexturePath, "Races", filename)), FileUsage.UseMemory, true);
+                        cifFile.LoadPalette(Arena2Overlay.Resolve(Path.Combine(DaggerfallUnity.Instance.TexturePath, "Races", cifFile.PaletteName)));
                         dfBitmap = cifFile.GetCustomDFBitmap(filename, record, frame, out imageData);
                         // imageData.offset = new DFPosition();
                         // imageData.scale = new DFSize();
@@ -444,8 +444,8 @@ namespace DaggerfallWorkshop.Utility
                     break;
 
                 case ImageTypes.CFA:
-                    CfaFile cfaFile = new CfaFile(Path.Combine(dfUnity.Arena2Path, filename), FileUsage.UseMemory, true);
-                    cfaFile.LoadPalette(Path.Combine(dfUnity.Arena2Path, cfaFile.PaletteName));
+                    CfaFile cfaFile = new CfaFile(Arena2Overlay.Resolve(Path.Combine(dfUnity.Arena2Path, filename)), FileUsage.UseMemory, true);
+                    cfaFile.LoadPalette(Arena2Overlay.Resolve(Path.Combine(dfUnity.Arena2Path, cfaFile.PaletteName)));
 
                     dfBitmap = cfaFile.GetDFBitmap(record, frame);
                     imageData.offset = new DFPosition(0, 0);
@@ -459,8 +459,8 @@ namespace DaggerfallWorkshop.Utility
                     break;
 
                 case ImageTypes.BSS:
-                    BssFile bssFile = new BssFile(Path.Combine(dfUnity.Arena2Path, filename), FileUsage.UseMemory, true);
-                    bssFile.LoadPalette(Path.Combine(dfUnity.Arena2Path, bssFile.PaletteName));
+                    BssFile bssFile = new BssFile(Arena2Overlay.Resolve(Path.Combine(dfUnity.Arena2Path, filename)), FileUsage.UseMemory, true);
+                    bssFile.LoadPalette(Arena2Overlay.Resolve(Path.Combine(dfUnity.Arena2Path, bssFile.PaletteName)));
 
                     dfBitmap = bssFile.GetDFBitmap(record, frame);
                     imageData.offset = new DFPosition(0, 0);
@@ -474,8 +474,8 @@ namespace DaggerfallWorkshop.Utility
                     break;
 
                 case ImageTypes.GFX:
-                    GfxFile gfxFile = new GfxFile(Path.Combine(dfUnity.Arena2Path, filename), FileUsage.UseMemory, true);
-                    gfxFile.LoadPalette(Path.Combine(dfUnity.Arena2Path, gfxFile.PaletteName));
+                    GfxFile gfxFile = new GfxFile(Arena2Overlay.Resolve(Path.Combine(dfUnity.Arena2Path, filename)), FileUsage.UseMemory, true);
+                    gfxFile.LoadPalette(Arena2Overlay.Resolve(Path.Combine(dfUnity.Arena2Path, gfxFile.PaletteName)));
 
                     dfBitmap = gfxFile.GetDFBitmap(record, frame);
                     imageData.offset = new DFPosition(0, 0);

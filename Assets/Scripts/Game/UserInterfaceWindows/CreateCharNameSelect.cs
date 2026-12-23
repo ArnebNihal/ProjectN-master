@@ -110,14 +110,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // nativeTexture = DaggerfallUI.GetTextureFromImg(nativeImgName);
             nativeTexture = new Texture2D(1, 1);
             nativeTexturePath = Path.Combine(WorldMaps.texturePath, "Img", nativeImgName + ".png");
-            ImageConversion.LoadImage(nativeTexture, File.ReadAllBytes(nativeTexturePath));
+            ImageConversion.LoadImage(nativeTexture, Arena2Overlay.ReadAllBytes(nativeTexturePath));
             if (!nativeTexture)
                 throw new Exception("CreateCharNameSelect: Could not load native texture.");
             nativeTexture.filterMode = FilterMode.Point;
 
             birthsignTexture = new Texture2D(1, 1);
             birthsignTexturePath = Path.Combine(WorldMaps.texturePath, "Birthsigns", ((DaggerfallDateTime.BirthSigns)(month)).ToString() + ".png");
-            ImageConversion.LoadImage(birthsignTexture, File.ReadAllBytes(birthsignTexturePath));
+            ImageConversion.LoadImage(birthsignTexture, Arena2Overlay.ReadAllBytes(birthsignTexturePath));
             if (!birthsignTexture)
                 throw new Exception("CreateCharNameSelect: Could not load birthsign texture.");
             birthsignTexture.filterMode = FilterMode.Point;
@@ -346,7 +346,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             birthsignTexture = new Texture2D(1, 1);
             birthsignTexturePath = Path.Combine(WorldMaps.texturePath, "Birthsigns", ((DaggerfallDateTime.BirthSigns)(month)).ToString() + ".png");
-            ImageConversion.LoadImage(birthsignTexture, File.ReadAllBytes(birthsignTexturePath));
+            ImageConversion.LoadImage(birthsignTexture, Arena2Overlay.ReadAllBytes(birthsignTexturePath));
             if (!birthsignTexture)
                 throw new Exception("CreateCharNameSelect: Could not load birthsign texture.");
             birthsignTexture.filterMode = FilterMode.Point;
@@ -362,7 +362,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             birthsignTexture = new Texture2D(1, 1);
             birthsignTexturePath = Path.Combine(WorldMaps.texturePath, "Birthsigns", ((DaggerfallDateTime.BirthSigns)(month)).ToString() + ".png");
-            ImageConversion.LoadImage(birthsignTexture, File.ReadAllBytes(birthsignTexturePath));
+            ImageConversion.LoadImage(birthsignTexture, Arena2Overlay.ReadAllBytes(birthsignTexturePath));
             if (!birthsignTexture)
                 throw new Exception("CreateCharNameSelect: Could not load birthsign texture.");
             birthsignTexture.filterMode = FilterMode.Point;
@@ -378,7 +378,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             birthsignTexture = new Texture2D(1, 1);
             birthsignTexturePath = Path.Combine(WorldMaps.texturePath, "Birthsigns", ((DaggerfallDateTime.BirthSigns)(month)).ToString() + ".png");
-            ImageConversion.LoadImage(birthsignTexture, File.ReadAllBytes(birthsignTexturePath));
+            ImageConversion.LoadImage(birthsignTexture, Arena2Overlay.ReadAllBytes(birthsignTexturePath));
             if (!birthsignTexture)
                 throw new Exception("CreateCharNameSelect: Could not load birthsign texture.");
             birthsignTexture.filterMode = FilterMode.Point;

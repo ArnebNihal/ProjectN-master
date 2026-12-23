@@ -45,6 +45,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
         Dictionary<int, GlyphInfo> glyphs = new Dictionary<int, GlyphInfo>();
 
         FontName font;
+        string arena2Path;
         FntFile fntFile = new FntFile();
         Color backgroundColor = Color.clear;
         Color textColor = Color.white;
@@ -138,12 +139,14 @@ namespace DaggerfallWorkshop.Game.UserInterface
         public DaggerfallFont(FontName font = FontName.FONT0003)
         {
             this.font = font;
+            this.arena2Path = DaggerfallUI.Instance.FontsFolder;
             LoadFont();
         }
 
         public DaggerfallFont(string arena2Path, FontName font = FontName.FONT0003)
         {
             this.font = font;
+            this.arena2Path = arena2Path;
             LoadFont();
         }
 
@@ -572,7 +575,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
         {
             // Load font
             string filename = font.ToString() + ".FNT";
-            if (!fntFile.Load(Path.Combine(DaggerfallUI.Instance.FontsFolder, filename), FileUsage.UseMemory, true))
+            string fontFolder = string.IsNullOrEmpty(arena2Path) ? DaggerfallUI.Instance.FontsFolder : arena2Path;
+            if (!fntFile.Load(Path.Combine(fontFolder, filename), FileUsage.UseMemory, true))
                 throw new Exception("DaggerfallFont failed to load font " + filename);
 
             // Start new glyph dictionary

@@ -1,5 +1,5 @@
 [Daggerfall]
-MyDaggerfallPath=/home/arneb/Games/daggerfall/DaggerfallGameFiles/arena2
+MyDaggerfallPath=
 MyDaggerfallUnitySavePath=
 
 [Video]

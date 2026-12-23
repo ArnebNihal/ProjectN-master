@@ -107,6 +107,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         SetupStages currentStage = SetupStages.None;
         string arena2Path = string.Empty;
         bool moveNextStage = false;
+        bool gameFolderUiCreated = false;
+        bool selectingOfficialFolderFromOptions = false;
+        Button gameFolderBackButton;
 
         #endregion
 
@@ -202,56 +205,90 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void ShowGameFolderStage()
         {
-            // Set temporary background texture
-            if (titleTexture != null)
+            // Set temporary background texture (keep the options backdrop when returning from Options)
+            if (titleTexture != null && !selectingOfficialFolderFromOptions)
             {
                 titleTexture.filterMode = DaggerfallUI.Instance.GlobalFilterMode;
                 ParentPanel.BackgroundTexture = titleTexture;
                 ParentPanel.BackgroundTextureLayout = BackgroundLayout.ScaleToFit;
             }
 
-            // Setup panel
+            if (!gameFolderUiCreated)
+            {
+                // Setup panel
+                browserPanel.BackgroundColor = backgroundColor;
+                browserPanel.HorizontalAlignment = HorizontalAlignment.Center;
+                browserPanel.VerticalAlignment = VerticalAlignment.Middle;
+                browserPanel.Size = browserPanelSize;
+                browserPanel.Outline.Enabled = true;
+                NativePanel.Components.Add(browserPanel);
+
+                // Setup screen text
+                MultiFormatTextLabel screen = new MultiFormatTextLabel();
+                screen.HorizontalAlignment = HorizontalAlignment.Center;
+                screen.Position = new Vector2(0, 10);
+                screen.TextAlignment = HorizontalAlignment.Center;
+                screen.SetText(Resources.Load<TextAsset>("Screens/WelcomeScreen"));
+                browserPanel.Components.Add(screen);
+
+                // Setup folder browser
+                browser.Position = new Vector2(4, 30);
+                browser.Size = new Vector2(250, 104);
+                browser.HorizontalAlignment = HorizontalAlignment.Center;
+                browser.ConfirmEnabled = false;
+                browser.OnConfirmPath += Browser_OnConfirmPath;
+                browser.OnPathChanged += Browser_OnPathChanged;
+                browserPanel.Components.Add(browser);
+
+                // Add version number
+                TextLabel versionLabel = new TextLabel();
+                versionLabel.Position = new Vector2(0, 1);
+                versionLabel.HorizontalAlignment = HorizontalAlignment.Right;
+                versionLabel.ShadowPosition = Vector2.zero;
+                versionLabel.TextColor = secondaryTextColor;
+                versionLabel.Text = VersionInfo.ProjectNVersion;
+                browserPanel.Components.Add(versionLabel);
+
+                // Add help text
+                findArena2Tip = GetText("findArena2Tip");
+                pathValidated = GetText("pathValidated");
+                helpLabel.Position = new Vector2(0, 145);
+                helpLabel.HorizontalAlignment = HorizontalAlignment.Center;
+                helpLabel.ShadowPosition = Vector2.zero;
+                helpLabel.Text = findArena2Tip;
+                browserPanel.Components.Add(helpLabel);
+
+                // Back button shown only when changing the official folder from Options
+                gameFolderBackButton = new Button();
+                gameFolderBackButton.Label.Text = "Back";
+                gameFolderBackButton.Size = new Vector2(42, 10);
+                gameFolderBackButton.Position = new Vector2(3, 1);
+                gameFolderBackButton.BackgroundColor = backgroundColor;
+                gameFolderBackButton.Outline.Enabled = true;
+                gameFolderBackButton.OnMouseClick += GameFolderBackButton_OnMouseClick;
+                browserPanel.Components.Add(gameFolderBackButton);
+                gameFolderUiCreated = true;
+            }
+
+            browserPanel.Enabled = true;
             browserPanel.BackgroundColor = backgroundColor;
-            browserPanel.HorizontalAlignment = HorizontalAlignment.Center;
-            browserPanel.VerticalAlignment = VerticalAlignment.Middle;
-            browserPanel.Size = browserPanelSize;
-            browserPanel.Outline.Enabled = true;
-            NativePanel.Components.Add(browserPanel);
-
-            // Setup screen text
-            MultiFormatTextLabel screen = new MultiFormatTextLabel();
-            screen.HorizontalAlignment = HorizontalAlignment.Center;
-            screen.Position = new Vector2(0, 10);
-            screen.TextAlignment = HorizontalAlignment.Center;
-            screen.SetText(Resources.Load<TextAsset>("Screens/WelcomeScreen"));
-            browserPanel.Components.Add(screen);
-
-            // Setup folder browser
-            browser.Position = new Vector2(4, 30);
-            browser.Size = new Vector2(250, 104);
-            browser.HorizontalAlignment = HorizontalAlignment.Center;
+            browser.Enabled = true;
             browser.ConfirmEnabled = false;
-            browser.OnConfirmPath += Browser_OnConfirmPath;
-            browser.OnPathChanged += Browser_OnPathChanged;
-            browserPanel.Components.Add(browser);
-
-            // Add version number
-            TextLabel versionLabel = new TextLabel();
-            versionLabel.Position = new Vector2(0, 1);
-            versionLabel.HorizontalAlignment = HorizontalAlignment.Right;
-            versionLabel.ShadowPosition = Vector2.zero;
-            versionLabel.TextColor = secondaryTextColor;
-            versionLabel.Text = VersionInfo.ProjectNVersion;
-            browserPanel.Components.Add(versionLabel);
-
-            // Add help text
-            findArena2Tip = GetText("findArena2Tip");
-            pathValidated = GetText("pathValidated");
-            helpLabel.Position = new Vector2(0, 145);
-            helpLabel.HorizontalAlignment = HorizontalAlignment.Center;
-            helpLabel.ShadowPosition = Vector2.zero;
+            arena2Path = string.Empty;
             helpLabel.Text = findArena2Tip;
-            browserPanel.Components.Add(helpLabel);
+            gameFolderBackButton.Enabled = selectingOfficialFolderFromOptions;
+            Browser_OnPathChanged();
+        }
+
+        private void GameFolderBackButton_OnMouseClick(BaseScreenComponent sender, Vector2 position)
+        {
+            if (!selectingOfficialFolderFromOptions)
+                return;
+            selectingOfficialFolderFromOptions = false;
+            browserPanel.Enabled = false;
+            browser.Enabled = false;
+            optionsPanel.Enabled = true;
+            currentStage = SetupStages.Options;
         }
 
         bool backdropCreated = false;
@@ -270,7 +307,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // GameObjectHelper.CreateRMBBlockGameObject(startingBlock, 0, 0, 0, 0, true);
             // backdropCreated = true;
 
-            byte[] fileBytes = File.ReadAllBytes(Path.Combine(DaggerfallUnity.Arena2Path, "Maps", "Textures", "Logo", "logo.png"));
+            byte[] fileBytes = Arena2Overlay.ReadAllBytes(Path.Combine(DaggerfallUnity.Arena2Path, "Maps", "Textures", "Logo", "logo.png"));
             Texture2D texture = new Texture2D(1, 1);
             texture.LoadImage(fileBytes);
 
@@ -642,6 +679,27 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             optionsPanel.Components.Add(projectNTogglesButton);
             projectNTogglesButton.OnMouseClick += ProjectNTogglesButton_OnMouseClick;
 
+            // Official Daggerfall game files folder selector (top row, right side)
+            Button gameFolderButton = new Button();
+            gameFolderButton.Label.Text = "Game Files";
+            gameFolderButton.Size = new Vector2(60, 12);
+            gameFolderButton.Position = new Vector2(optionsPanel.InteriorWidth - 63, 0);
+            gameFolderButton.BackgroundColor = optionsConfirmButton.BackgroundColor;
+            gameFolderButton.Label.TextColor = optionsConfirmButton.Label.TextColor;
+            gameFolderButton.Outline.Enabled = true;
+            optionsPanel.Components.Add(gameFolderButton);
+            gameFolderButton.OnMouseClick += GameFolderButton_OnMouseClick;
+        }
+
+        private void GameFolderButton_OnMouseClick(BaseScreenComponent sender, Vector2 position)
+        {
+            if (!optionsPanel.Enabled)
+                return;
+
+            selectingOfficialFolderFromOptions = true;
+            optionsPanel.Enabled = false;
+            ShowGameFolderStage();
+            currentStage = SetupStages.GameFolder;
         }
 
         private void ProjectNTogglesButton_OnMouseClick(BaseScreenComponent sender, Vector2 position)
@@ -837,8 +895,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             DaggerfallUnity.Settings.MyDaggerfallPath = browser.CurrentPath;
             DaggerfallUnity.Settings.SaveSettings();
 
-            // Change arena2 path
+            // Change official arena2 path (bundled custom data keeps priority through the overlay)
             DaggerfallUnity.ChangeArena2Path(arena2Path);
+
+            if (selectingOfficialFolderFromOptions)
+            {
+                selectingOfficialFolderFromOptions = false;
+                browserPanel.Enabled = false;
+                browser.Enabled = false;
+                optionsPanel.Enabled = true;
+                currentStage = SetupStages.Options;
+                return;
+            }
 
             // Move to next setup stage
             if (DaggerfallUnity.IsPathValidated)
@@ -962,6 +1030,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         private void RestartButton_OnMouseClick(BaseScreenComponent sender, Vector2 position)
         {
             DaggerfallUnity.Settings.MyDaggerfallPath = string.Empty;
+            DaggerfallUnity.Settings.SaveSettings();
             SceneManager.LoadScene(Utility.SceneControl.StartupSceneIndex);
         }
 

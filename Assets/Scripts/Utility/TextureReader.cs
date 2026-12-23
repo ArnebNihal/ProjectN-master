@@ -36,7 +36,7 @@ namespace DaggerfallWorkshop.Utility
         public const int LightsTextureArchive = 210;
         public const int FixedTreasureFlatsArchive = 216;
         public const int FireWallsArchive = 356;
-        public static string TexturePath = DaggerfallUnity.Instance.TexturePath;
+        public static string TexturePath { get { return DaggerfallUnity.Instance.TexturePath; } }
         //public int[] MiscFlatsTextureArchives = new int[] { 97, 205, 211, 212, 213, 301 };
 
         /// <summary>
@@ -218,9 +218,9 @@ namespace DaggerfallWorkshop.Utility
                 textureFile = new TextureFile();
 
                 if (settings.archive < 1000)
-                    hasReferenceTexture = textureFile.Load(Path.Combine(Arena2Path, TextureFile.IndexToFileName(settings.archive)), FileUsage.UseMemory, true);
+                    hasReferenceTexture = textureFile.Load(Arena2Overlay.Resolve(Path.Combine(Arena2Path, TextureFile.IndexToFileName(settings.archive))), FileUsage.UseMemory, true);
                 else
-                    hasReferenceTexture = textureFile.Load(Path.Combine(TexturePath, TextureFile.IndexToFileName(settings.archive)), FileUsage.UseMemory, true);
+                    hasReferenceTexture = textureFile.Load(Arena2Overlay.Resolve(Path.Combine(TexturePath, TextureFile.IndexToFileName(settings.archive))), FileUsage.UseMemory, true);
             }
             else
             {
@@ -235,7 +235,7 @@ namespace DaggerfallWorkshop.Utility
                 srcBitmap = hasReferenceTexture ? textureFile.GetDFBitmap(settings.record, settings.frame) : null;
             else
             {
-                srcBitmap = textureFile.GetCustomDFBitmap(settings.archive, settings.record, settings.frame, TexturePath);
+                srcBitmap = textureFile.GetCustomDFBitmap(settings.archive, settings.record, settings.frame, Arena2Overlay.Resolve(TexturePath));
             }
 
             // Get albedo Color32 array
@@ -464,17 +464,17 @@ namespace DaggerfallWorkshop.Utility
             {
                 if (settings.archive < 1000)
                 {
-                    textureFile = new TextureFile(Path.Combine(Arena2Path, TextureFile.IndexToFileName(settings.archive)), FileUsage.UseMemory, true);
+                    textureFile = new TextureFile(Arena2Overlay.Resolve(Path.Combine(Arena2Path, TextureFile.IndexToFileName(settings.archive))), FileUsage.UseMemory, true);
                     settings.textureFile = textureFile;
                 }
                 else if (settings.archive < 100000)
                 {
-                    textureFile = new TextureFile(Path.Combine(TexturePath, TextureFile.IndexToFileName(settings.archive)), FileUsage.UseMemory, true, true);
+                    textureFile = new TextureFile(Arena2Overlay.Resolve(Path.Combine(TexturePath, TextureFile.IndexToFileName(settings.archive))), FileUsage.UseMemory, true, true);
                     settings.textureFile = textureFile;
                 }
                 else
                 {
-                    textureFile = new TextureFile(Path.Combine(TexturePath, TextureFile.IndexToFileName(settings.archive / 100 * 100)), FileUsage.UseMemory, true, true);
+                    textureFile = new TextureFile(Arena2Overlay.Resolve(Path.Combine(TexturePath, TextureFile.IndexToFileName(settings.archive / 100 * 100))), FileUsage.UseMemory, true, true);
                     settings.textureFile = textureFile;
                 }
             }
@@ -681,7 +681,7 @@ namespace DaggerfallWorkshop.Utility
             GetTextureResults results = new GetTextureResults();
 
             // Load texture file and check count matches terrain tiles
-            TextureFile textureFile = new TextureFile(Path.Combine(Arena2Path, TextureFile.IndexToFileName(archive)), FileUsage.UseMemory, true);
+            TextureFile textureFile = new TextureFile(Arena2Overlay.Resolve(Path.Combine(Arena2Path, TextureFile.IndexToFileName(archive))), FileUsage.UseMemory, true);
             if (textureFile.RecordCount != 56)
                 return results;
 
@@ -797,7 +797,7 @@ namespace DaggerfallWorkshop.Utility
         public Texture2DArray GetTerrainTextureArray(int archive, TextureMap textureMap)
         {
             // Load texture file and check count matches terrain tiles
-            TextureFile textureFile = new TextureFile(Path.Combine(Arena2Path, TextureFile.IndexToFileName(archive)), FileUsage.UseMemory, true);
+            TextureFile textureFile = new TextureFile(Arena2Overlay.Resolve(Path.Combine(Arena2Path, TextureFile.IndexToFileName(archive))), FileUsage.UseMemory, true);
             int numSlices = 0;
             if (textureFile.RecordCount <= 68)
                 numSlices = textureFile.RecordCount;
