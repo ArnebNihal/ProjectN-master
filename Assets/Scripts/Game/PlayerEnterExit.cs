@@ -23,7 +23,6 @@ using DaggerfallWorkshop.Game.Entity;
 using DaggerfallWorkshop.Game.MagicAndEffects;
 using DaggerfallWorkshop.Utility.AssetInjection;
 using System.Linq;
-using Unity.Mathematics.Editor;
 
 namespace DaggerfallWorkshop.Game
 {

@@ -18,7 +18,6 @@ using DaggerfallConnect.Utility;
 using DaggerfallConnect.Arena2;
 using DaggerfallWorkshop.Game.Questing;
 using System.Linq;
-using UnityEditor.Build.Pipeline.Utilities;
 
 namespace DaggerfallWorkshop.Utility
 {

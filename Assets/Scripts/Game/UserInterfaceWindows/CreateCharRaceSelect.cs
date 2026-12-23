@@ -103,6 +103,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 selectedRace = raceDict[id];
 
                 TextFile.Token[] textTokens = DaggerfallUnity.Instance.TextProvider.GetRSCTokens(selectedRace.DescriptionID);
+                if (textTokens == null || textTokens.Length == 0)
+                    textTokens = DaggerfallUnity.Instance.TextProvider.CreateTokens(TextFile.Formatting.EndOfRecord, selectedRace.Name);
                 DaggerfallMessageBox messageBox = new DaggerfallMessageBox(uiManager, this);
                 messageBox.SetTextTokens(textTokens);
                 messageBox.AddButton(DaggerfallMessageBox.MessageBoxButtons.Yes);
