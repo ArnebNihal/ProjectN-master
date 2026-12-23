@@ -294,19 +294,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         bool backdropCreated = false;
         void CreateBackdrop()
         {
-            // List<string> blocks = new List<string>(Directory.EnumerateFiles(mapPath + "/RMB"));
-            // int index = UnityEngine.Random.Range(0, blocks.Count);
-            // startingBlock = blocks[index].Substring(blocks[index].Count() - 17, 12);
-            // if (startingBlock.Contains("/"))
-            // {
-            //     int slashIndex = startingBlock.LastIndexOf("/");
-            //     startingBlock = startingBlock.Substring(slashIndex + 1);
-            // }
-            // Debug.Log("Using " + startingBlock + " as background");
-            // // Add a block into the scene
-            // GameObjectHelper.CreateRMBBlockGameObject(startingBlock, 0, 0, 0, 0, true);
-            // backdropCreated = true;
+            // Use the ProjectN setup/menu background for the DFU options screen.
+            if (titleTexture != null)
+            {
+                titleTexture.filterMode = DaggerfallUI.Instance.GlobalFilterMode;
+                ParentPanel.BackgroundTexture = titleTexture;
+                ParentPanel.BackgroundTextureLayout = BackgroundLayout.ScaleToFit;
+                ParentPanel.BackgroundColor = Color.black;
+                backdropCreated = true;
+                return;
+            }
 
+            // Fallback to the ProjectN logo backdrop if the setup background is missing.
             byte[] fileBytes = Arena2Overlay.ReadAllBytes(Path.Combine(DaggerfallUnity.Arena2Path, "Maps", "Textures", "Logo", "logo.png"));
             Texture2D texture = new Texture2D(1, 1);
             texture.LoadImage(fileBytes);
