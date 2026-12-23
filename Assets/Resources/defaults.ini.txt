@@ -101,6 +101,7 @@ InteractionModeIcon = classic
 EnableArrowCounter=True
 AccelerateUICopyTexture=False
 SDFFontRendering=True
+FontRenderingQuality=
 EnableGeographicBackgrounds=False
 DungeonExitWagonPrompt=True
 TravelMapLocationsOutline=False

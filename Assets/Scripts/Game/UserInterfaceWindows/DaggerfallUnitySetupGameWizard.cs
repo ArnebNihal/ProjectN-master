@@ -66,7 +66,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         // Checkbox leftHandWeapons;
         Checkbox playerNudity;
         HorizontalSlider weaponSwingMode;
-        Checkbox sdfFontRendering;
+        HorizontalSlider fontQuality;
         Checkbox enableController;
         Checkbox retro320x200WorldRendering;
 
@@ -182,10 +182,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 DaggerfallUI.Instance.DaggerfallSongPlayer.Play(titleSongFile);
             }
 
-            // Sync SDF font rendering to current setting
+            // Sync font rendering quality slider to current setting
             // This is a special realtime setting as font rendering can change at any time, even during the setup process itself
-            if (sdfFontRendering != null)
-                sdfFontRendering.IsChecked = DaggerfallUnity.Settings.SDFFontRendering;
+            if (fontQuality != null)
+            {
+                int selectedQuality = (int)DaggerfallUnity.Settings.FontQuality;
+                if (fontQuality.ScrollIndex != selectedQuality)
+                    fontQuality.ScrollIndex = selectedQuality;
+            }
 
             // Sync controller enabling to current setting
             // This is a special realtime setting as controller enabling can change at any time, even during the setup process itself
@@ -592,10 +596,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // leftHandWeapons = AddOption(x, "leftHandWeapons", GetLeftHandWeapons());
             playerNudity = AddOption(x, "playerNudity", DaggerfallUnity.Settings.PlayerNudity);
 
-            // Setup mods checkboxes
-            // TODO: Might rework this, but could still be useful for certain core mods later
-            sdfFontRendering = AddOption(x, "sdfFontRendering", DaggerfallUnity.Settings.SDFFontRendering);
-            sdfFontRendering.OnToggleState += SDFFontRendering_OnToggleState;
+            // Font rendering quality slider
+            fontQuality = AddSlider(x, "sdfFontRendering", "sdfFontRenderingInfo", (int)DaggerfallUnity.Settings.FontQuality,
+                GetText("fontQualityHigh"), GetText("fontQualityMedium"), GetText("fontQualityLow"));
+            fontQuality.Indicator.TextScale = 0.75f;
+            fontQuality.OnScroll += FontQuality_OnScroll;
+            optionPos += 4f; // Keep a small gap between the slider and Enable Controller
             //bool exampleModCheckbox = AddOption(x, "Example", "Example built-in mod", DaggerfallUnity.Settings.ExampleModOption);
 
             enableController = AddOption(x, "enableController", DaggerfallUnity.Settings.EnableController);
@@ -706,10 +712,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             uiManager.PushWindow(new DaggerfallProjectNTogglesWindow(uiManager));
         }
 
-        private void SDFFontRendering_OnToggleState()
+        private void FontQuality_OnScroll()
         {
-            // Immediately switch font rendering
-            DaggerfallUnity.Settings.SDFFontRendering = sdfFontRendering.IsChecked;
+            // Immediately switch font rendering quality
+            DaggerfallUnity.Settings.FontQuality = (FontQualityMode)Mathf.Clamp(fontQuality.ScrollIndex, (int)FontQualityMode.High, (int)FontQualityMode.Low);
         }
 
         private void EnableController_OnToggleState()
@@ -979,6 +985,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // DaggerfallUnity.Settings.Handedness = GetHandedness(leftHandWeapons.IsChecked);
             DaggerfallUnity.Settings.PlayerNudity = playerNudity.IsChecked;
             DaggerfallUnity.Settings.WeaponSwingMode = weaponSwingMode.ScrollIndex;
+            DaggerfallUnity.Settings.FontQuality = (FontQualityMode)Mathf.Clamp(fontQuality.ScrollIndex, (int)FontQualityMode.High, (int)FontQualityMode.Low);
             DaggerfallUnity.Settings.EnableController = enableController.IsChecked;
             DaggerfallUnity.Settings.SaveSettings();
 

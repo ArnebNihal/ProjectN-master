@@ -34,7 +34,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
         Texture2D uncheckedTexture = null;
         Texture2D checkedTexture = null;
         Vector2 checkTextureSize = Vector2.zero;
-        bool previousSDFState;
+        int previousFontState;
 
         public delegate void OnToggleStateHandler();
         public event OnToggleStateHandler OnToggleState;
@@ -94,10 +94,10 @@ namespace DaggerfallWorkshop.Game.UserInterface
         {
             base.Update();
 
-            if (label.Font != null && label.Font.IsSDFCapable != previousSDFState)
+            if (label.Font != null && label.Font.FontStateKey != previousFontState)
             {
                 label.RefreshLayout();
-                previousSDFState = label.Font.IsSDFCapable;
+                previousFontState = label.Font.FontStateKey;
             }
 
             float width = checkTextureSize.x + checkTextHorzOffset + label.Size.x;

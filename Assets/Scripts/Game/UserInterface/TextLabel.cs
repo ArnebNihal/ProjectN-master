@@ -44,7 +44,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
         bool wrapWords = false; // wrap words - no word tearing
         float textScale = 1.0f; // scale text
         List<GlyphLayoutData> glyphLayout = new List<GlyphLayoutData>();
-        bool previousSDFState;
+        int previousFontState;
         Vector2 previousLocalScale;
 
         #endregion
@@ -219,10 +219,10 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
             // Need to recalculate layout if SDF state or scale changes (e.g. window resized)
             // Do this before drawing so that even unparented label get a chance to recalibrate if needed
-            if (font.IsSDFCapable != previousSDFState || previousLocalScale != LocalScale)
+            if (font.FontStateKey != previousFontState || previousLocalScale != LocalScale)
             {
                 RefreshLayout();
-                previousSDFState = font.IsSDFCapable;
+                previousFontState = font.FontStateKey;
                 previousLocalScale = LocalScale;
             }
 

@@ -54,6 +54,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
         protected int asciiStart = defaultAsciiStart;
 
         protected SDFFontInfo? sdfFontInfo;
+        SDFFontInfo? mediumSdfFontInfo;
+        bool mediumSdfFontInfoAttempted;
 
         #endregion
 
@@ -122,14 +124,53 @@ namespace DaggerfallWorkshop.Game.UserInterface
             get { return glyphs.Count; }
         }
 
+        SDFFontInfo? ActiveSDFFontInfo
+        {
+            get
+            {
+                FontQualityMode quality = DaggerfallUnity.Settings.FontQuality;
+                if (quality == FontQualityMode.Low)
+                    return null;
+                if (quality == FontQualityMode.Medium)
+                {
+                    SDFFontInfo? medium = GetMediumSDFFontInfo();
+                    if (medium.HasValue)
+                        return medium;
+                }
+                return sdfFontInfo;
+            }
+        }
+
         public bool IsSDFCapable
         {
-            get { return (DaggerfallUnity.Settings.SDFFontRendering && sdfFontInfo != null); }
+            get { return ActiveSDFFontInfo.HasValue; }
         }
 
         public SDFFontInfo SDFInfo
         {
-            get { return sdfFontInfo.Value; }
+            get
+            {
+                SDFFontInfo? active = ActiveSDFFontInfo;
+                if (active.HasValue)
+                    return active.Value;
+                return sdfFontInfo.Value;
+            }
+        }
+
+        /// <summary>
+        /// Identifies the active rendering mode so UI labels can refresh when
+        /// switching between classic, high-quality SDF and Alkhemikal medium font.
+        /// </summary>
+        public int FontStateKey
+        {
+            get
+            {
+                if (!IsSDFCapable)
+                    return 0;
+                if (DaggerfallUnity.Settings.FontQuality == FontQualityMode.Medium && mediumSdfFontInfo.HasValue)
+                    return 2;
+                return 1;
+            }
         }
 
         #endregion
@@ -187,17 +228,18 @@ namespace DaggerfallWorkshop.Game.UserInterface
             Vector2 scale,
             Color color)
         {
+            SDFFontInfo fi = SDFInfo;
             float glyphSpacing = GlyphSpacing;
             byte[] utf32Bytes = Encoding.UTF32.GetBytes(text);
             for (int i = 0; i < utf32Bytes.Length; i += sizeof(int))
             {
                 // Get code and use ? for any character code not in dictionary
                 int code = BitConverter.ToInt32(utf32Bytes, i);
-                if (!sdfFontInfo.Value.glyphs.ContainsKey(code))
+                if (!fi.glyphs.ContainsKey(code))
                     code = ErrorCode;
 
                 // Draw glyph and advance position
-                SDFGlyphInfo glyph = sdfFontInfo.Value.glyphs[code];
+                SDFGlyphInfo glyph = fi.glyphs[code];
                 DrawSDFGlyph(glyph, position, scale, color);
                 position.x += GetGlyphWidth(glyph, scale, glyphSpacing) * scale.x;
             }
@@ -205,7 +247,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         float DrawSDFGlyphWithShadow(int code, Vector2 position, Vector2 scale, Color color, Vector2 shadowPosition, Color shadowColor)
         {
-            SDFGlyphInfo glyph = sdfFontInfo.Value.glyphs[code];
+            SDFGlyphInfo glyph = SDFInfo.glyphs[code];
             if (shadowPosition != Vector2.zero && shadowColor != Color.clear)
                 DrawSDFGlyph(glyph, position + shadowPosition * sdfShadowPositionScale, scale, shadowColor);
 
@@ -237,11 +279,12 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         public float DrawSDFGlyph(int code, Vector2 position, Vector2 scale, Color color)
         {
-            return DrawSDFGlyph(sdfFontInfo.Value.glyphs[code], position, scale, color);
+            return DrawSDFGlyph(SDFInfo.glyphs[code], position, scale, color);
         }
 
         public float DrawSDFGlyph(SDFGlyphInfo glyph, Vector2 position, Vector2 scale, Color color)
         {
+            SDFFontInfo fi = SDFInfo;
             float scalingRatio = GetSDFGlyphScalingRatio(scale.y);
 
             // Handle space
@@ -250,7 +293,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
             // Compose target rect - this will change based on current display scale
             // Can use classic glyph height to approximate baseline vertical position
-            float baseline = position.y - 2 * scale.y + GlyphHeight * scale.y + sdfFontInfo.Value.baseline;
+            float baseline = position.y - 2 * scale.y + GlyphHeight * scale.y + fi.baseline;
             float xpos = position.x + glyph.offset.x * scalingRatio;
             float ypos = baseline - glyph.offset.y * scalingRatio;
             Rect targetRect = new Rect(xpos, ypos, glyph.size.x * scalingRatio, glyph.size.y * scalingRatio);
@@ -259,11 +302,11 @@ namespace DaggerfallWorkshop.Game.UserInterface
             if (SystemInfo.operatingSystemFamily == OperatingSystemFamily.MacOSX)
             {
                 DaggerfallUI.Instance.SDFFontMaterial.SetColor(UIShaderParam._Color, color);
-                Graphics.DrawTexture(targetRect, sdfFontInfo.Value.atlasTexture, glyph.rect, 0, 0, 0, 0, DaggerfallUI.Instance.SDFFontMaterial);
+                Graphics.DrawTexture(targetRect, fi.atlasTexture, glyph.rect, 0, 0, 0, 0, DaggerfallUI.Instance.SDFFontMaterial);
             }
             else
             {
-                Graphics.DrawTexture(targetRect, sdfFontInfo.Value.atlasTexture, glyph.rect, 0, 0, 0, 0, color, DaggerfallUI.Instance.SDFFontMaterial);
+                Graphics.DrawTexture(targetRect, fi.atlasTexture, glyph.rect, 0, 0, 0, 0, color, DaggerfallUI.Instance.SDFFontMaterial);
             }
             return GetGlyphWidth(glyph, scale, GlyphSpacing);
         }
@@ -377,7 +420,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 {
                     // Get code and use ? for any character code not in dictionary
                     int code = BitConverter.ToInt32(utf32Bytes, i);
-                    if (!sdfFontInfo.Value.glyphs.ContainsKey(code))
+                    if (!SDFInfo.glyphs.ContainsKey(code))
                         code = ErrorCode;
 
                     width += GetGlyphWidth(code, scale, GlyphSpacing);
@@ -411,10 +454,11 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         public bool HasSDFGlyph(int code)
         {
-            if (!IsSDFCapable || sdfFontInfo == null)
+            SDFFontInfo? active = ActiveSDFFontInfo;
+            if (!active.HasValue)
                 return false;
 
-            return sdfFontInfo.Value.glyphs.ContainsKey(code);
+            return active.Value.glyphs.ContainsKey(code);
         }
 
         public void AddGlyph(int ascii, GlyphInfo info)
@@ -432,10 +476,10 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         public SDFGlyphInfo GetSDFGlyph(int code)
         {
-            if (!IsSDFCapable || !sdfFontInfo.Value.glyphs.ContainsKey(code))
+            if (!IsSDFCapable || !SDFInfo.glyphs.ContainsKey(code))
                 throw new Exception(invalidCode + code);
 
-            return sdfFontInfo.Value.glyphs[code];
+            return SDFInfo.glyphs[code];
         }
 
         public float GetGlyphWidth(int code, Vector2 scale, float spacing = 0)
@@ -506,6 +550,20 @@ namespace DaggerfallWorkshop.Game.UserInterface
         /// <param name="tmpFont">TMP font asset to use for this font.</param>
         public void UseSDFFontAsset(TMP_FontAsset tmpFont)
         {
+            sdfFontInfo = CreateSDFFontInfo(tmpFont);
+            mediumSdfFontInfo = null;
+            mediumSdfFontInfoAttempted = false;
+        }
+
+        SDFFontInfo? CreateSDFFontInfo(TMP_FontAsset tmpFont)
+        {
+            if (tmpFont == null || tmpFont.atlasTexture == null ||
+                tmpFont.characterLookupTable == null || tmpFont.characterLookupTable.Count == 0)
+            {
+                Debug.LogWarning("DaggerfallFont: TMP font asset has no usable atlas or characters.");
+                return null;
+            }
+
             // Create font info
             SDFFontInfo fi = new SDFFontInfo();
             fi.pointSize = tmpFont.faceInfo.pointSize;
@@ -538,8 +596,43 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 fi.glyphs.Add((int)kvp.Key, glyphInfo);
             }
 
-            // Set live font info
-            sdfFontInfo = fi;
+            return fi;
+        }
+
+        SDFFontInfo? GetMediumSDFFontInfo()
+        {
+            if (mediumSdfFontInfoAttempted)
+                return mediumSdfFontInfo;
+
+            try
+            {
+                TMP_FontAsset source = Resources.Load<TMP_FontAsset>(string.Format("Fonts/{0}-SDF", font.ToString()));
+                if (source == null)
+                {
+                    Debug.LogWarningFormat("DaggerfallFont: Could not load SDF base font for medium quality ({0}).", font.ToString());
+                    return null;
+                }
+
+                TMP_FontAsset replacement;
+                if (!ReplaceTMPFontFromFile("Alkhemikal", source, out replacement))
+                {
+                    Debug.LogWarning("DaggerfallFont: Could not create medium-quality font from StreamingAssets/Fonts/Alkhemikal.ttf.");
+                    return null;
+                }
+
+                mediumSdfFontInfo = CreateSDFFontInfo(replacement);
+                return mediumSdfFontInfo;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarningFormat("DaggerfallFont: Failed to create medium-quality Alkhemikal font: {0}", ex.Message);
+                mediumSdfFontInfo = null;
+                return null;
+            }
+            finally
+            {
+                mediumSdfFontInfoAttempted = true;
+            }
         }
 
         /// <summary>
@@ -549,12 +642,15 @@ namespace DaggerfallWorkshop.Game.UserInterface
         public uint[] GetUnicodes()
         {
             // Must have a previously loaded SDF font
-            if (sdfFontInfo == null)
+            SDFFontInfo? active = ActiveSDFFontInfo;
+            if (!active.HasValue)
+                active = sdfFontInfo;
+            if (!active.HasValue)
                 return null;
 
             // Get unicode values loaded for this font
             List<uint> unicodes = new List<uint>();
-            foreach (var key in sdfFontInfo.Value.glyphs.Keys)
+            foreach (var key in active.Value.glyphs.Keys)
             {
                 unicodes.Add((uint)key);
             }
@@ -573,6 +669,9 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         bool LoadFont()
         {
+            mediumSdfFontInfo = null;
+            mediumSdfFontInfoAttempted = false;
+
             // Load font
             string filename = font.ToString() + ".FNT";
             string fontFolder = string.IsNullOrEmpty(arena2Path) ? DaggerfallUI.Instance.FontsFolder : arena2Path;
