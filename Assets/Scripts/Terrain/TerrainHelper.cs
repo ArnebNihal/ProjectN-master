@@ -423,12 +423,27 @@ namespace DaggerfallWorkshop
                     default: d = v; orth = u; break;      // city south of this tile
                 }
 
-                if (orth < orthMin || orth > orthMax || d >= margin)
+                if (d >= margin)
                     return height;
+
+                // Match the horizontal/vertical falloff on the location tile's own
+                // edge. Locations that touch one tile edge but not the perpendicular
+                // edges still blend outside their footprint on the location tile;
+                // without the same falloff here the two heightmaps mismatch along
+                // the seam and create visible terrain gaps.
+                float orthStrength;
+                if (orth < orthMin)
+                    orthStrength = orthMin > 0f ? orth / orthMin : 1f;
+                else if (orth > orthMax)
+                    orthStrength = orthMax < 1f ? (1f - orth) / (1f - orthMax) : 1f;
+                else
+                    orthStrength = 1f;
+                orthStrength = Mathf.Clamp01(orthStrength);
 
                 float t = Mathf.Clamp01(d / margin);
                 t = t * t * (3f - 2f * t);
-                return targetHeight + (height - targetHeight) * t;
+                float weight = (1f - t) * orthStrength;
+                return height + (targetHeight - height) * weight;
             }
         }
 
