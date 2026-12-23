@@ -501,6 +501,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
             }
 
+            // Keep the I'm At / selected-location crosshair following map panning and zooming.
+            if (identifying && hasIdentifyPosition && viewChanged)
+                RefreshIdentifyCrosshair();
+
             // Show/hide identify panel when identify is running
             identifyOverlayPanel.Enabled = identifying && identifyState;
             AnimateIdentify();
@@ -1528,6 +1532,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
         }
 
+        DFPosition identifyPosition;
+        bool hasIdentifyPosition;
+
         protected virtual void UpdateCrosshair()
         {
             if (FindingLocation)
@@ -1538,13 +1545,31 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         protected virtual void UpdateIdentifyTextureForPosition(DFPosition pos, int regionIndex = -1)
         {
+            identifyPosition = pos;
+            hasIdentifyPosition = true;
             if (regionIndex == -1)
                 regionIndex = GetPlayerRegion();
             UpdateIdentifyTextureForPosition(pos.X, pos.Y, regionIndex);
         }
 
+        // Keep the identify crosshair attached to its world position while the map is panned or zoomed.
+        protected virtual void RefreshIdentifyCrosshair()
+        {
+            if (!hasIdentifyPosition)
+                return;
+
+            DrawIdentifyCrosshair(identifyPosition.X, identifyPosition.Y, false);
+        }
+
         // Set location crosshair for identify overlay
         protected virtual void UpdateIdentifyTextureForPosition(int mapPixelX, int mapPixelY, int regionIndex)
+        {
+            identifyPosition = new DFPosition(mapPixelX, mapPixelY);
+            hasIdentifyPosition = true;
+            DrawIdentifyCrosshair(mapPixelX, mapPixelY, true);
+        }
+
+        protected virtual void DrawIdentifyCrosshair(int mapPixelX, int mapPixelY, bool recenterIfOffscreen)
         {
             int width = travelMapWidth;
             int height = mapViewHeight;
@@ -1552,7 +1577,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             int screenX = Mathf.FloorToInt((mapPixelX - MapOriginX) / mapScale);
             int screenY = Mathf.FloorToInt((mapPixelY - MapOriginY) / mapScale);
 
-            if (screenX < 0 || screenX >= width || screenY < 0 || screenY >= height)
+            if (recenterIfOffscreen && (screenX < 0 || screenX >= width || screenY < 0 || screenY >= height))
             {
                 mapCenter = new DFPosition(mapPixelX, mapPixelY);
                 ClampMapCenter();
@@ -2486,6 +2511,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             identifyState = false;
             identifyChanges = 0;
             identifyLastChangeTime = 0;
+            hasIdentifyPosition = false;
         }
 
         // Animate region identification & location crosshair
