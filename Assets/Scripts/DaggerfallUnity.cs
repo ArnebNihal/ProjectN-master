@@ -44,9 +44,9 @@ namespace DaggerfallWorkshop
 
         public const string staticGeometryTag = "StaticGeometry";
 
-        bool isReady = false;
-        bool isPathValidated = false;
-        ContentReader reader;
+        [System.NonSerialized] bool isReady = false;
+        [System.NonSerialized] bool isPathValidated = false;
+        [System.NonSerialized] ContentReader reader;
 
         WorldTime worldTime;
         MaterialReader materialReader;
@@ -286,7 +286,7 @@ namespace DaggerfallWorkshop
         {
 #if UNITY_EDITOR
             // Check ready every update in editor as code changes can de-instantiate local objects
-            if (!isReady) SetupArena2Path();
+            if (!isReady || (isPathValidated && string.IsNullOrEmpty(Arena2Path))) SetupArena2Path();
             if (reader == null) SetupContentReaders();
 #endif
         }
@@ -299,16 +299,15 @@ namespace DaggerfallWorkshop
         public void EditorUpdate()
         {
             // Try to get ready
-            if (!isReady)
+            if (!isReady || (isPathValidated && string.IsNullOrEmpty(Arena2Path)))
             {
                 SetupSingleton();
                 SetupArena2Path();
                 SetupContentReaders();
             }
-
-            // Check content ready every update in editor as code changes can de-instantiate local objects
-            if (reader == null)
+            else if (reader == null)
             {
+                // Check content ready every update in editor as code changes can de-instantiate local objects
                 SetupContentReaders();
             }
         }
@@ -503,7 +502,7 @@ namespace DaggerfallWorkshop
             if (reader == null || force)
             {
                 // Ensure content readers available even when path not valid
-                if (isPathValidated)
+                if (isPathValidated && !string.IsNullOrEmpty(Arena2Path))
                 {
                     DaggerfallUnity.LogMessage(string.Format("Setting up content readers with arena2 path '{0}'.", Arena2Path));
                     reader = new ContentReader(Arena2Path);

@@ -1346,7 +1346,7 @@ namespace DaggerfallWorkshop.Utility
 #if !UNITY_EDITOR // Cache blocks for this location if not in editor
             if (locationCache.Count == maxLocationCacheSize)
                 locationCache.RemoveAt(0);
-            locationCache.Add(new KeyValuePair<int, DFBlock[]>(mapId, blocksArray));
+            locationCache.Add(new KeyValuePair<ulong, DFBlock[]>(mapId, blocksArray));
 #endif
 
             return blocksArray;
