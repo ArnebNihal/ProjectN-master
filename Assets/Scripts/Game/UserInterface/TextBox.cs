@@ -42,7 +42,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
         NumericMode numericMode = NumericMode.Natural;
         bool upperOnly = false;
         bool fixedSize = false;
-        bool previousSDFState;
+        int previousFontState;
 
         // Are those guaranteed to be strings of one character?
         readonly static char minus = CultureInfo.CurrentCulture.NumberFormat.NegativeSign[0];
@@ -153,7 +153,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
             if (!fixedSize)
                 this.Size = CalculateCurrentSize();
 
-            previousSDFState = this.font.IsSDFCapable;
+            previousFontState = this.font.FontStateKey;
         }
 
         public override void Update()
@@ -168,12 +168,12 @@ namespace DaggerfallWorkshop.Game.UserInterface
             if (UseFocus && !HasFocus())
                 return;
 
-            // SDF fonts can have different widths to classic so need to recalc cursor position any time this changes
-            bool sdfState = font.IsSDFCapable;
-            if (sdfState != previousSDFState)
+            // Fonts can have different widths between quality modes, so recalc cursor position when this changes.
+            int fontState = font.FontStateKey;
+            if (fontState != previousFontState)
             {
                 SetCursorPosition(cursorPosition);
-                previousSDFState = sdfState;
+                previousFontState = fontState;
             }
 
             // Moving cursor left and right

@@ -42,7 +42,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
         string[] textRows;
         float widestRow = 0;
         string lastText = string.Empty;
-        bool previousSDFState;
+        int previousFontState;
 
         #endregion
 
@@ -225,8 +225,8 @@ namespace DaggerfallWorkshop.Game.UserInterface
         void UpdateTextRows(string text)
         {
             // Do nothing if text has not changed since last time
-            bool sdfState = font.IsSDFCapable;
-            if (text == lastText && sdfState == previousSDFState)
+            int fontState = font.FontStateKey;
+            if (text == lastText && fontState == previousFontState)
                 return;
 
             // Split into rows based on \r escape character
@@ -245,7 +245,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 if (width > widestRow)
                     widestRow = width;
             }
-            previousSDFState = sdfState;
+            previousFontState = fontState;
         }
 
         #endregion

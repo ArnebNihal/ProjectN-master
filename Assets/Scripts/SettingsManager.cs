@@ -22,6 +22,13 @@ using IniParser.Model;
 
 namespace DaggerfallWorkshop
 {
+    public enum FontQualityMode
+    {
+        High = 0,
+        Medium = 1,
+        Low = 2,
+    }
+
     /// <summary>
     /// Settings manager for reading game configuration from INI file.
     /// Deploys new settings from Resources/defaults.ini to persistentDataPath/settings.ini.
@@ -222,7 +229,18 @@ namespace DaggerfallWorkshop
         public int HelmAndShieldMaterialDisplay { get; set; }
         public bool AccelerateUICopyTexture { get; set; }
         public bool EnableVitalsIndicators { get; set; }
-        public bool SDFFontRendering { get; set; }
+        public FontQualityMode FontQuality { get; set; }
+        public bool SDFFontRendering
+        {
+            get { return FontQuality != FontQualityMode.Low; }
+            set
+            {
+                if (!value)
+                    FontQuality = FontQualityMode.Low;
+                else if (FontQuality == FontQualityMode.Low)
+                    FontQuality = FontQualityMode.High;
+            }
+        }
         public bool EnableGeographicBackgrounds { get; set; }
         public bool EnableArrowCounter { get; set; }
         public bool DungeonExitWagonPrompt { get; set; }
@@ -460,7 +478,20 @@ namespace DaggerfallWorkshop
             ShowQuestJournalClocksAsCountdown = GetBool(sectionGUI, "ShowQuestJournalClocksAsCountdown");
             AccelerateUICopyTexture = GetBool(sectionGUI, "AccelerateUICopyTexture");
             EnableVitalsIndicators = GetBool(sectionGUI, "EnableVitalsIndicators");
-            SDFFontRendering = GetBool(sectionGUI, "SDFFontRendering");
+            // FontQuality is new; fall back to legacy SDFFontRendering for existing settings files.
+            string fontQualityValue = GetString(sectionGUI, "FontRenderingQuality");
+            int fontQualityInt;
+            if (!string.IsNullOrEmpty(fontQualityValue) &&
+                int.TryParse(fontQualityValue, out fontQualityInt) &&
+                fontQualityInt >= (int)FontQualityMode.High &&
+                fontQualityInt <= (int)FontQualityMode.Low)
+            {
+                FontQuality = (FontQualityMode)fontQualityInt;
+            }
+            else
+            {
+                FontQuality = GetBool(sectionGUI, "SDFFontRendering") ? FontQualityMode.High : FontQualityMode.Low;
+            }
             EnableGeographicBackgrounds = GetBool(sectionGUI, "EnableGeographicBackgrounds");
             EnableArrowCounter = GetBool(sectionGUI, "EnableArrowCounter");
             DungeonExitWagonPrompt = GetBool(sectionGUI, "DungeonExitWagonPrompt");
@@ -657,6 +688,7 @@ namespace DaggerfallWorkshop
             SetBool(sectionGUI, "ShowQuestJournalClocksAsCountdown", ShowQuestJournalClocksAsCountdown);
             SetBool(sectionGUI, "AccelerateUICopyTexture", AccelerateUICopyTexture);
             SetBool(sectionGUI, "EnableVitalsIndicators", EnableVitalsIndicators);
+            SetInt(sectionGUI, "FontRenderingQuality", (int)FontQuality);
             SetBool(sectionGUI, "SDFFontRendering", SDFFontRendering);
             SetBool(sectionGUI, "EnableGeographicBackgrounds", EnableGeographicBackgrounds);
             SetBool(sectionGUI, "EnableArrowCounter", EnableArrowCounter);

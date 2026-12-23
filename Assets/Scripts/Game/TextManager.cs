@@ -121,7 +121,7 @@ namespace DaggerfallWorkshop.Game
                 localizedFonts.Remove(key);
 
             localizedFonts.Add(key, font);
-            DaggerfallUnity.Settings.SDFFontRendering = true;
+            DaggerfallUnity.Settings.FontQuality = FontQualityMode.High;
         }
 
         /// <summary>

@@ -31,8 +31,11 @@ playerNudity,               Player Nudity
 playerNudityInfo,           Allow nudity on paper doll
 weaponSwingMode,            Weapon swing mode
 weaponSwingModeInfo,        Enable a click or hold to trigger attacks
-sdfFontRendering,           SDF Font Rendering
-sdfFontRenderingInfo,       Enable for smooth fonts at high resolutions
+sdfFontRendering,           Font Quality
+sdfFontRenderingInfo,       High Quality uses smooth SDF fonts / Medium uses Alkhemikal / Low uses classic font
+fontQualityHigh,            High Quality
+fontQualityMedium,          Medium Quality
+fontQualityLow,             Low Quality
 enableController,           Enable Controller
 enableControllerInfo,       Allow joysticks or other controllers to be detected and used in-game
 
