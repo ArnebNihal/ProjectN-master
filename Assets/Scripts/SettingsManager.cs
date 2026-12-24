@@ -325,7 +325,6 @@ namespace DaggerfallWorkshop
         public bool AssetInjection { get; set; }
         public bool CompressModdedTextures { get; set; }
         public bool NearDeathWarning { get; set; }
-        public bool AlternateRandomEnemySelection { get; set; }
         public bool AdvancedClimbing { get; set; }
         public float DungeonAmbientLightScale { get; set; }
         public float NightAmbientLightScale { get; set; }
@@ -571,7 +570,6 @@ namespace DaggerfallWorkshop
             AssetInjection = GetBool(sectionEnhancements, "AssetInjection");
             CompressModdedTextures = GetBool(sectionEnhancements, "CompressModdedTextures");
             NearDeathWarning = GetBool(sectionEnhancements, "NearDeathWarning");
-            AlternateRandomEnemySelection = GetBool(sectionEnhancements, "AlternateRandomEnemySelection");
             AdvancedClimbing = GetBool(sectionEnhancements, "AdvancedClimbing");
             DungeonAmbientLightScale = GetFloat(sectionEnhancements, "DungeonAmbientLightScale", 0.0f, 1.0f);
             NightAmbientLightScale = GetFloat(sectionEnhancements, "NightAmbientLightScale", 0.0f, 1.0f);
@@ -760,7 +758,6 @@ namespace DaggerfallWorkshop
             SetBool(sectionEnhancements, "AssetInjection", AssetInjection);
             SetBool(sectionEnhancements, "CompressModdedTextures", CompressModdedTextures);
             SetBool(sectionEnhancements, "NearDeathWarning", NearDeathWarning);
-            SetBool(sectionEnhancements, "AlternateRandomEnemySelection", AlternateRandomEnemySelection);
             SetBool(sectionEnhancements, "AdvancedClimbing", AdvancedClimbing);
             SetFloat(sectionEnhancements, "DungeonAmbientLightScale", DungeonAmbientLightScale);
             SetFloat(sectionEnhancements, "NightAmbientLightScale", NightAmbientLightScale);

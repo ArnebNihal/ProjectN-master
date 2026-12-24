@@ -130,7 +130,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         Checkbox compressModdedTextures;
         Checkbox gameConsole;
         Checkbox nearDeathWarning;
-        Checkbox alternateRandomEnemySelection;
         Checkbox advancedClimbing;
         Checkbox combatVoices;
         Checkbox enemyInfighting;
@@ -345,7 +344,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             AddSectionTitle(rightPanel, "game");
             gameConsole = AddCheckbox(rightPanel, "gameConsole", DaggerfallUnity.Settings.LypyL_GameConsole);
             nearDeathWarning = AddCheckbox(rightPanel, "nearDeathWarning", DaggerfallUnity.Settings.NearDeathWarning);
-            alternateRandomEnemySelection = AddCheckbox(rightPanel, "alternateRandomEnemySelection", DaggerfallUnity.Settings.AlternateRandomEnemySelection);
             advancedClimbing = AddCheckbox(rightPanel, "advancedClimbing", DaggerfallUnity.Settings.AdvancedClimbing);
             combatVoices = AddCheckbox(rightPanel, "combatVoices", DaggerfallUnity.Settings.CombatVoices);
             enemyInfighting = AddCheckbox(rightPanel, "enemyInfighting", DaggerfallUnity.Settings.EnemyInfighting);
@@ -487,7 +485,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             DaggerfallUnity.Settings.CompressModdedTextures = compressModdedTextures.IsChecked;
 
             DaggerfallUnity.Settings.NearDeathWarning = nearDeathWarning.IsChecked;
-            DaggerfallUnity.Settings.AlternateRandomEnemySelection = alternateRandomEnemySelection.IsChecked;
             DaggerfallUnity.Settings.CameraRecoilStrength = cameraRecoilStrength.ScrollIndex;
             DaggerfallUnity.Settings.AdvancedClimbing = advancedClimbing.IsChecked;
             DaggerfallUnity.Settings.CombatVoices = combatVoices.IsChecked;
