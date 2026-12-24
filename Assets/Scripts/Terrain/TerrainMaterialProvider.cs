@@ -42,7 +42,12 @@ namespace DaggerfallWorkshop
         /// </summary>
         public int WorldClimate { get; }
 
-        internal TerrainMaterialData(Material material, TerrainData terrainData, Texture2D tileMapTexture, int worldClimate)
+        /// <summary>
+        /// Seasonal texture set for this terrain map pixel.
+        /// </summary>
+        public ClimateSeason Season { get; }
+
+        internal TerrainMaterialData(Material material, TerrainData terrainData, Texture2D tileMapTexture, int worldClimate, ClimateSeason season)
         {
             if (material == null)
                 throw new ArgumentNullException(nameof(material));
@@ -57,6 +62,7 @@ namespace DaggerfallWorkshop
             TerrainData = terrainData;
             TileMapTexture = tileMapTexture;
             WorldClimate = worldClimate;
+            Season = season;
         }
     }
 
@@ -112,6 +118,11 @@ namespace DaggerfallWorkshop
             return GetClimateInfo(worldClimate).GroundArchive;
         }
 
+        protected int GetGroundArchive(int worldClimate, ClimateSeason season)
+        {
+            return GetClimateInfo(worldClimate, season).GroundArchive;
+        }
+
         /// <summary>
         /// Parses climate informations.
         /// </summary>
@@ -119,12 +130,38 @@ namespace DaggerfallWorkshop
         /// <returns>Parsed climate informations.</returns>
         protected virtual (int GroundArchive, DFLocation.ClimateSettings Settings, bool IsWinter) GetClimateInfo(int worldClimate)
         {
-            // Get current climate and ground archive
+            ClimateSeason season = ClimateSeason.Summer;
+            if (DaggerfallUnity.Instance != null && DaggerfallUnity.Instance.WorldTime != null &&
+                DaggerfallWorkshop.Game.GameManager.HasInstance &&
+                DaggerfallUnity.Instance.WorldTime.Now.GenericSeasonValue == DaggerfallDateTime.Seasons.Winter)
+            {
+                season = ClimateSeason.Winter;
+            }
+            return BuildClimateInfo(worldClimate, season);
+        }
+
+        /// <summary>
+        /// Parses climate informations using a specific per-pixel seasonal texture set.
+        /// Keeps compatibility with custom providers overriding GetClimateInfo(int).
+        /// </summary>
+        protected virtual (int GroundArchive, DFLocation.ClimateSettings Settings, bool IsWinter) GetClimateInfo(int worldClimate, ClimateSeason season)
+        {
+            var info = GetClimateInfo(worldClimate);
+            bool isWinter = season == ClimateSeason.Winter &&
+                            info.Settings.ClimateType != DFLocation.ClimateBaseType.Desert;
+            int groundArchive = info.GroundArchive;
+            if (isWinter != info.IsWinter)
+                groundArchive += isWinter ? 1 : -1;
+            return (groundArchive, info.Settings, isWinter);
+        }
+
+        static (int GroundArchive, DFLocation.ClimateSettings Settings, bool IsWinter) BuildClimateInfo(int worldClimate, ClimateSeason season)
+        {
             DFLocation.ClimateSettings climate = MapsFile.GetWorldClimateSettings(worldClimate);
             int groundArchive = climate.GroundArchive;
             bool isWinter = false;
             if (climate.ClimateType != DFLocation.ClimateBaseType.Desert &&
-                DaggerfallUnity.Instance.WorldTime.Now.GenericSeasonValue == DaggerfallDateTime.Seasons.Winter)
+                season == ClimateSeason.Winter)
             {
                 // Offset to snow textures
                 groundArchive++;
@@ -150,7 +187,7 @@ namespace DaggerfallWorkshop
         public override void PromoteMaterial(DaggerfallTerrain daggerfallTerrain, TerrainMaterialData terrainMaterialData)
         {
             // Get tileset material to "steal" atlas texture for our shader
-            Material tileSetMaterial = DaggerfallUnity.Instance.MaterialReader.GetTerrainTilesetMaterial(GetGroundArchive(terrainMaterialData.WorldClimate));
+            Material tileSetMaterial = DaggerfallUnity.Instance.MaterialReader.GetTerrainTilesetMaterial(GetGroundArchive(terrainMaterialData.WorldClimate, terrainMaterialData.Season));
 
             // Assign textures
             terrainMaterialData.Material.SetTexture(TileUniforms.TileAtlasTex, tileSetMaterial.GetTexture(TileUniforms.TileAtlasTex));
@@ -178,7 +215,7 @@ namespace DaggerfallWorkshop
 
         public override void PromoteMaterial(DaggerfallTerrain daggerfallTerrain, TerrainMaterialData terrainMaterialData)
         {
-            Material tileMaterial = DaggerfallUnity.Instance.MaterialReader.GetTerrainTextureArrayMaterial(GetGroundArchive(terrainMaterialData.WorldClimate));
+            Material tileMaterial = DaggerfallUnity.Instance.MaterialReader.GetTerrainTextureArrayMaterial(GetGroundArchive(terrainMaterialData.WorldClimate, terrainMaterialData.Season));
 
             // Assign textures (propagate material settings from tileMaterial to terrainMaterial)
             terrainMaterialData.Material.SetTexture(TileTexArrUniforms.TileTexArr, tileMaterial.GetTexture(TileTexArrUniforms.TileTexArr));

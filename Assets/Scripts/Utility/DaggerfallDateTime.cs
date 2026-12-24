@@ -263,6 +263,33 @@ namespace DaggerfallWorkshop.Utility
         }
 
         /// <summary>
+        /// Gets the actual season for a specific map pixel, using that pixel's latitude and altitude.
+        /// </summary>
+        public Seasons GetSeasonForMapPixel(int mapPixelX, int mapPixelY, bool modifiedSeason = true)
+        {
+            return GetSeasonValueForMapPixel(mapPixelX, mapPixelY, modifiedSeason);
+        }
+
+        /// <summary>
+        /// Gets the generic season (Spring/Summer/Fall/Winter) for a specific map pixel.
+        /// </summary>
+        public Seasons GetGenericSeasonForMapPixel(int mapPixelX, int mapPixelY)
+        {
+            return (Seasons)((int)GetSeasonForMapPixel(mapPixelX, mapPixelY, true) / 100 * 100 + 1);
+        }
+
+        /// <summary>
+        /// Gets the seasonal texture set for a specific map pixel.
+        /// Spring and Fall currently use Summer texture sets until dedicated variants exist.
+        /// </summary>
+        public ClimateSeason GetClimateSeasonForMapPixel(int mapPixelX, int mapPixelY)
+        {
+            return GetGenericSeasonForMapPixel(mapPixelX, mapPixelY) == Seasons.Winter
+                ? ClimateSeason.Winter
+                : ClimateSeason.Summer;
+        }
+
+        /// <summary>
         /// Gets current lunar phase for Massar.
         /// Uses same logic as Enhanced Sky mod so phases should be in sync.
         /// </summary>
@@ -963,6 +990,15 @@ namespace DaggerfallWorkshop.Utility
 
         private Seasons GetSeasonValue(bool modifiedSeason = false)
         {
+            if (!modifiedSeason)
+                return GetSeasonValueForMapPixel(0, 0, false);
+
+            DFPosition position = GameManager.Instance.PlayerGPS.CurrentMapPixel;
+            return GetSeasonValueForMapPixel(position.X, position.Y, true);
+        }
+
+        private Seasons GetSeasonValueForMapPixel(int mapPixelX, int mapPixelY, bool modifiedSeason)
+        {
             if (DayOfYear < 0 || DayOfYear >= CurrentYearLength)
                 RaiseTime(0);
 
@@ -987,8 +1023,7 @@ namespace DaggerfallWorkshop.Utility
 
             if (modifiedSeason)
             {
-                DFPosition position = GameManager.Instance.PlayerGPS.CurrentMapPixel;
-                int referenceLatitude = GetReferenceLatitude(position.Y);
+                int referenceLatitude = GetReferenceLatitude(mapPixelY);
                 // TODO: Write the function for the Austral Emisphere - should be done?
                 if (referenceLatitude <= Equator) latitude = referenceLatitude;
                 else
@@ -1004,7 +1039,7 @@ namespace DaggerfallWorkshop.Utility
                 if (latitude > UpperTropic && latitude <= Equator)
                     latitude = UpperTropic;
 
-                altitude = WoodsData.GetHeightMapValue(position.X, position.Y);
+                altitude = GameManager.HasInstance ? WoodsData.GetHeightMapValue(mapPixelX, mapPixelY) : 0;
                 latitudeDiffFactor = (latitude - MiddleTemperate) / 16;
                 altitudeDiffFactor = (int)Math.Pow((altitude / 15), 2);
 
@@ -1135,7 +1170,7 @@ namespace DaggerfallWorkshop.Utility
                     // If there's only one long winter, it's divided into three time periods of 120 days each:
                     // 120 days before "winter start" is Early Winter, 120 days after winter start is proper Winter, 
                     // the others are Late Winter.
-                    if (winterStartCorr == fallStartCorr && fallStartCorr == winterStartCorr && winterStartCorr == springStartCorr)
+                    if (winterStartCorr == fallStartCorr && fallStartCorr == summerStartCorr && summerStartCorr == springStartCorr)
                     {
                         if (winterStartCorr <= 120)
                         {
