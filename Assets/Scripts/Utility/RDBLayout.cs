@@ -509,40 +509,27 @@ namespace DaggerfallWorkshop.Utility
             // Seed random generator
             UnityEngine.Random.InitState(seed);
 
-            bool alternateRandomEnemySelection = DaggerfallUnity.Settings.AlternateRandomEnemySelection;
+            // Classic enemy selection. The alternate random selection path was removed
+            // because ProjectN's scaled dungeon levels could overrun its encounter tables.
+            // Set up enemy lists used by classic
+            // DFRandom.srand(GameManager.Instance.PlayerGPS.CurrentLocation.Dungeon.RecordElement.Header.LocationId);
+            // ProjectN: I don't want fixed enemies FOREVER, I'll set the seed to lunar month, thus every month the
+            // monster placement should change.
+            DFRandom.srand(DateTime.Now.Second / (DaggerfallDateTime.SecondsPerWeek * 4));
+            MobileTypes[] DungeonWaterEnemiesToPlace = new MobileTypes[256];
+            MobileTypes[] DungeonNonWaterEnemiesToPlace = new MobileTypes[256];
 
-            if (!alternateRandomEnemySelection) // Classic enemy selection
+            for (int i = 0; i < 256; ++i)
+                DungeonNonWaterEnemiesToPlace[i] = ChooseRandomEnemyType(RandomEncounters.EncounterTables[(int)dungeonType], (int)dungeonLevel);
+            for (int i = 0; i < 256; ++i)
+                DungeonWaterEnemiesToPlace[i] = ChooseRandomEnemyType(RandomEncounters.EncounterTables[19], (int)dungeonLevel);
+
+            // Iterate editor flats for enemies
+            for (int i = 0; i < editorObjects.Length; i++)
             {
-                // Set up enemy lists used by classic
-                // DFRandom.srand(GameManager.Instance.PlayerGPS.CurrentLocation.Dungeon.RecordElement.Header.LocationId);
-                // ProjectN: I don't want fixed enemies FOREVER, I'll set the seed to lunar month, thus every month the
-                // monster placement should change.
-                DFRandom.srand(DateTime.Now.Second / (DaggerfallDateTime.SecondsPerWeek * 4));
-                MobileTypes[] DungeonWaterEnemiesToPlace = new MobileTypes[256];
-                MobileTypes[] DungeonNonWaterEnemiesToPlace = new MobileTypes[256];
-
-                for (int i = 0; i < 256; ++i)
-                    DungeonNonWaterEnemiesToPlace[i] = ChooseRandomEnemyType(RandomEncounters.EncounterTables[(int)dungeonType], (int)dungeonLevel);
-                for (int i = 0; i < 256; ++i)
-                    DungeonWaterEnemiesToPlace[i] = ChooseRandomEnemyType(RandomEncounters.EncounterTables[19], (int)dungeonLevel);
-
-                // Iterate editor flats for enemies
-                for (int i = 0; i < editorObjects.Length; i++)
-                {
-                    // Add random enemy objects
-                    if (editorObjects[i].Resources.FlatResource.TextureRecord == randomMonsterFlatIndex)
-                        AddRandomRDBEnemyClassic(editorObjects[i], dungeonType, dungeonLevel, monsterVariance, randomEnemiesNode.transform, ref blockData, startMarkers, serialize, DungeonWaterEnemiesToPlace, DungeonNonWaterEnemiesToPlace);
-                }
-            }
-            else // Alternate enemy selection (more randomized)
-            {
-                // Iterate editor flats for enemies
-                for (int i = 0; i < editorObjects.Length; i++)
-                {
-                    // Add random enemy objects
-                    if (editorObjects[i].Resources.FlatResource.TextureRecord == randomMonsterFlatIndex)
-                        AddRandomRDBEnemy(editorObjects[i], dungeonType, dungeonLevel, monsterVariance, randomEnemiesNode.transform, ref blockData, startMarkers, serialize);
-                }
+                // Add random enemy objects
+                if (editorObjects[i].Resources.FlatResource.TextureRecord == randomMonsterFlatIndex)
+                    AddRandomRDBEnemyClassic(editorObjects[i], dungeonType, dungeonLevel, monsterVariance, randomEnemiesNode.transform, ref blockData, startMarkers, serialize, DungeonWaterEnemiesToPlace, DungeonNonWaterEnemiesToPlace);
             }
         }
 
@@ -1288,80 +1275,6 @@ namespace DaggerfallWorkshop.Utility
             c.AudioSource.maxDistance = torchMaxDistance;
             c.AudioSource.volume = torchVolume;
             c.SetSound(SoundClips.Burning, AudioPresets.LoopIfPlayerNear);
-        }
-
-        private static void AddRandomRDBEnemy(
-            DFBlock.RdbObject obj,
-            DFRegion.DungeonTypes dungeonType,
-            float monsterPower,
-            int monsterVariance,
-            Transform parent,
-            ref DFBlock blockData,
-            GameObject[] startMarkers,
-            bool serialize)
-        {
-            // Must have a dungeon type
-            if (dungeonType == DFRegion.DungeonTypes.NoDungeon)
-                return;
-
-            // Get dungeon type index
-            int dungeonIndex = (int)dungeonType;
-            if (dungeonIndex < RandomEncounters.EncounterTables.Length)
-            {
-                // Get water level from start marker if it exists
-                Billboard dfBillboard;
-                if (startMarkers.Length > 0)
-                    dfBillboard = startMarkers[0].GetComponent<Billboard>();
-                else
-                    dfBillboard = null;
-
-                int waterLevel = 10000;
-                if (dfBillboard != null)
-                    waterLevel = dfBillboard.Summary.WaterLevel;
-
-                // Get encounter table
-                // Use water encounter table if the marker is under the water level
-                // These are classic values, so a greater y value means elevation is lower
-                RandomEncounterTable table;
-                if (waterLevel >= obj.YPos)
-                {
-                    table = RandomEncounters.EncounterTables[dungeonIndex];
-                }
-                else
-                {
-                    table = RandomEncounters.EncounterTables[19]; // underwater encounter table
-                }
-
-                // Get base monster index into table
-                int baseMonsterIndex = (int)(table.Enemies.Length * monsterPower);
-
-                // Set min index
-                int minMonsterIndex = baseMonsterIndex - monsterVariance;
-                if (minMonsterIndex < 0)
-                    minMonsterIndex = 0;
-
-                // Set max index
-                int maxMonsterIndex = baseMonsterIndex + monsterVariance;
-                if (maxMonsterIndex >= table.Enemies.Length)
-                    maxMonsterIndex = table.Enemies.Length - 1;
-
-                // Get random monster from table
-                MobileTypes type = table.Enemies[UnityEngine.Random.Range(minMonsterIndex, maxMonsterIndex + 1)];
-
-                // Create unique LoadID for save sytem
-                ulong loadID = 0;
-                if (serialize)
-                    loadID = (ulong)(blockData.Position + obj.Position);
-
-                byte classicSpawnDistanceType = obj.Resources.FlatResource.SoundIndex;
-
-                // Add enemy
-                AddEnemy(obj, type, parent, loadID, classicSpawnDistanceType, false, waterLevel);
-            }
-            else
-            {
-                DaggerfallUnity.LogMessage(string.Format("RDBLayout: Dungeon type {0} is out of range or unknown.", dungeonType), true);
-            }
         }
 
         private static void AddRandomRDBEnemyClassic(
