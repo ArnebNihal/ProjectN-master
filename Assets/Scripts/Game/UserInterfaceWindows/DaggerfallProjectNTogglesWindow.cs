@@ -79,10 +79,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             // Display options
             AddSectionLabel(mapPage, "Display", 160, 18);
-            showBorders = AddCheckbox(mapPage, 160, 32, "Region borders", DaggerfallUnity.Settings.WorldMapShowBorders);
+            showBorders = AddCheckbox(mapPage, 160, 32, "Borders", DaggerfallUnity.Settings.WorldMapShowBorders);
             showOutlines = AddCheckbox(mapPage, 160, 44, "Location outlines", DaggerfallUnity.Settings.TravelMapLocationsOutline);
             showCoordinates = AddCheckbox(mapPage, 160, 56, "Cursor coordinates", DaggerfallUnity.Settings.WorldMapShowCoordinates);
-            AddInfoLabel(mapPage, "Borders show political boundaries. Coordinates replace the region label.", 160, 68, 140);
+            AddInfoLabel(mapPage, "Region borders when zoomed in, province borders when zoomed out. Coordinates replace the region label.", 160, 68, 140);
 
             // Local map options
             AddSectionLabel(mapPage, "Local Map", 160, 100);
