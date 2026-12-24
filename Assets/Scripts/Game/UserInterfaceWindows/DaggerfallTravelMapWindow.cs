@@ -81,8 +81,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected const int travelMapWidth = 320;
         protected const int travelMapHeight = 200;
         protected const int mapViewHeight = 200;
-        protected const int tileCacheCapacity = 128;
+        protected const int tileCacheCapacity = 320;
+        protected const int regionTileCacheCapacity = 16;
+        protected const int detailTileColumnsCapacity = 32;
+        protected const int detailTileRowsCapacity = 24;
         protected DFRegion mouseRegion;
+        protected int mouseRegionTileX = -1;
+        protected int mouseRegionTileY = -1;
         protected DFRegion searchRegion;
         protected int searchRegionIndex = -1;
         protected int currentDFRegionIndex = -1;
@@ -92,10 +97,45 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected MapSummary locationSummary;
         protected readonly Dictionary<int, MapSummary> screenLocationIndex = new Dictionary<int, MapSummary>();
 
-        // Detailed tile cache. Only the tiles under the viewport are loaded.
+        // Detailed terrain tile cache. Only the tiles under the viewport are loaded.
+        // Merged location data is kept out of this cache and loaded lazily by search/labels.
         protected readonly Dictionary<int, TravelMapTileData> tileCache = new Dictionary<int, TravelMapTileData>();
+        protected readonly Dictionary<int, CachedRegionTileData> regionTileCache = new Dictionary<int, CachedRegionTileData>();
         protected long tileAccessCounter;
+        protected long regionTileAccessCounter;
         protected Texture2D tileDecodeTexture;
+
+        // Per-frame viewport sampling grid reused by the base map and overlays.
+        protected readonly int[] renderWorldX = new int[travelMapWidth];
+        protected readonly int[] renderWorldY = new int[mapViewHeight];
+        protected readonly int[] renderOverviewColumnX = new int[travelMapWidth];
+        protected readonly int[] renderOverviewRowOffset = new int[mapViewHeight];
+        protected readonly int[] renderTileColumnOffset = new int[travelMapWidth];
+        protected readonly int[] renderTileRowOffset = new int[mapViewHeight];
+        protected readonly byte[] renderTileLocalX = new byte[travelMapWidth];
+        protected readonly byte[] renderTileLocalY = new byte[mapViewHeight];
+        protected readonly bool[] renderColumnInWorld = new bool[travelMapWidth];
+        protected readonly bool[] renderRowInWorld = new bool[mapViewHeight];
+        protected readonly TravelMapTileData[][] renderTileRows = CreateRenderTileRows();
+        protected bool renderSamplesValid;
+        protected int renderSamplesOriginX;
+        protected int renderSamplesOriginY;
+        protected float renderSamplesScale;
+        protected bool renderSamplesOverview;
+
+        protected class CachedRegionTileData
+        {
+            public DFRegion Region;
+            public long LastAccess;
+        }
+
+        static TravelMapTileData[][] CreateRenderTileRows()
+        {
+            TravelMapTileData[][] rows = new TravelMapTileData[detailTileRowsCapacity][];
+            for (int i = 0; i < rows.Length; i++)
+                rows[i] = new TravelMapTileData[detailTileColumnsCapacity];
+            return rows;
+        }
 
         // Cached low-resolution overview sampled at zoomed-out scales.
         protected Color32[] overviewPoliticPixels;
@@ -108,6 +148,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         // Global location index used to draw dots without scanning every screen pixel.
         protected Dictionary<ulong, MapSummary> globalLocationIndex;
         protected bool globalLocationIndexLoaded;
+        protected bool globalLocationIndexComplete;
+
+        // Index entries bucketed by world tile so close-zoom redraws only inspect nearby locations.
+        // The flat list preserves original dictionary iteration order for overlapping dots.
+        protected struct TravelMapLocationDot
+        {
+            public MapSummary Summary;
+            public int X;
+            public int Y;
+        }
+        protected List<TravelMapLocationDot> globalLocationDots;
+        protected Dictionary<int, List<int>> globalLocationDotsByTile;
+        protected readonly List<int> locationDotCandidates = new List<int>();
 
         protected struct GlobalSearchLocation
         {
@@ -145,6 +198,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected Panel identifyOverlayPanel;
 
         protected TextLabel regionLabel;
+        protected string lastRegionLabelText;
 
         protected Texture2D overworldTexture;
         protected Texture2D identifyTexture;
@@ -202,6 +256,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected Color identifyFlashColor;
         protected Color32[] regionBuffer;
         protected Color32[] climateBuffer;
+        protected Color32[] regionColourLut;
+        protected Color32[] climateColourLut;
 
         protected DFPosition mapCenter;
         protected int mouseOverRegion             = -1;
@@ -518,7 +574,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 // Open the destination tile and search for localizedGotoPlaceName.
                 int tileIndex = gotoPlace.SiteDetails.tileIndex;
                 if (tileIndex >= 0 && tileIndex < MapsFile.TileX * MapsFile.TileY)
-                    mouseRegion = GetTileData(tileIndex % MapsFile.TileX, tileIndex / MapsFile.TileX).Region;
+                {
+                    mouseRegionTileX = tileIndex % MapsFile.TileX;
+                    mouseRegionTileY = tileIndex / MapsFile.TileX;
+                }
                 mouseOverRegion = MapsFile.PatchRegionIndex(gotoPlace.SiteDetails.regionIndex, gotoPlace.SiteDetails.regionName);
                 // OpenRegionPanel(mouseOverRegion);
                 // UpdateRegionLabel();
@@ -804,11 +863,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
                     if (panMoved)
                     {
+                        int oldCenterX = mapCenter.X;
+                        int oldCenterY = mapCenter.Y;
                         Vector2 delta = mouse - panLastMouse;
                         mapCenter.X -= Mathf.RoundToInt(delta.x * mapScale);
                         mapCenter.Y -= Mathf.RoundToInt(delta.y * mapScale);
                         ClampMapCenter();
-                        MarkMapDirty();
+                        if (mapCenter.X != oldCenterX || mapCenter.Y != oldCenterY)
+                            MarkMapDirty();
                     }
                     panLastMouse = mouse;
                 }
@@ -818,10 +880,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     // not a drag.
                     if (!panMoved && InputManager.Instance.GetMouseButtonUp(1) && mapHovered)
                     {
+                        int oldCenterX = mapCenter.X;
+                        int oldCenterY = mapCenter.Y;
                         Vector2 target = GetCoordinates();
                         mapCenter = new DFPosition((int)target.x, (int)target.y);
                         ClampMapCenter();
-                        MarkMapDirty();
+                        if (mapCenter.X != oldCenterX || mapCenter.Y != oldCenterY)
+                            MarkMapDirty();
                     }
                     isPanning = false;
                 }
@@ -849,68 +914,105 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             MarkMapDirty();
         }
 
-        // Updates location dots. This iterates the location index instead of
-        // testing every pixel in the viewport.
+        // Updates location dots using per-tile buckets. Close-zoom redraws only
+        // inspect the location index entries near the viewport instead of all entries.
         protected virtual void UpdateMapLocationDotsTexture()
         {
             int width = travelMapWidth;
             int height = mapViewHeight;
             int originX = MapOriginX;
             int originY = MapOriginY;
+            bool outlines = DaggerfallUnity.Settings.TravelMapLocationsOutline;
 
             Array.Clear(locationDotsPixelBuffer, 0, locationDotsPixelBuffer.Length);
-            Array.Clear(locationDotsOutlinePixelBuffer, 0, locationDotsOutlinePixelBuffer.Length);
+            if (outlines)
+                Array.Clear(locationDotsOutlinePixelBuffer, 0, locationDotsOutlinePixelBuffer.Length);
             screenLocationIndex.Clear();
 
             EnsureGlobalLocationIndex();
+            if (globalLocationDotsByTile == null || globalLocationDots == null)
+                BuildGlobalLocationDots();
 
-            foreach (MapSummary globalSummary in globalLocationIndex.Values)
+            float visibleRight = originX + (width * mapScale);
+            float visibleBottom = originY + (height * mapScale);
+            int minTileX = Mathf.Clamp(Mathf.FloorToInt(originX / (float)MapsFile.TileDim), 0, MapsFile.TileX - 1);
+            int maxTileX = Mathf.Clamp(Mathf.CeilToInt(visibleRight / MapsFile.TileDim) - 1, 0, MapsFile.TileX - 1);
+            int minTileY = Mathf.Clamp(Mathf.FloorToInt(originY / (float)MapsFile.TileDim), 0, MapsFile.TileY - 1);
+            int maxTileY = Mathf.Clamp(Mathf.CeilToInt(visibleBottom / MapsFile.TileDim) - 1, 0, MapsFile.TileY - 1);
+
+            long tilesInView = (long)(maxTileX - minTileX + 1) * (maxTileY - minTileY + 1);
+            int populatedTileCount = Mathf.Max(1, globalLocationDotsByTile.Count);
+            if (tilesInView * 2 >= populatedTileCount)
             {
-                MapSummary summary = globalSummary;
-                DFPosition pos = MapsFile.GetPixelFromPixelID(summary.ID);
-                if (pos.X < originX || pos.Y < originY ||
-                    pos.X >= originX + (width * mapScale) ||
-                    pos.Y >= originY + (height * mapScale))
-                    continue;
-
-                if (!IsLocationDiscoveredFast(summary))
-                    continue;
-
-                int colorIndex = GetPixelColorIndex(summary.LocationType);
-                if (colorIndex == -1)
-                    continue;
-
-                int screenX = Mathf.FloorToInt((pos.X - originX) / mapScale);
-                int screenY = Mathf.FloorToInt((pos.Y - originY) / mapScale);
-                if (screenX < 0 || screenX >= width || screenY < 0 || screenY >= height)
-                    continue;
-
-                summary.TileIndex = (pos.X / MapsFile.TileDim) + (pos.Y / MapsFile.TileDim) * MapsFile.TileX;
-                summary.RegionIndex = GetPoliticValue(pos.X, pos.Y, true);
-
-                int offset = (height - 1 - screenY) * width + screenX;
-                locationDotsPixelBuffer[offset] = locationPixelColors[colorIndex];
-                screenLocationIndex[offset] = summary;
-
-                if (DaggerfallUnity.Settings.TravelMapLocationsOutline)
+                // Wide views: the flat list is cheaper and preserves original iteration order.
+                for (int i = 0; i < globalLocationDots.Count; i++)
+                    PlotLocationDot(globalLocationDots[i], originX, originY, visibleRight, visibleBottom, width, height, outlines);
+            }
+            else
+            {
+                locationDotCandidates.Clear();
+                for (int tileY = minTileY; tileY <= maxTileY; tileY++)
                 {
-                    PlotDotOutline(offset, screenX, screenY, width, height);
+                    int rowKey = tileY * MapsFile.TileX;
+                    for (int tileX = minTileX; tileX <= maxTileX; tileX++)
+                    {
+                        List<int> bucket;
+                        if (globalLocationDotsByTile.TryGetValue(rowKey + tileX, out bucket))
+                            locationDotCandidates.AddRange(bucket);
+                    }
                 }
+
+                // Restore global index order so overlapping dots keep the same winner.
+                // Bucket entries are flat-list indices; at mapScale <= 1, distinct world
+                // pixels cannot share a screen pixel, so bucket order is already enough.
+                if (mapScale > 1f && locationDotCandidates.Count > 1)
+                    locationDotCandidates.Sort();
+                for (int i = 0; i < locationDotCandidates.Count; i++)
+                    PlotLocationDot(globalLocationDots[locationDotCandidates[i]], originX, originY, visibleRight, visibleBottom, width, height, outlines);
             }
 
-            if (DaggerfallUnity.Settings.TravelMapLocationsOutline)
+            if (outlines)
             {
                 locationDotsOutlineTexture.SetPixels32(locationDotsOutlinePixelBuffer);
                 locationDotsOutlineTexture.Apply(false);
+                if (regionLocationDotsOutlinesOverlayPanel != null)
+                    for (int i = 0; i < regionLocationDotsOutlinesOverlayPanel.Length; i++)
+                        regionLocationDotsOutlinesOverlayPanel[i].BackgroundTexture = locationDotsOutlineTexture;
             }
-
             locationDotsTexture.SetPixels32(locationDotsPixelBuffer);
             locationDotsTexture.Apply(false);
-
-            if (DaggerfallUnity.Settings.TravelMapLocationsOutline && regionLocationDotsOutlinesOverlayPanel != null)
-                for (int i = 0; i < regionLocationDotsOutlinesOverlayPanel.Length; i++)
-                    regionLocationDotsOutlinesOverlayPanel[i].BackgroundTexture = locationDotsOutlineTexture;
             regionLocationDotsOverlayPanel.BackgroundTexture = locationDotsTexture;
+        }
+
+        protected virtual void PlotLocationDot(TravelMapLocationDot dot, int originX, int originY, float visibleRight, float visibleBottom, int width, int height, bool outlines)
+        {
+            int posX = dot.X;
+            int posY = dot.Y;
+            if (posX < originX || posY < originY || posX >= visibleRight || posY >= visibleBottom)
+                return;
+
+            MapSummary summary = dot.Summary;
+            if (!IsLocationDiscoveredFast(summary))
+                return;
+
+            int colorIndex = GetPixelColorIndex(summary.LocationType);
+            if (colorIndex == -1)
+                return;
+
+            int screenX = Mathf.FloorToInt((posX - originX) / mapScale);
+            int screenY = Mathf.FloorToInt((posY - originY) / mapScale);
+            if (screenX < 0 || screenX >= width || screenY < 0 || screenY >= height)
+                return;
+
+            summary.TileIndex = (posX / MapsFile.TileDim) + (posY / MapsFile.TileDim) * MapsFile.TileX;
+            summary.RegionIndex = GetPoliticValue(posX, posY, true);
+
+            int offset = (height - 1 - screenY) * width + screenX;
+            locationDotsPixelBuffer[offset] = locationPixelColors[colorIndex];
+            screenLocationIndex[offset] = summary;
+
+            if (outlines)
+                PlotDotOutline(offset, screenX, screenY, width, height);
         }
 
         protected virtual void PlotDotOutline(int offset, int x, int y, int width, int height)
@@ -932,21 +1034,42 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             int tileX = mapPixelX / MapsFile.TileDim;
             int tileY = mapPixelY / MapsFile.TileDim;
-            TravelMapTileData tile = GetTileData(tileX, tileY);
             ulong id = MapsFile.GetMapPixelID(mapPixelX, mapPixelY);
 
-            if (tile.Region.MapIdLookup == null || !tile.Region.MapIdLookup.ContainsKey(id))
+            // The global index already contains the same canonical + generated set as
+            // the merged tile lookup, without deserializing a whole tile on hover.
+            EnsureGlobalLocationIndex();
+            MapSummary summary;
+            if (globalLocationIndex != null && globalLocationIndex.TryGetValue(id, out summary))
+            {
+                summary.ID = id;
+                summary.MapID = id;
+                summary.RegionIndex = GetPoliticValue(mapPixelX, mapPixelY, true);
+                summary.TileIndex = tileX + tileY * MapsFile.TileX;
+                locationSummary = summary;
+                return true;
+            }
+
+            // A fully loaded canonical + generated index is authoritative: a miss means
+            // there is no location at this pixel. Only fall back to merged tile data when
+            // an index source was unavailable or incomplete.
+            if (globalLocationIndexComplete)
                 return false;
 
-            int index = tile.Region.MapIdLookup[id];
-            locationSummary.ID = tile.Region.MapTable[index].MapId;
-            locationSummary.MapID = tile.Region.MapTable[index].MapId;
+            DFRegion region = GetRegionForTile(tileX, tileY);
+            int index;
+            if (region.MapIdLookup == null || !region.MapIdLookup.TryGetValue(id, out index))
+                return false;
+
+            locationSummary.ID = region.MapTable[index].MapId;
+            locationSummary.MapID = region.MapTable[index].MapId;
             locationSummary.RegionIndex = GetPoliticValue(mapPixelX, mapPixelY, true);
             locationSummary.TileIndex = tileX + tileY * MapsFile.TileX;
             locationSummary.MapIndex = index;
-            locationSummary.LocationType = tile.Region.MapTable[index].LocationType;
-            locationSummary.DungeonType = tile.Region.MapTable[index].DungeonType;
-            locationSummary.Discovered = tile.Region.MapTable[index].Discovered;
+            locationSummary.LocationType = region.MapTable[index].LocationType;
+            locationSummary.DungeonType = region.MapTable[index].DungeonType;
+            locationSummary.Discovered = region.MapTable[index].Discovered;
+            locationSummary.Name = region.MapNames != null && index < region.MapNames.Length ? region.MapNames[index] : null;
             return true;
         }
 
@@ -1003,13 +1126,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         if (tileIndex < 0 || tileIndex >= MapsFile.TileX * MapsFile.TileY)
                             continue;
 
-                        TravelMapTileData tile = GetTileData(tileIndex % MapsFile.TileX, tileIndex / MapsFile.TileX);
-                        AddSearchLocations(tile.Region, region, names, table, nameLookup, idLookup);
+                        DFRegion tileRegion = GetRegionForTile(tileIndex % MapsFile.TileX, tileIndex / MapsFile.TileX);
+                        AddSearchLocations(tileRegion, region, names, table, nameLookup, idLookup);
                     }
                 }
 
                 if (names.Count == 0)
+                {
+                    mouseRegion = GetRegionForTile(mouseRegionTileX, mouseRegionTileY);
                     AddSearchLocations(mouseRegion, region, names, table, nameLookup, idLookup);
+                }
             }
 
             searchRegion.Name = region >= 0 && region < WorldData.WorldSetting.RegionNames.Length ? GetRegionName(region) : string.Empty;
@@ -1069,24 +1195,83 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             tile.Politic = LoadTileMatrix("politic", tileX, tileY, out tile.HasPolitic);
             tile.Climate = LoadTileMatrix("climate", tileX, tileY, out tile.HasClimate);
             tile.Height = LoadTileHeight(tileX, tileY, out tile.HasHeight);
+            return tile;
+        }
 
-            int tileIndex = tileX + tileY * MapsFile.TileX;
+        // Merged canonical/generated location data is only needed by search, list,
+        // travel name fallbacks, and incomplete-index fallbacks. Keep it out of the
+        // terrain tile cache and render path.
+        protected virtual DFRegion GetRegionForTile(int tileX, int tileY)
+        {
+            if (tileX < 0 || tileY < 0 || tileX >= MapsFile.TileX || tileY >= MapsFile.TileY)
+                return CreateEmptyRegion();
+
+            int key = tileX + tileY * MapsFile.TileX;
+            CachedRegionTileData cached;
+            if (regionTileCache.TryGetValue(key, out cached))
+            {
+                cached.LastAccess = ++regionTileAccessCounter;
+                return cached.Region;
+            }
+
+            CachedRegionTileData entry = new CachedRegionTileData();
+            entry.Region = LoadRegionForTile(key);
+            entry.LastAccess = ++regionTileAccessCounter;
+            regionTileCache[key] = entry;
+            if (regionTileCache.Count > regionTileCacheCapacity)
+                EvictOldestRegionTile();
+            return entry.Region;
+        }
+
+        protected virtual DFRegion LoadRegionForTile(int tileIndex)
+        {
             try
             {
                 WorldMap wMap = WorldMaps.LoadMergedTile(tileIndex);
-                tile.Region.Name = wMap.Name;
-                tile.Region.LocationCount = wMap.LocationCount;
-                tile.Region.MapNames = wMap.MapNames ?? new string[0];
-                tile.Region.MapTable = wMap.MapTable ?? new DFRegion.RegionMapTable[0];
-                tile.Region.MapIdLookup = wMap.MapIdLookup ?? new Dictionary<ulong, int>();
-                tile.Region.MapNameLookup = wMap.MapNameLookup ?? new Dictionary<string, int>();
+                return new DFRegion
+                {
+                    Name = wMap.Name,
+                    LocationCount = wMap.LocationCount,
+                    MapNames = wMap.MapNames ?? new string[0],
+                    MapTable = wMap.MapTable ?? new DFRegion.RegionMapTable[0],
+                    MapIdLookup = wMap.MapIdLookup ?? new Dictionary<ulong, int>(),
+                    MapNameLookup = wMap.MapNameLookup ?? new Dictionary<string, int>(),
+                };
             }
             catch (Exception ex)
             {
                 Debug.LogWarning("Travel map: failed to load merged tile " + tileIndex + ": " + ex.Message);
+                return CreateEmptyRegion();
             }
+        }
 
-            return tile;
+        protected virtual void EvictOldestRegionTile()
+        {
+            int oldestKey = -1;
+            long oldestAccess = long.MaxValue;
+            foreach (KeyValuePair<int, CachedRegionTileData> pair in regionTileCache)
+            {
+                if (pair.Value.LastAccess < oldestAccess)
+                {
+                    oldestAccess = pair.Value.LastAccess;
+                    oldestKey = pair.Key;
+                }
+            }
+            if (oldestKey != -1)
+                regionTileCache.Remove(oldestKey);
+        }
+
+        static DFRegion CreateEmptyRegion()
+        {
+            return new DFRegion
+            {
+                Name = string.Empty,
+                LocationCount = 0,
+                MapNames = new string[0],
+                MapTable = new DFRegion.RegionMapTable[0],
+                MapIdLookup = new Dictionary<ulong, int>(),
+                MapNameLookup = new Dictionary<string, int>(),
+            };
         }
 
         protected virtual int[,] LoadTileMatrix(string matrixType, int tileX, int tileY, out bool loaded)
@@ -1192,6 +1377,110 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             return pixels[row * overviewWidth + x];
         }
 
+        // Builds the viewport sampling grid once per dirty frame. The base map and
+        // both overlays reuse the same world samples, overview indices, and tile
+        // references instead of resolving tiles for every screen pixel.
+        protected virtual void PrepareRenderSamples()
+        {
+            int originX = MapOriginX;
+            int originY = MapOriginY;
+            float scale = mapScale;
+            bool overview = UseOverview;
+
+            if (renderSamplesValid &&
+                renderSamplesOriginX == originX &&
+                renderSamplesOriginY == originY &&
+                renderSamplesScale == scale &&
+                renderSamplesOverview == overview)
+                return;
+
+            renderSamplesOriginX = originX;
+            renderSamplesOriginY = originY;
+            renderSamplesScale = scale;
+            renderSamplesOverview = overview;
+
+            for (int x = 0; x < travelMapWidth; x++)
+            {
+                int worldX = originX + (int)(x * scale);
+                renderWorldX[x] = worldX;
+                renderColumnInWorld[x] = worldX >= 0 && worldX < MapsFile.WorldWidth;
+            }
+            for (int y = 0; y < mapViewHeight; y++)
+            {
+                int worldY = originY + (int)(y * scale);
+                renderWorldY[y] = worldY;
+                renderRowInWorld[y] = worldY >= 0 && worldY < MapsFile.WorldHeight;
+            }
+
+            if (overview)
+            {
+                for (int x = 0; x < travelMapWidth; x++)
+                    renderOverviewColumnX[x] = Mathf.Clamp((int)((renderWorldX[x] + 0.5f) * overviewWidth / MapsFile.WorldWidth), 0, overviewWidth - 1);
+                for (int y = 0; y < mapViewHeight; y++)
+                {
+                    int overviewY = Mathf.Clamp((int)((renderWorldY[y] + 0.5f) * overviewHeight / MapsFile.WorldHeight), 0, overviewHeight - 1);
+                    renderOverviewRowOffset[y] = (overviewHeight - 1 - overviewY) * overviewWidth;
+                }
+            }
+            else
+            {
+                int minTileX = int.MaxValue, maxTileX = -1, minTileY = int.MaxValue, maxTileY = -1;
+                for (int x = 0; x < travelMapWidth; x++)
+                {
+                    if (!renderColumnInWorld[x])
+                    {
+                        renderTileColumnOffset[x] = -1;
+                        renderTileLocalX[x] = 0;
+                        continue;
+                    }
+
+                    int worldX = renderWorldX[x];
+                    int tileX = worldX / MapsFile.TileDim;
+                    renderTileColumnOffset[x] = tileX;
+                    renderTileLocalX[x] = (byte)(worldX - tileX * MapsFile.TileDim);
+                    if (tileX < minTileX) minTileX = tileX;
+                    if (tileX > maxTileX) maxTileX = tileX;
+                }
+                for (int y = 0; y < mapViewHeight; y++)
+                {
+                    if (!renderRowInWorld[y])
+                    {
+                        renderTileRowOffset[y] = -1;
+                        renderTileLocalY[y] = 0;
+                        continue;
+                    }
+
+                    int worldY = renderWorldY[y];
+                    int tileY = worldY / MapsFile.TileDim;
+                    renderTileRowOffset[y] = tileY;
+                    renderTileLocalY[y] = (byte)(worldY - tileY * MapsFile.TileDim);
+                    if (tileY < minTileY) minTileY = tileY;
+                    if (tileY > maxTileY) maxTileY = tileY;
+                }
+
+                if (maxTileX >= minTileX && maxTileY >= minTileY)
+                {
+                    int colCount = maxTileX - minTileX + 1;
+                    int rowCount = maxTileY - minTileY + 1;
+                    for (int rowOffset = 0; rowOffset < rowCount; rowOffset++)
+                    {
+                        TravelMapTileData[] tileRow = renderTileRows[rowOffset];
+                        for (int colOffset = 0; colOffset < colCount; colOffset++)
+                            tileRow[colOffset] = GetTileData(minTileX + colOffset, minTileY + rowOffset);
+                    }
+
+                    for (int x = 0; x < travelMapWidth; x++)
+                        if (renderColumnInWorld[x])
+                            renderTileColumnOffset[x] -= minTileX;
+                    for (int y = 0; y < mapViewHeight; y++)
+                        if (renderRowInWorld[y])
+                            renderTileRowOffset[y] -= minTileY;
+                }
+            }
+
+            renderSamplesValid = true;
+        }
+
         protected virtual int DecodePoliticColour(Color32 color)
         {
             if (color.g == color.r && color.g == color.b)
@@ -1269,17 +1558,22 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
 
             globalLocationIndex = new Dictionary<ulong, MapSummary>();
+            bool canonicalIndexComplete = false;
             string path = Path.Combine(WorldMaps.mapPath, "mapDictOld.json");
             if (Arena2Overlay.FileExists(path))
             {
                 try
                 {
                     Dictionary<string, MapSummary> raw = JsonConvert.DeserializeObject<Dictionary<string, MapSummary>>(Arena2Overlay.ReadAllText(path));
-                    foreach (KeyValuePair<string, MapSummary> pair in raw)
+                    if (raw != null)
                     {
-                        ulong id;
-                        if (ulong.TryParse(pair.Key, out id))
-                            globalLocationIndex[id] = pair.Value;
+                        foreach (KeyValuePair<string, MapSummary> pair in raw)
+                        {
+                            ulong id;
+                            if (ulong.TryParse(pair.Key, out id))
+                                globalLocationIndex[id] = pair.Value;
+                        }
+                        canonicalIndexComplete = true;
                     }
                 }
                 catch (Exception ex)
@@ -1291,7 +1585,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             bool hadCanonicalIndex = globalLocationIndex.Count > 0;
 
             // Generated filler index is additive and never overrides canonical entries.
-            Dictionary<ulong, MapSummary> generatedIndex = LocationTileIO.LoadGeneratedIndex(WorldMaps.mapPath);
+            bool generatedIndexComplete;
+            Dictionary<ulong, MapSummary> generatedIndex = LocationTileIO.LoadGeneratedIndex(WorldMaps.mapPath, out generatedIndexComplete);
             foreach (KeyValuePair<ulong, MapSummary> pair in generatedIndex)
             {
                 if (!globalLocationIndex.ContainsKey(pair.Key))
@@ -1307,7 +1602,49 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
             }
 
+            if (!generatedIndexComplete)
+            {
+                // A canonical-only world with no generated tile files does not need a
+                // generated index (and should not force merged-tile fallback on hover).
+                string generatedDir = Path.Combine(WorldMaps.mapPath, "GeneratedLocations");
+                generatedIndexComplete = !Arena2Overlay.DirectoryExists(generatedDir) ||
+                    Arena2Overlay.GetFiles(generatedDir, "map*.json").Length == 0;
+            }
+
+            globalLocationIndexComplete = canonicalIndexComplete && generatedIndexComplete;
+            BuildGlobalLocationDots();
             globalLocationIndexLoaded = true;
+        }
+
+        protected virtual void BuildGlobalLocationDots()
+        {
+            globalLocationDots = new List<TravelMapLocationDot>(globalLocationIndex != null ? globalLocationIndex.Count : 0);
+            globalLocationDotsByTile = new Dictionary<int, List<int>>();
+            if (globalLocationIndex == null)
+                return;
+
+            foreach (MapSummary summary in globalLocationIndex.Values)
+            {
+                DFPosition pos = MapsFile.GetPixelFromPixelID(summary.ID);
+                if (pos.X < 0 || pos.Y < 0 || pos.X >= MapsFile.WorldWidth || pos.Y >= MapsFile.WorldHeight)
+                    continue;
+
+                int tileIndex = (pos.X / MapsFile.TileDim) + (pos.Y / MapsFile.TileDim) * MapsFile.TileX;
+                List<int> bucket;
+                if (!globalLocationDotsByTile.TryGetValue(tileIndex, out bucket))
+                {
+                    bucket = new List<int>();
+                    globalLocationDotsByTile.Add(tileIndex, bucket);
+                }
+
+                bucket.Add(globalLocationDots.Count);
+                globalLocationDots.Add(new TravelMapLocationDot
+                {
+                    Summary = summary,
+                    X = pos.X,
+                    Y = pos.Y,
+                });
+            }
         }
 
         protected virtual void EnsureGlobalSearchIndex()
@@ -1344,28 +1681,28 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 else
                 {
                     // Fallback for older indexes without Name metadata.
-                    TravelMapTileData tile = GetTileData(tileX, tileY);
-                    if (tile.Region.MapNames == null || tile.Region.MapTable == null)
+                    DFRegion tileRegion = GetRegionForTile(tileX, tileY);
+                    if (tileRegion.MapNames == null || tileRegion.MapTable == null)
                         continue;
 
                     int index = entry.MapIndex;
-                    if (index < 0 || index >= tile.Region.MapNames.Length || index >= tile.Region.MapTable.Length ||
-                        tile.Region.MapTable[index].MapId != entry.ID)
+                    if (index < 0 || index >= tileRegion.MapNames.Length || index >= tileRegion.MapTable.Length ||
+                        tileRegion.MapTable[index].MapId != entry.ID)
                     {
-                        if (tile.Region.MapIdLookup == null || !tile.Region.MapIdLookup.TryGetValue(entry.ID, out index))
+                        if (tileRegion.MapIdLookup == null || !tileRegion.MapIdLookup.TryGetValue(entry.ID, out index))
                             continue;
-                        if (index < 0 || index >= tile.Region.MapNames.Length || index >= tile.Region.MapTable.Length)
+                        if (index < 0 || index >= tileRegion.MapNames.Length || index >= tileRegion.MapTable.Length)
                             continue;
                     }
 
-                    DFRegion.RegionMapTable table = tile.Region.MapTable[index];
+                    DFRegion.RegionMapTable table = tileRegion.MapTable[index];
                     DFPosition pos = MapsFile.GetPixelFromPixelID(table.MapId);
                     if (!HasLocation(pos.X, pos.Y, out summary))
                         continue;
 
-                    searchName = table.MapId != 0 ? TextManager.Instance.GetLocalizedLocationName(table.MapId, tile.Region.MapNames[index]) : null;
+                    searchName = table.MapId != 0 ? TextManager.Instance.GetLocalizedLocationName(table.MapId, tileRegion.MapNames[index]) : null;
                     if (string.IsNullOrEmpty(searchName))
-                        searchName = tile.Region.MapNames[index];
+                        searchName = tileRegion.MapNames[index];
                 }
 
                 if (string.IsNullOrEmpty(searchName) || !seenNames.Add(searchName))
@@ -1391,6 +1728,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected virtual void SetupRegionBuffer()
         {
             regionBuffer = new Color32[travelMapWidth * travelMapHeight];
+            regionColourLut = new Color32[11];
+            for (int i = 0; i < regionColourLut.Length; i++)
+                regionColourLut[i] = GetRegionColour(i - 1);
             regionTexture = new Texture2D(travelMapWidth, travelMapHeight, TextureFormat.ARGB32, false);
             regionTexture.filterMode = FilterMode.Point;
             regionPanel.BackgroundTexture = regionTexture;
@@ -1399,9 +1739,41 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected virtual void SetupClimateBuffer()
         {
             climateBuffer = new Color32[travelMapWidth * travelMapHeight];
+            climateColourLut = new Color32[256];
+            for (int i = 0; i < climateColourLut.Length; i++)
+                climateColourLut[i] = GetClimateColour(i);
             climateTexture = new Texture2D(travelMapWidth, travelMapHeight, TextureFormat.ARGB32, false);
             climateTexture.filterMode = FilterMode.Point;
             climatePanel.BackgroundTexture = climateTexture;
+        }
+
+        protected virtual Color32 GetClimateColour(int value)
+        {
+            switch (value)
+            {
+                case 223:   // Ocean
+                    return new Color32(0, 0, 0, 0);
+                case 224:   // Desert
+                    return new Color32(217, 217, 217, mapAlphaChannel);
+                case 225:   // Savannah
+                    return new Color32(255, 255, 255, mapAlphaChannel);
+                case 226:   // Mountains
+                    return new Color32(230, 196, 230, mapAlphaChannel);
+                case 227:   // RainForest
+                    return new Color32(0, 152, 25, mapAlphaChannel);
+                case 228:   // Swamp
+                    return new Color32(115, 153, 141, mapAlphaChannel);
+                case 229:   // Sub tropical
+                    return new Color32(180, 180, 179, mapAlphaChannel);
+                case 230:   // Woodland hills (aka Mountain Woods)
+                    return new Color32(191, 143, 191, mapAlphaChannel);
+                case 231:   // TemperateWoodland (aka Woodlands)
+                    return new Color32(0, 190, 0, mapAlphaChannel);
+                case 232:   // Haunted woodland
+                    return new Color32(190, 166, 143, mapAlphaChannel);
+                default:
+                    return new Color32(0, 0, 0, 0);
+            }
         }
 
         protected virtual void UpdateClimateAreaTexture()
@@ -1411,56 +1783,54 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             int width = travelMapWidth;
             int height = mapViewHeight;
-            int originX = MapOriginX;
-            int originY = MapOriginY;
+            PrepareRenderSamples();
 
-            for (int y = 0; y < height; y++)
+            if (renderSamplesOverview)
             {
-                int worldY = originY + (int)(y * mapScale);
-                for (int x = 0; x < width; x++)
+                for (int y = 0; y < height; y++)
                 {
-                    int worldX = originX + (int)(x * mapScale);
-                    int value = GetClimateValue(worldX, worldY);
-
-                    Color32 colour;
-                    switch (value)
+                    int destRow = (height - 1 - y) * width;
+                    int overviewRow = renderOverviewRowOffset[y];
+                    bool rowInWorld = renderRowInWorld[y];
+                    for (int x = 0; x < width; x++)
                     {
-                        case 223:   // Ocean
-                            colour = new Color32(0, 0, 0, 0);
-                            break;
-                        case 224:   // Desert
-                            colour = new Color32(217, 217, 217, mapAlphaChannel);
-                            break;
-                        case 225:   // Savannah
-                            colour = new Color32(255, 255, 255, mapAlphaChannel);
-                            break;
-                        case 226:   // Mountains
-                            colour = new Color32(230, 196, 230, mapAlphaChannel);
-                            break;
-                        case 227:   // RainForest
-                            colour = new Color32(0, 152, 25, mapAlphaChannel);
-                            break;
-                        case 228:   // Swamp
-                            colour = new Color32(115, 153, 141, mapAlphaChannel);
-                            break;
-                        case 229:   // Sub tropical
-                            colour = new Color32(180, 180, 179, mapAlphaChannel);
-                            break;
-                        case 230:   // Woodland hills (aka Mountain Woods)
-                            colour = new Color32(191, 143, 191, mapAlphaChannel);
-                            break;
-                        case 231:   // TemperateWoodland (aka Woodlands)
-                            colour = new Color32(0, 190, 0, mapAlphaChannel);
-                            break;
-                        case 232:   // Haunted woodland
-                            colour = new Color32(190, 166, 143, mapAlphaChannel);
-                            break;
-                        default:
-                            colour = new Color32(0, 0, 0, 0);
-                            break;
+                        int value = rowInWorld && renderColumnInWorld[x]
+                            ? overviewClimatePixels[overviewRow + renderOverviewColumnX[x]].g
+                            : 223;
+                        if ((uint)value >= (uint)climateColourLut.Length)
+                            value = 223;
+                        climateBuffer[destRow + x] = climateColourLut[value];
+                    }
+                }
+            }
+            else
+            {
+                for (int y = 0; y < height; y++)
+                {
+                    int destRow = (height - 1 - y) * width;
+                    if (!renderRowInWorld[y])
+                    {
+                        Color32 oceanColour = climateColourLut[223];
+                        for (int x = 0; x < width; x++)
+                            climateBuffer[destRow + x] = oceanColour;
+                        continue;
                     }
 
-                    climateBuffer[(height - 1 - y) * width + x] = colour;
+                    TravelMapTileData[] tileRow = renderTileRows[renderTileRowOffset[y]];
+                    byte localY = renderTileLocalY[y];
+                    for (int x = 0; x < width; x++)
+                    {
+                        int value = 223;
+                        if (renderColumnInWorld[x])
+                        {
+                            TravelMapTileData tile = tileRow[renderTileColumnOffset[x]];
+                            if (tile.HasClimate)
+                                value = tile.Climate[renderTileLocalX[x], localY];
+                        }
+                        if ((uint)value >= (uint)climateColourLut.Length)
+                            value = 223;
+                        climateBuffer[destRow + x] = climateColourLut[value];
+                    }
                 }
             }
 
@@ -1475,26 +1845,74 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             int width = travelMapWidth;
             int height = mapViewHeight;
-            int originX = MapOriginX;
-            int originY = MapOriginY;
             int actualPolitic = GetPlayerRegion();
+            PrepareRenderSamples();
 
-            for (int y = 0; y < height; y++)
+            if (renderSamplesOverview)
             {
-                int worldY = originY + (int)(y * mapScale);
-                for (int x = 0; x < width; x++)
+                for (int y = 0; y < height; y++)
                 {
-                    int worldX = originX + (int)(x * mapScale);
-                    int value = GetPoliticValue(worldX, worldY, true);
+                    int destRow = (height - 1 - y) * width;
+                    int overviewRow = renderOverviewRowOffset[y];
+                    bool rowInWorld = renderRowInWorld[y];
+                    for (int x = 0; x < width; x++)
+                    {
+                        int value = -1;
+                        if (rowInWorld && renderColumnInWorld[x])
+                        {
+                            int rawPolitic = DecodePoliticColour(overviewPoliticPixels[overviewRow + renderOverviewColumnX[x]]);
+                            value = rawPolitic == 0 ? MapsFile.OceanRegionIndex : rawPolitic - 128;
+                        }
 
-                    if (value == MapsFile.OceanRegionIndex)
-                        value = -1;
-                    else if (value == actualPolitic)
-                        value = -1;
-                    else
-                        value %= 10;
+                        if (value == MapsFile.OceanRegionIndex)
+                            value = -1;
+                        else if (value == actualPolitic)
+                            value = -1;
+                        else if (value >= 0)
+                            value %= 10;
+                        else
+                            value = -1;
 
-                    regionBuffer[(height - 1 - y) * width + x] = GetRegionColour(value);
+                        regionBuffer[destRow + x] = regionColourLut[value + 1];
+                    }
+                }
+            }
+            else
+            {
+                for (int y = 0; y < height; y++)
+                {
+                    int destRow = (height - 1 - y) * width;
+                    if (!renderRowInWorld[y])
+                    {
+                        Color32 transparent = regionColourLut[0];
+                        for (int x = 0; x < width; x++)
+                            regionBuffer[destRow + x] = transparent;
+                        continue;
+                    }
+
+                    TravelMapTileData[] tileRow = renderTileRows[renderTileRowOffset[y]];
+                    byte localY = renderTileLocalY[y];
+                    for (int x = 0; x < width; x++)
+                    {
+                        int value = -1;
+                        if (renderColumnInWorld[x])
+                        {
+                            TravelMapTileData tile = tileRow[renderTileColumnOffset[x]];
+                            int rawPolitic = tile.HasPolitic ? tile.Politic[renderTileLocalX[x], localY] : 0;
+                            value = rawPolitic == 0 ? MapsFile.OceanRegionIndex : rawPolitic - 128;
+                        }
+
+                        if (value == MapsFile.OceanRegionIndex)
+                            value = -1;
+                        else if (value == actualPolitic)
+                            value = -1;
+                        else if (value >= 0)
+                            value %= 10;
+                        else
+                            value = -1;
+
+                        regionBuffer[destRow + x] = regionColourLut[value + 1];
+                    }
                 }
             }
 
@@ -1534,6 +1952,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         DFPosition identifyPosition;
         bool hasIdentifyPosition;
+        bool identifyCrosshairDrawn;
+        int identifyDrawnScreenX;
+        int identifyDrawnScreenY;
 
         protected virtual void UpdateCrosshair()
         {
@@ -1556,6 +1977,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected virtual void RefreshIdentifyCrosshair()
         {
             if (!hasIdentifyPosition)
+                return;
+
+            int screenX = Mathf.FloorToInt((identifyPosition.X - MapOriginX) / mapScale);
+            int screenY = Mathf.FloorToInt((identifyPosition.Y - MapOriginY) / mapScale);
+            bool onScreen = screenX >= 0 && screenX < travelMapWidth && screenY >= 0 && screenY < mapViewHeight;
+            if (onScreen && identifyCrosshairDrawn && screenX == identifyDrawnScreenX && screenY == identifyDrawnScreenY)
+                return;
+            if (!onScreen && !identifyCrosshairDrawn)
                 return;
 
             DrawIdentifyCrosshair(identifyPosition.X, identifyPosition.Y, false);
@@ -1602,6 +2031,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             identifyTexture.SetPixels32(identifyPixelBuffer);
             identifyTexture.Apply(false);
             identifyOverlayPanel.BackgroundTexture = identifyTexture;
+            identifyCrosshairDrawn = screenX >= 0 && screenX < width && screenY >= 0 && screenY < height;
+            identifyDrawnScreenX = screenX;
+            identifyDrawnScreenY = screenY;
         }
 
         #endregion
@@ -1831,13 +2263,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 return;
 
             locationSummary = summary;
-            int tileX = summary.TileIndex % MapsFile.TileX;
-            int tileY = summary.TileIndex / MapsFile.TileX;
-            mouseRegion = GetTileData(tileX, tileY).Region;
-
-            if (locationSummary.MapIndex < 0 ||
-                mouseRegion.MapNames == null ||
-                locationSummary.MapIndex >= mouseRegion.MapNames.Length)
+            // Keep the old fallback-search semantics: a hovered location's tile wins
+            // over the cursor's tile without deserializing its merged region here.
+            mouseRegionTileX = summary.TileIndex % MapsFile.TileX;
+            mouseRegionTileY = summary.TileIndex / MapsFile.TileX;
+            if (!HasLocationName(locationSummary))
                 return;
 
             int colorIndex = GetPixelColorIndex(locationSummary.LocationType);
@@ -1863,11 +2293,29 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             int y = (int)coordinates.y;
             if (x < 0 || y < 0 || x >= MapsFile.WorldWidth || y >= MapsFile.WorldHeight)
             {
-                mouseRegion = TravelMapTileData.Empty(0, 0).Region;
+                mouseRegionTileX = -1;
+                mouseRegionTileY = -1;
+                mouseRegion = CreateEmptyRegion();
                 return;
             }
 
-            mouseRegion = GetTileData(x / MapsFile.TileDim, y / MapsFile.TileDim).Region;
+            // Track the hovered tile without loading merged location JSON.
+            // Region tiles are loaded lazily only if search needs this fallback.
+            mouseRegionTileX = x / MapsFile.TileDim;
+            mouseRegionTileY = y / MapsFile.TileDim;
+        }
+
+        protected virtual bool HasLocationName(MapSummary summary)
+        {
+            if (summary.MapIndex < 0)
+                return false;
+            if (!string.IsNullOrEmpty(summary.Name))
+                return true;
+
+            int tileX = summary.TileIndex % MapsFile.TileX;
+            int tileY = summary.TileIndex / MapsFile.TileX;
+            DFRegion region = GetRegionForTile(tileX, tileY);
+            return region.MapNames != null && summary.MapIndex < region.MapNames.Length;
         }
 
         // Check if mouse over a region
@@ -1900,7 +2348,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 int y = (int)(coordinates.y);
                 int region = GetPoliticValue(x, y, true);
                 string regionName = region >= 0 && region < WorldData.WorldSetting.RegionNames.Length ? GetRegionName(region) : string.Empty;
-                regionLabel.Text = string.Format("{0} : {1}", regionName, GetLocationNameInCurrentRegion(locationSummary.MapIndex, true));
+                SetRegionLabelText(string.Format("{0} : {1}", regionName, GetLocationNameInCurrentRegion(locationSummary.MapIndex, true)));
             }
             // else if (MouseOverOtherRegion)
             //     regionLabel.Text = string.Format(TextManager.Instance.GetLocalizedText("switchToRegion"), GetRegionName(mouseOverRegion));
@@ -1912,14 +2360,23 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
                 if (DaggerfallUnity.Settings.WorldMapShowCoordinates)
                 {
-                    regionLabel.Text = string.Format("{0}, {1}", x, y);
+                    SetRegionLabelText(string.Format("{0}, {1}", x, y));
                 }
                 else
                 {
                     int region = GetPoliticValue(x, y, true);
-                    regionLabel.Text = region >= 0 && region < WorldData.WorldSetting.RegionNames.Length ? GetRegionName(region) : string.Empty;
+                    SetRegionLabelText(region >= 0 && region < WorldData.WorldSetting.RegionNames.Length ? GetRegionName(region) : string.Empty);
                 }
             }
+        }
+
+        protected virtual void SetRegionLabelText(string text)
+        {
+            if (text == lastRegionLabelText)
+                return;
+
+            lastRegionLabelText = text;
+            regionLabel.Text = text;
         }
 
         // Closes windows based on context
@@ -2298,9 +2755,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             else
             {
+                // The global index already carries the canonical/generated name.
+                if (!string.IsNullOrEmpty(locationSummary.Name))
+                {
+                    lastQueryLocationName = locationSummary.Name;
+                    lastQueryLocationIndex = locationIndex;
+                    lastQueryLocationTile = locationSummary.TileIndex;
+                    return lastQueryLocationName;
+                }
+
                 int tileX = locationSummary.TileIndex % MapsFile.TileX;
                 int tileY = locationSummary.TileIndex / MapsFile.TileX;
-                DFRegion region = GetTileData(tileX, tileY).Region;
+                DFRegion region = GetRegionForTile(tileX, tileY);
                 if (region.MapNames != null && locationSummary.MapIndex >= 0 && locationSummary.MapIndex < region.MapNames.Length)
                 {
                     lastQueryLocationName = region.MapNames[locationSummary.MapIndex];
@@ -2364,46 +2830,124 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected virtual void SetupTravelMap()
         {
             selectedRegion = GetPlayerRegion();
-            mouseRegion = GetTileData(mapCenter.X / MapsFile.TileDim, mapCenter.Y / MapsFile.TileDim).Region;
+            mouseRegionTileX = mapCenter.X / MapsFile.TileDim;
+            mouseRegionTileY = mapCenter.Y / MapsFile.TileDim;
             RenderMapIfDirty();
             NativePanel.BackgroundTexture = overworldTexture;
             NativePanel.BackgroundTextureLayout = BackgroundLayout.StretchToFill;
+        }
+
+        static readonly Color32[] elevationColours = CreateElevationColours();
+
+        static Color32[] CreateElevationColours()
+        {
+            Color32[] colours = new Color32[258];
+            colours[0] = new Color32(243, 239, 44, 255);   // border (-2)
+            colours[1] = new Color32(40, 71, 166, 255);    // ocean (-1)
+            for (int i = 0; i < 256; i++)
+                colours[i + 2] = new Color32((byte)(i / 2), (byte)(128 + (i / 2)), (byte)(i / 4), 255);
+            return colours;
         }
 
         protected virtual void RenderBaseMap()
         {
             int width = travelMapWidth;
             int height = mapViewHeight;
-            int originX = MapOriginX;
-            int originY = MapOriginY;
             bool useBorders = DaggerfallUnity.Settings.WorldMapShowBorders;
             int actualPolitic = useBorders ? GetPlayerRegion() : -1;
+            PrepareRenderSamples();
 
             // First pass: terrain and a screen-space region map.
-            for (int y = 0; y < height; y++)
+            if (renderSamplesOverview)
             {
-                int worldY = originY + (int)(y * mapScale);
-                for (int x = 0; x < width; x++)
+                for (int y = 0; y < height; y++)
                 {
-                    int worldX = originX + (int)(x * mapScale);
-                    int index = y * width + x;
-                    int terrain;
+                    int destRow = (height - 1 - y) * width;
+                    int indexRow = y * width;
+                    int overviewRow = renderOverviewRowOffset[y];
+                    bool rowInWorld = renderRowInWorld[y];
 
-                    if (worldX < 0 || worldY < 0 || worldX >= MapsFile.WorldWidth || worldY >= MapsFile.WorldHeight)
+                    for (int x = 0; x < width; x++)
                     {
-                        terrain = -1;
-                        borderLandBuffer[index] = false;
-                        borderRegionBuffer[index] = -1;
+                        int index = indexRow + x;
+                        int terrain;
+                        if (!rowInWorld || !renderColumnInWorld[x])
+                        {
+                            terrain = -1;
+                            borderLandBuffer[index] = false;
+                            borderRegionBuffer[index] = -1;
+                        }
+                        else
+                        {
+                            int sample = overviewRow + renderOverviewColumnX[x];
+                            int value = overviewHeightPixels[sample].g;
+                            terrain = value < 3 ? -1 : value;
+                            borderLandBuffer[index] = value > 3;
+                            if (useBorders)
+                            {
+                                int rawPolitic = DecodePoliticColour(overviewPoliticPixels[sample]);
+                                borderRegionBuffer[index] = rawPolitic == 0 ? MapsFile.OceanRegionIndex : rawPolitic - 128;
+                            }
+                            else
+                            {
+                                borderRegionBuffer[index] = -1;
+                            }
+                        }
+
+                        dynamicTravelMap[destRow + x] = elevationColours[terrain + 2];
                     }
-                    else
+                }
+            }
+            else
+            {
+                for (int y = 0; y < height; y++)
+                {
+                    int destRow = (height - 1 - y) * width;
+                    int indexRow = y * width;
+                    if (!renderRowInWorld[y])
                     {
-                        int value = GetHeightValue(worldX, worldY);
-                        terrain = value < 3 ? -1 : value;
-                        borderLandBuffer[index] = value > 3;
-                        borderRegionBuffer[index] = useBorders ? GetPoliticValue(worldX, worldY, true) : -1;
+                        for (int x = 0; x < width; x++)
+                        {
+                            int index = indexRow + x;
+                            borderLandBuffer[index] = false;
+                            borderRegionBuffer[index] = -1;
+                            dynamicTravelMap[destRow + x] = elevationColours[1];
+                        }
+                        continue;
                     }
 
-                    dynamicTravelMap[(height - 1 - y) * width + x] = GetElevationColour(terrain);
+                    TravelMapTileData[] tileRow = renderTileRows[renderTileRowOffset[y]];
+                    byte localY = renderTileLocalY[y];
+                    for (int x = 0; x < width; x++)
+                    {
+                        int index = indexRow + x;
+                        int terrain;
+                        if (!renderColumnInWorld[x])
+                        {
+                            terrain = -1;
+                            borderLandBuffer[index] = false;
+                            borderRegionBuffer[index] = -1;
+                        }
+                        else
+                        {
+                            TravelMapTileData tile = tileRow[renderTileColumnOffset[x]];
+                            byte localX = renderTileLocalX[x];
+                            int value = tile.HasHeight ? tile.Height[localX, localY] : 0;
+                            terrain = value < 3 ? -1 : value;
+                            borderLandBuffer[index] = value > 3;
+                            if (useBorders)
+                            {
+                                int rawPolitic = tile.HasPolitic ? tile.Politic[localX, localY] : 0;
+                                borderRegionBuffer[index] = rawPolitic == 0 ? MapsFile.OceanRegionIndex : rawPolitic - 128;
+                            }
+                            else
+                            {
+                                borderRegionBuffer[index] = -1;
+                            }
+                        }
+
+                        dynamicTravelMap[destRow + x] = elevationColours[terrain + 2];
+                    }
                 }
             }
 
@@ -2447,7 +2991,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         }
 
                         if (border)
-                            dynamicTravelMap[(height - 1 - y) * width + x] = GetElevationColour(-2);
+                            dynamicTravelMap[(height - 1 - y) * width + x] = elevationColours[0];
                     }
                 }
             }
@@ -2463,24 +3007,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         public static Color32 GetElevationColour(int index)
         {
-            Color32 colour = new Color32();
+            if (index >= -2 && index <= 255)
+                return elevationColours[index + 2];
 
-            switch (index)
-            {
-                case -1:
-                    colour = new Color32(40, 71, 166, 255);
-                    break;
-
-                case -2:
-                    colour = new Color32(243, 239, 44, 255);
-                    break;
-
-                default:
-                    colour = new Color32((byte)(index / 2), (byte)(128 + (index / 2)), (byte)(index / 4), 255);
-                    break;
-            }
-
-            return colour;
+            return new Color32((byte)(index / 2), (byte)(128 + (index / 2)), (byte)(index / 4), 255);
         }
 
         #endregion
@@ -2652,7 +3182,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         public int[,] Politic;
         public int[,] Climate;
         public byte[,] Height;
-        public DFRegion Region;
         public bool HasPolitic;
         public bool HasClimate;
         public bool HasHeight;
@@ -2667,15 +3196,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 Politic = new int[MapsFile.TileDim, MapsFile.TileDim],
                 Climate = new int[MapsFile.TileDim, MapsFile.TileDim],
                 Height = new byte[MapsFile.TileDim, MapsFile.TileDim],
-                Region = new DFRegion
-                {
-                    Name = string.Empty,
-                    LocationCount = 0,
-                    MapNames = new string[0],
-                    MapTable = new DFRegion.RegionMapTable[0],
-                    MapIdLookup = new Dictionary<ulong, int>(),
-                    MapNameLookup = new Dictionary<string, int>(),
-                },
             };
         }
     }

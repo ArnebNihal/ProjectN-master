@@ -354,6 +354,13 @@ namespace DaggerfallConnect.Arena2
 
         public static Dictionary<ulong, MapSummary> LoadGeneratedIndex(string mapsPath)
         {
+            bool loaded;
+            return LoadGeneratedIndex(mapsPath, out loaded);
+        }
+
+        public static Dictionary<ulong, MapSummary> LoadGeneratedIndex(string mapsPath, out bool loaded)
+        {
+            loaded = false;
             Dictionary<ulong, MapSummary> result = new Dictionary<ulong, MapSummary>();
             string indexPath = Path.Combine(mapsPath, "GeneratedLocations", "mapDictOld.json");
             if (!Arena2Overlay.FileExists(indexPath))
@@ -369,11 +376,12 @@ namespace DaggerfallConnect.Arena2
                         if (ulong.TryParse(pair.Key, out id))
                             result[id] = pair.Value;
                     }
+                    loaded = true;
                 }
             }
             catch
             {
-                // Ignore invalid index; travel map falls back to WorldMaps.mapDict.
+                // Ignore invalid index; travel map falls back to merged tile data.
             }
             return result;
         }
