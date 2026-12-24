@@ -76,13 +76,20 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         protected DFBitmap regionPickerBitmap;
         protected Color32[] dynamicTravelMap;
-        protected int[] borderRegionBuffer;
+        protected int[] borderGroupBuffer;
         protected bool[] borderLandBuffer;
+        protected int[] provinceGroupByRegion;
         protected const int travelMapWidth = 320;
         protected const int travelMapHeight = 200;
         protected const int mapViewHeight = 200;
         protected const int tileCacheCapacity = 320;
         protected const int regionTileCacheCapacity = 16;
+        // At this zoom individual regions are too small to read as borders, so
+        // the border pass groups them by province instead.
+        protected const float provinceBorderScale = 12f;
+        protected const int mapLabelPoolSize = 256;
+        protected const float mapLabelRegionScale = 0.7f;
+        protected const float mapLabelProvinceScale = 0.9f;
         protected const int detailTileColumnsCapacity = 32;
         protected const int detailTileRowsCapacity = 24;
         protected DFRegion mouseRegion;
@@ -196,9 +203,29 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected Panel climatePanel;
         protected Panel playerRegionOverlayPanel;
         protected Panel identifyOverlayPanel;
+        protected Panel mapLabelsPanel;
 
         protected TextLabel regionLabel;
         protected string lastRegionLabelText;
+
+        protected TextLabel[] mapLabelPool;
+        protected int[] mapLabelVisited;
+        protected int[] mapLabelQueue;
+        protected int[] mapLabelBestComponent;
+        protected Rect[] mapLabelPlacedRects;
+        protected struct MapLabelComponent
+        {
+            public int Group;
+            public int Area;
+            public int SumX;
+            public int SumY;
+            public int MinX;
+            public int MaxX;
+            public int MinY;
+            public int MaxY;
+        }
+        protected readonly List<MapLabelComponent> mapLabelComponents = new List<MapLabelComponent>();
+        protected readonly List<int> mapLabelCandidates = new List<int>();
 
         protected Texture2D overworldTexture;
         protected Texture2D identifyTexture;
@@ -435,6 +462,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // Current region overlay panel
             playerRegionOverlayPanel = DaggerfallUI.AddPanel(playerRegionOverlayPanelRect, NativePanel);
             playerRegionOverlayPanel.Enabled = false;
+
+            // Region/province name labels shown when all structure filters are off.
+            SetupMapLabels();
 
             // Overlay for the region panel
             identifyOverlayPanel = DaggerfallUI.AddPanel(regionTextureOverlayPanelRect, NativePanel);
@@ -745,8 +775,23 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             overworldTexture = new Texture2D(travelMapWidth, travelMapHeight, TextureFormat.ARGB32, false);
             overworldTexture.filterMode = FilterMode.Point;
             dynamicTravelMap = new Color32[pixelCount];
-            borderRegionBuffer = new int[pixelCount];
+            borderGroupBuffer = new int[pixelCount];
             borderLandBuffer = new bool[pixelCount];
+        }
+
+        protected virtual void SetupMapLabels()
+        {
+            mapLabelsPanel = DaggerfallUI.AddPanel(regionTextureOverlayPanelRect, NativePanel);
+            mapLabelsPanel.Enabled = false;
+            mapLabelPool = new TextLabel[mapLabelPoolSize];
+            for (int i = 0; i < mapLabelPool.Length; i++)
+            {
+                TextLabel label = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, Vector2.zero, string.Empty, mapLabelsPanel);
+                label.HorizontalAlignment = HorizontalAlignment.None;
+                label.VerticalAlignment = VerticalAlignment.None;
+                label.Enabled = false;
+                mapLabelPool[i] = label;
+            }
         }
 
         // Kept as a compatibility hook for existing call sites. The map now renders
@@ -770,6 +815,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             mapDirty = false;
             ClampMapCenter();
             RenderBaseMap();
+            UpdateMapLabels();
             UpdateRegionAreaTexture();
             UpdateClimateAreaTexture();
             UpdateMapLocationDotsTexture();
@@ -795,6 +841,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 float threshold = Mathf.Clamp(DaggerfallUnity.Settings.WorldMapDetailThreshold, 0.25f, 4f);
                 return overviewAvailable && mapScale >= threshold;
             }
+        }
+
+        protected virtual bool UseProvinceBorders
+        {
+            get { return mapScale >= provinceBorderScale; }
+        }
+
+        protected virtual bool ShowMapRegionLabels
+        {
+            get { return filterDungeons && filterTemples && filterHomes && filterTowns; }
         }
 
         protected virtual Rect MapInputRect
@@ -2379,6 +2435,318 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             regionLabel.Text = text;
         }
 
+        protected virtual string GetProvinceLabelName(int provinceGroup)
+        {
+            switch ((ProvinceNames)provinceGroup)
+            {
+                case ProvinceNames.Unused: return "Unknown";
+                case ProvinceNames.HighRock: return "High Rock";
+                case ProvinceNames.Hammerfell: return "Hammerfell";
+                case ProvinceNames.Skyrim: return "Skyrim";
+                case ProvinceNames.Morrowind: return "Morrowind";
+                case ProvinceNames.Sumurset: return "Summerset";
+                case ProvinceNames.Valenwood: return "Valenwood";
+                case ProvinceNames.Elsweyr: return "Elsweyr";
+                case ProvinceNames.BlackMarsh: return "Black Marsh";
+                case ProvinceNames.Cyrodiil: return "Cyrodiil";
+                default: return string.Empty;
+            }
+        }
+
+        protected bool IsMapLabelGroup(int group, bool provinceMode)
+        {
+            if (group < 0)
+                return false;
+
+            if (provinceMode)
+                return GetProvinceLabelName(group).Length > 0;
+
+            return group != MapsFile.OceanRegionIndex &&
+                   WorldData.WorldSetting != null &&
+                   WorldData.WorldSetting.RegionNames != null &&
+                   group < WorldData.WorldSetting.RegionNames.Length;
+        }
+
+        protected virtual void EnsureMapLabelResources()
+        {
+            int pixelCount = travelMapWidth * mapViewHeight;
+            if (mapLabelVisited == null)
+                mapLabelVisited = new int[pixelCount];
+            if (mapLabelQueue == null)
+                mapLabelQueue = new int[pixelCount];
+            if (mapLabelPlacedRects == null)
+                mapLabelPlacedRects = new Rect[mapLabelPoolSize];
+            if (mapLabelBestComponent == null)
+            {
+                int regionCount = WorldData.WorldSetting != null && WorldData.WorldSetting.RegionNames != null
+                    ? WorldData.WorldSetting.RegionNames.Length
+                    : 0;
+                mapLabelBestComponent = new int[Mathf.Max(regionCount, MapsFile.OceanRegionIndex + 1)];
+            }
+        }
+
+        // Centered region/province names are shown when all structure filters are
+        // off. Each group is labelled in its largest visible land component; labels
+        // are shifted inside their component to avoid collisions, and names that
+        // cannot fit anywhere on the map without overlapping are skipped.
+        protected virtual void UpdateMapLabels()
+        {
+            if (mapLabelsPanel == null || mapLabelPool == null)
+                return;
+
+            bool showLabels = ShowMapRegionLabels;
+            mapLabelsPanel.Enabled = showLabels;
+            if (!showLabels)
+                return;
+
+            EnsureMapLabelResources();
+
+            int width = travelMapWidth;
+            int height = mapViewHeight;
+            bool provinceMode = UseProvinceBorders;
+
+            Array.Clear(mapLabelVisited, 0, mapLabelVisited.Length);
+            mapLabelComponents.Clear();
+
+            // Find 4-connected land components of each visible label group.
+            for (int y = 0; y < height; y++)
+            {
+                int row = y * width;
+                for (int x = 0; x < width; x++)
+                {
+                    int start = row + x;
+                    if (!borderLandBuffer[start] || mapLabelVisited[start] != 0)
+                        continue;
+
+                    int group = borderGroupBuffer[start];
+                    if (!IsMapLabelGroup(group, provinceMode))
+                        continue;
+
+                    int componentId = mapLabelComponents.Count;
+                    int head = 0;
+                    int tail = 0;
+                    mapLabelQueue[tail++] = start;
+                    mapLabelVisited[start] = componentId + 1;
+
+                    int area = 0;
+                    int sumX = 0;
+                    int sumY = 0;
+                    int minX = width;
+                    int maxX = -1;
+                    int minY = height;
+                    int maxY = -1;
+
+                    while (head < tail)
+                    {
+                        int index = mapLabelQueue[head++];
+                        int cy = index / width;
+                        int cx = index - cy * width;
+
+                        area++;
+                        sumX += cx;
+                        sumY += cy;
+                        if (cx < minX) minX = cx;
+                        if (cx > maxX) maxX = cx;
+                        if (cy < minY) minY = cy;
+                        if (cy > maxY) maxY = cy;
+
+                        if (cx > 0)
+                        {
+                            int n = index - 1;
+                            if (mapLabelVisited[n] == 0 && borderLandBuffer[n] && borderGroupBuffer[n] == group)
+                            {
+                                mapLabelVisited[n] = componentId + 1;
+                                mapLabelQueue[tail++] = n;
+                            }
+                        }
+                        if (cx + 1 < width)
+                        {
+                            int n = index + 1;
+                            if (mapLabelVisited[n] == 0 && borderLandBuffer[n] && borderGroupBuffer[n] == group)
+                            {
+                                mapLabelVisited[n] = componentId + 1;
+                                mapLabelQueue[tail++] = n;
+                            }
+                        }
+                        if (cy > 0)
+                        {
+                            int n = index - width;
+                            if (mapLabelVisited[n] == 0 && borderLandBuffer[n] && borderGroupBuffer[n] == group)
+                            {
+                                mapLabelVisited[n] = componentId + 1;
+                                mapLabelQueue[tail++] = n;
+                            }
+                        }
+                        if (cy + 1 < height)
+                        {
+                            int n = index + width;
+                            if (mapLabelVisited[n] == 0 && borderLandBuffer[n] && borderGroupBuffer[n] == group)
+                            {
+                                mapLabelVisited[n] = componentId + 1;
+                                mapLabelQueue[tail++] = n;
+                            }
+                        }
+                    }
+
+                    mapLabelComponents.Add(new MapLabelComponent
+                    {
+                        Group = group,
+                        Area = area,
+                        SumX = sumX,
+                        SumY = sumY,
+                        MinX = minX,
+                        MaxX = maxX,
+                        MinY = minY,
+                        MaxY = maxY,
+                    });
+                }
+            }
+
+            // Pick the largest visible component for each group.
+            for (int i = 0; i < mapLabelBestComponent.Length; i++)
+                mapLabelBestComponent[i] = -1;
+            for (int i = 0; i < mapLabelComponents.Count; i++)
+            {
+                MapLabelComponent comp = mapLabelComponents[i];
+                if (comp.Group < 0 || comp.Group >= mapLabelBestComponent.Length)
+                    continue;
+
+                int best = mapLabelBestComponent[comp.Group];
+                if (best < 0 || comp.Area > mapLabelComponents[best].Area)
+                    mapLabelBestComponent[comp.Group] = i;
+            }
+
+            // Place larger regions/provinces first.
+            mapLabelCandidates.Clear();
+            for (int i = 0; i < mapLabelBestComponent.Length; i++)
+            {
+                int component = mapLabelBestComponent[i];
+                if (component < 0)
+                    continue;
+
+                int area = mapLabelComponents[component].Area;
+                int pos = mapLabelCandidates.Count;
+                while (pos > 0 && mapLabelComponents[mapLabelCandidates[pos - 1]].Area < area)
+                    pos--;
+                mapLabelCandidates.Insert(pos, component);
+            }
+
+            int used = 0;
+            float textScale = provinceMode ? mapLabelProvinceScale : mapLabelRegionScale;
+            int mapLeft = 2;
+            int mapRight = width - 2;
+            int mapTop = 10;
+            int mapBottom = height - 28;
+            for (int i = 0; i < mapLabelCandidates.Count && used < mapLabelPoolSize; i++)
+            {
+                int componentId = mapLabelCandidates[i];
+                MapLabelComponent comp = mapLabelComponents[componentId];
+                string name = provinceMode ? GetProvinceLabelName(comp.Group) : GetRegionName(comp.Group);
+                if (string.IsNullOrEmpty(name))
+                    continue;
+
+                TextLabel label = mapLabelPool[used];
+                label.TextScale = textScale;
+                label.Text = name;
+                int labelWidth = label.TextWidth;
+                int labelHeight = label.TextHeight;
+                if (labelWidth <= 0 || labelHeight <= 0)
+                    continue;
+                if (labelWidth > mapRight - mapLeft || labelHeight > mapBottom - mapTop)
+                    continue;
+
+                // Anchor at the centroid, or the nearest pixel of this component if
+                // the centroid falls outside a concave or clipped shape.
+                float centroidX = comp.SumX / (float)comp.Area + 0.5f;
+                float centroidY = comp.SumY / (float)comp.Area + 0.5f;
+                float targetX = centroidX;
+                float targetY = centroidY;
+                int anchorX = Mathf.Clamp(Mathf.FloorToInt(centroidX), comp.MinX, comp.MaxX);
+                int anchorY = Mathf.Clamp(Mathf.FloorToInt(centroidY), comp.MinY, comp.MaxY);
+                if (mapLabelVisited[anchorY * width + anchorX] != componentId + 1)
+                {
+                    float bestDistance = float.MaxValue;
+                    for (int y = comp.MinY; y <= comp.MaxY; y++)
+                    {
+                        int row = y * width;
+                        for (int x = comp.MinX; x <= comp.MaxX; x++)
+                        {
+                            if (mapLabelVisited[row + x] != componentId + 1)
+                                continue;
+
+                            float dx = x + 0.5f - centroidX;
+                            float dy = y + 0.5f - centroidY;
+                            float distance = dx * dx + dy * dy;
+                            if (distance < bestDistance)
+                            {
+                                bestDistance = distance;
+                                targetX = x + 0.5f;
+                                targetY = y + 0.5f;
+                            }
+                        }
+                    }
+                }
+
+                float halfW = labelWidth * 0.5f;
+                float halfH = labelHeight * 0.5f;
+
+                // Prefer positions inside the component bounding box; if the label is
+                // larger than the component, fall back to its centre.
+                bool fitsX = labelWidth <= comp.MaxX - comp.MinX + 1;
+                bool fitsY = labelHeight <= comp.MaxY - comp.MinY + 1;
+                float centerX = fitsX ? Mathf.Clamp(targetX, comp.MinX + halfW, comp.MaxX + 1 - halfW) : targetX;
+                float centerY = fitsY ? Mathf.Clamp(targetY, comp.MinY + halfH, comp.MaxY + 1 - halfH) : targetY;
+                float leftX = fitsX ? comp.MinX + halfW : centerX;
+                float rightX = fitsX ? comp.MaxX + 1 - halfW : centerX;
+                float topY = fitsY ? comp.MinY + halfH : centerY;
+                float bottomY = fitsY ? comp.MaxY + 1 - halfH : centerY;
+
+                int placedX = -1;
+                int placedY = -1;
+                // Try centre, then top/bottom and left/right edges to separate crowded
+                // names (important for High Rock/Hammerfell at world zoom).
+                for (int yi = 0; yi < 3 && placedX < 0; yi++)
+                {
+                    float cy = yi == 0 ? centerY : (yi == 1 ? topY : bottomY);
+                    for (int xi = 0; xi < 3; xi++)
+                    {
+                        float cx = xi == 0 ? centerX : (xi == 1 ? leftX : rightX);
+                        int candidateX = Mathf.Clamp(Mathf.RoundToInt(cx - halfW), mapLeft, mapRight - labelWidth);
+                        int candidateY = Mathf.Clamp(Mathf.RoundToInt(cy - halfH), mapTop, mapBottom - labelHeight);
+                        Rect padded = new Rect(candidateX - 2, candidateY - 2, labelWidth + 4, labelHeight + 4);
+                        bool collides = false;
+                        for (int j = 0; j < used; j++)
+                        {
+                            if (mapLabelPlacedRects[j].Overlaps(padded))
+                            {
+                                collides = true;
+                                break;
+                            }
+                        }
+                        if (collides)
+                            continue;
+
+                        placedX = candidateX;
+                        placedY = candidateY;
+                        mapLabelPlacedRects[used] = padded;
+                        break;
+                    }
+                }
+                if (placedX < 0)
+                    continue;
+
+                label.Position = new Vector2(placedX, placedY);
+                label.Enabled = true;
+                used++;
+            }
+
+            for (int i = used; i < mapLabelPoolSize; i++)
+            {
+                if (mapLabelPool[i].Enabled)
+                    mapLabelPool[i].Enabled = false;
+            }
+        }
+
         // Closes windows based on context
         public void CloseTravelWindows(bool forceClose = false)
         {
@@ -2709,6 +3077,58 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             return region;
         }
 
+        // Builds a region -> province group lookup. Group 0 is the fallback for
+        // regions without province metadata (the current placeholder regions).
+        // Populated province arrays fill in automatically as world metadata grows.
+        protected virtual void EnsureProvinceGroupLookup()
+        {
+            if (provinceGroupByRegion != null)
+                return;
+
+            int regionCount = WorldData.WorldSetting != null && WorldData.WorldSetting.RegionNames != null
+                ? WorldData.WorldSetting.RegionNames.Length
+                : 0;
+            provinceGroupByRegion = new int[Mathf.Max(regionCount, MapsFile.OceanRegionIndex + 1)];
+
+            int[][] provinces = WorldData.WorldSetting != null ? WorldData.WorldSetting.regionInProvince : null;
+            if (provinces == null)
+                return;
+
+            // Province index 0 is the unused slot; every populated province is a
+            // distinct group index and all unassigned regions share group 0.
+            for (int province = 1; province < provinces.Length; province++)
+            {
+                int[] regions = provinces[province];
+                if (regions == null)
+                    continue;
+
+                for (int i = 0; i < regions.Length; i++)
+                {
+                    int region = regions[i];
+                    if (region >= 0 && region < provinceGroupByRegion.Length)
+                        provinceGroupByRegion[region] = province;
+                }
+            }
+        }
+
+        protected int GetProvinceGroup(int region)
+        {
+            if (region < 0)
+                return -1;
+
+            EnsureProvinceGroupLookup();
+            return region < provinceGroupByRegion.Length ? provinceGroupByRegion[region] : 0;
+        }
+
+        static int BorderGroupKey(int group, int playerGroup)
+        {
+            if (group == playerGroup)
+                return int.MinValue;              // never paint inside the player's region/province
+            if (group == MapsFile.OceanRegionIndex)
+                return int.MaxValue;              // unclaimed land always owns region-mode borders
+            return group;
+        }
+
         // Gets name of region
         protected string GetRegionName(int region)
         {
@@ -2854,10 +3274,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             int width = travelMapWidth;
             int height = mapViewHeight;
             bool useBorders = DaggerfallUnity.Settings.WorldMapShowBorders;
-            int actualPolitic = useBorders ? GetPlayerRegion() : -1;
+            bool showLabels = ShowMapRegionLabels;
+            bool needBorderData = useBorders || showLabels;
+            bool useProvinceBorders = UseProvinceBorders;
+            int playerRegion = useBorders ? GetPlayerRegion() : -1;
+            int playerBorderGroup = playerRegion < 0 ? -1 : (useProvinceBorders ? GetProvinceGroup(playerRegion) : playerRegion);
             PrepareRenderSamples();
 
-            // First pass: terrain and a screen-space region map.
+            // First pass: terrain and a screen-space region/province group map.
             if (renderSamplesOverview)
             {
                 for (int y = 0; y < height; y++)
@@ -2874,23 +3298,23 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         if (!rowInWorld || !renderColumnInWorld[x])
                         {
                             terrain = -1;
-                            borderLandBuffer[index] = false;
-                            borderRegionBuffer[index] = -1;
+                            if (needBorderData)
+                            {
+                                borderLandBuffer[index] = false;
+                                borderGroupBuffer[index] = -1;
+                            }
                         }
                         else
                         {
                             int sample = overviewRow + renderOverviewColumnX[x];
                             int value = overviewHeightPixels[sample].g;
                             terrain = value < 3 ? -1 : value;
-                            borderLandBuffer[index] = value > 3;
-                            if (useBorders)
+                            if (needBorderData)
                             {
+                                borderLandBuffer[index] = value > 3;
                                 int rawPolitic = DecodePoliticColour(overviewPoliticPixels[sample]);
-                                borderRegionBuffer[index] = rawPolitic == 0 ? MapsFile.OceanRegionIndex : rawPolitic - 128;
-                            }
-                            else
-                            {
-                                borderRegionBuffer[index] = -1;
+                                int group = rawPolitic == 0 ? MapsFile.OceanRegionIndex : rawPolitic - 128;
+                                borderGroupBuffer[index] = useProvinceBorders ? GetProvinceGroup(group) : group;
                             }
                         }
 
@@ -2908,9 +3332,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     {
                         for (int x = 0; x < width; x++)
                         {
-                            int index = indexRow + x;
-                            borderLandBuffer[index] = false;
-                            borderRegionBuffer[index] = -1;
+                            if (needBorderData)
+                            {
+                                int index = indexRow + x;
+                                borderLandBuffer[index] = false;
+                                borderGroupBuffer[index] = -1;
+                            }
                             dynamicTravelMap[destRow + x] = elevationColours[1];
                         }
                         continue;
@@ -2925,8 +3352,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         if (!renderColumnInWorld[x])
                         {
                             terrain = -1;
-                            borderLandBuffer[index] = false;
-                            borderRegionBuffer[index] = -1;
+                            if (needBorderData)
+                            {
+                                borderLandBuffer[index] = false;
+                                borderGroupBuffer[index] = -1;
+                            }
                         }
                         else
                         {
@@ -2934,15 +3364,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                             byte localX = renderTileLocalX[x];
                             int value = tile.HasHeight ? tile.Height[localX, localY] : 0;
                             terrain = value < 3 ? -1 : value;
-                            borderLandBuffer[index] = value > 3;
-                            if (useBorders)
+                            if (needBorderData)
                             {
+                                borderLandBuffer[index] = value > 3;
                                 int rawPolitic = tile.HasPolitic ? tile.Politic[localX, localY] : 0;
-                                borderRegionBuffer[index] = rawPolitic == 0 ? MapsFile.OceanRegionIndex : rawPolitic - 128;
-                            }
-                            else
-                            {
-                                borderRegionBuffer[index] = -1;
+                                int group = rawPolitic == 0 ? MapsFile.OceanRegionIndex : rawPolitic - 128;
+                                borderGroupBuffer[index] = useProvinceBorders ? GetProvinceGroup(group) : group;
                             }
                         }
 
@@ -2951,47 +3378,57 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 }
             }
 
-            // Second pass: mark a pixel as border when any adjacent screen
-            // pixel belongs to another region. This avoids the gaps produced by
-            // sampling a fixed world-space border mask at different zooms.
+            // Second pass: thin, one-sided borders. Every screen-space boundary
+            // side between 4-adjacent land pixels is painted once, in the endpoint
+            // with the higher ownership key. This halves thickness and avoids the
+            // gaps produced by sampling a fixed world-space border mask.
             if (useBorders)
             {
                 for (int y = 0; y < height; y++)
                 {
+                    int indexRow = y * width;
+                    int destRow = (height - 1 - y) * width;
                     for (int x = 0; x < width; x++)
                     {
-                        int index = y * width + x;
-                        int region = borderRegionBuffer[index];
-                        if (!borderLandBuffer[index] || region == -1 || region == actualPolitic)
+                        int index = indexRow + x;
+                        if (!borderLandBuffer[index])
                             continue;
 
-                        bool border = false;
-                        for (int oy = -1; oy <= 1 && !border; oy++)
+                        int group = borderGroupBuffer[index];
+                        if (group < 0)
+                            continue;
+
+                        int key = BorderGroupKey(group, playerBorderGroup);
+
+                        // Side to the right: (x, y) -- (x + 1, y)
+                        if (x + 1 < width)
                         {
-                            int ny = y + oy;
-                            if (ny < 0 || ny >= height)
-                                continue;
-
-                            for (int ox = -1; ox <= 1; ox++)
+                            int nindex = index + 1;
+                            if (borderLandBuffer[nindex])
                             {
-                                if (ox == 0 && oy == 0)
-                                    continue;
-
-                                int nx = x + ox;
-                                if (nx < 0 || nx >= width)
-                                    continue;
-
-                                int nindex = ny * width + nx;
-                                if (borderLandBuffer[nindex] && borderRegionBuffer[nindex] != region)
+                                int neighborGroup = borderGroupBuffer[nindex];
+                                if (neighborGroup >= 0 && neighborGroup != group)
                                 {
-                                    border = true;
-                                    break;
+                                    int ownerX = key > BorderGroupKey(neighborGroup, playerBorderGroup) ? x : x + 1;
+                                    dynamicTravelMap[destRow + ownerX] = elevationColours[0];
                                 }
                             }
                         }
 
-                        if (border)
-                            dynamicTravelMap[(height - 1 - y) * width + x] = elevationColours[0];
+                        // Side below: (x, y) -- (x, y + 1)
+                        if (y + 1 < height)
+                        {
+                            int nindex = index + width;
+                            if (borderLandBuffer[nindex])
+                            {
+                                int neighborGroup = borderGroupBuffer[nindex];
+                                if (neighborGroup >= 0 && neighborGroup != group)
+                                {
+                                    int ownerY = key > BorderGroupKey(neighborGroup, playerBorderGroup) ? y : y + 1;
+                                    dynamicTravelMap[(height - 1 - ownerY) * width + x] = elevationColours[0];
+                                }
+                            }
+                        }
                     }
                 }
             }
