@@ -12,6 +12,8 @@
 using System;
 using UnityEngine;
 using DaggerfallConnect;
+using DaggerfallConnect.Arena2;
+using DaggerfallConnect.Utility;
 using DaggerfallWorkshop.Game;
 
 namespace DaggerfallWorkshop.Utility.AssetInjection
@@ -164,9 +166,34 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
                     return;
                 }
 
-                DFLocation.ClimateBaseType climateBaseType = GameManager.Instance.PlayerGPS.ClimateSettings.ClimateType;
-                ClimateBases climate = ClimateSwaps.FromAPIClimateBase(climateBaseType);
-                ClimateSeason season = DaggerfallUnity.Instance.WorldTime.Now.GenericSeasonValue == DaggerfallDateTime.Seasons.Winter ? ClimateSeason.Winter : ClimateSeason.Summer;
+                DFLocation.ClimateBaseType climateBaseType;
+                ClimateBases climate;
+                ClimateSeason season;
+
+                // Prefer the owning location/terrain map pixel so seasonal textures
+                // match the place where this object is actually placed.
+                DaggerfallLocation location = GetComponentInParent<DaggerfallLocation>();
+                DaggerfallTerrain terrain = GetComponentInParent<DaggerfallTerrain>();
+                if (location != null)
+                {
+                    climateBaseType = MapsFile.GetWorldClimateSettings((int)location.Summary.WorldClimate).ClimateType;
+                    climate = ClimateSwaps.FromAPIClimateBase(climateBaseType);
+                    season = DaggerfallUnity.Instance.WorldTime.Now.GetClimateSeasonForMapPixel(location.Summary.MapPixelX, location.Summary.MapPixelY);
+                }
+                else if (terrain != null)
+                {
+                    DFLocation.ClimateSettings terrainClimate = MapsFile.GetWorldClimateSettings(terrain.MapData.worldClimate);
+                    climateBaseType = terrainClimate.ClimateType;
+                    climate = ClimateSwaps.FromAPIClimateBase(climateBaseType);
+                    season = DaggerfallUnity.Instance.WorldTime.Now.GetClimateSeasonForMapPixel(terrain.MapPixelX, terrain.MapPixelY);
+                }
+                else
+                {
+                    climateBaseType = GameManager.Instance.PlayerGPS.ClimateSettings.ClimateType;
+                    climate = ClimateSwaps.FromAPIClimateBase(climateBaseType);
+                    DFPosition playerPixel = GameManager.Instance.PlayerGPS.CurrentMapPixel;
+                    season = DaggerfallUnity.Instance.WorldTime.Now.GetClimateSeasonForMapPixel(playerPixel.X, playerPixel.Y);
+                }
 
                 Material[] materials = meshRenderer.sharedMaterials;
                 for (int i = 0; i < Materials.Length; i++)

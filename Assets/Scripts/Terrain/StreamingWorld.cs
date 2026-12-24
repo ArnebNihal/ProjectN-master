@@ -21,6 +21,7 @@ using DaggerfallConnect.Arena2;
 using DaggerfallConnect.Utility;
 using DaggerfallWorkshop.Game;
 using DaggerfallWorkshop.Utility;
+using DaggerfallWorkshop.Utility.AssetInjection;
 using DaggerfallWorkshop.Game.Utility;
 using DaggerfallWorkshop.Game.Serialization;
 using Unity.Jobs;
@@ -105,6 +106,7 @@ namespace DaggerfallWorkshop
         bool init;
         bool terrainUpdateRunning;
         bool updateLocations;
+        int lastSeasonRefreshDay = -1;
 
         DaggerfallLocation currentPlayerLocationObject;
         int playerTilemapIndex = -1;
@@ -292,6 +294,39 @@ namespace DaggerfallWorkshop
             {
                 UpdateLocations();
                 updateLocations = false;
+            }
+
+            // Per-pixel seasonal textures change only when the day advances.
+            if (!terrainUpdateRunning)
+            {
+                int dayOfYear = dfUnity.WorldTime.Now.DayOfYear;
+                if (lastSeasonRefreshDay < 0)
+                {
+                    lastSeasonRefreshDay = dayOfYear;
+                }
+                else if (lastSeasonRefreshDay != dayOfYear)
+                {
+                    lastSeasonRefreshDay = dayOfYear;
+                    bool anyTerrain = false;
+                    for (int i = 0; i < terrainArray.Length; i++)
+                    {
+                        if (!terrainArray[i].active || terrainArray[i].terrainObject == null)
+                            continue;
+
+                        DaggerfallTerrain dfTerrain = terrainArray[i].terrainObject.GetComponent<DaggerfallTerrain>();
+                        if (dfTerrain == null)
+                            continue;
+
+                        ClimateSeason pixelSeason = dfUnity.WorldTime.Now.GetClimateSeasonForMapPixel(dfTerrain.MapPixelX, dfTerrain.MapPixelY);
+                        if (dfTerrain.CurrentSeason != pixelSeason)
+                        {
+                            terrainArray[i].updateNature = true;
+                            anyTerrain = true;
+                        }
+                    }
+                    if (anyTerrain)
+                        StartCoroutine(UpdateTerrains());
+                }
             }
 
             // Reposition player
@@ -806,9 +841,12 @@ namespace DaggerfallWorkshop
                     looseObject.statefulObj = false;
                     looseObjectsList.Add(looseObject);
 
+                    // Get location component
+                    DaggerfallLocation dfLocation = locationObject.GetComponent<DaggerfallLocation>();
+
                     // Create billboard batch game objects for this location
                     // Streaming world always batches for performance, regardless of options
-                    int natureArchive = ClimateSwaps.GetNatureArchive(LocalPlayerGPS.ClimateSettings.NatureSet, dfUnity.WorldTime.Now.GenericSeasonValue);
+                    int natureArchive = ClimateSwaps.GetNatureArchive(dfLocation.CurrentNatureSet, dfLocation.CurrentSeason);
                     //TextureAtlasBuilder miscBillboardAtlas = dfUnity.MaterialReader.MiscBillboardAtlas;
                     DaggerfallBillboardBatch natureBillboardBatch = GameObjectHelper.CreateBillboardBatchGameObject(natureArchive, locationObject.transform);
                     DaggerfallBillboardBatch lightsBillboardBatch = GameObjectHelper.CreateBillboardBatchGameObject(TextureReader.LightsTextureArchive, locationObject.transform);
@@ -826,9 +864,6 @@ namespace DaggerfallWorkshop
                     int height = location.Exterior.ExteriorData.Height;
                     DFPosition tilePos = TerrainHelper.GetLocationTerrainTileOrigin(location);
                     Vector3 origin = new Vector3(tilePos.X * RMBLayout.RMBTileSide, 2.0f * MeshReader.GlobalScale, tilePos.Y * RMBLayout.RMBTileSide);
-
-                    // Get location component
-                    DaggerfallLocation dfLocation = locationObject.GetComponent<DaggerfallLocation>();
 
                     // Create CityNavigation component
                     CityNavigation cityNavigation = dfLocation.gameObject.AddComponent<CityNavigation>();
@@ -875,8 +910,8 @@ namespace DaggerfallWorkshop
                                 animalsBillboardBatch,
                                 null,
                                 null,
-                                dfLocation.Summary.Nature,
-                                dfUnity.WorldTime.Now.GenericSeasonValue == DaggerfallDateTime.Seasons.Winter ? ClimateSeason.Winter : ClimateSeason.Summer);
+                                dfLocation.CurrentNatureSet,
+                                dfLocation.CurrentSeason);
 
                             // Set game object properties
                             go.hideFlags = defaultHideFlags;
@@ -896,6 +931,9 @@ namespace DaggerfallWorkshop
                     // Only apply climate settings after entire location updated if not spanning multiple frames.
                     if (!allowYield)
                         dfLocation.ApplyClimateSettings();
+
+                    // Register batch so DaggerfallLocation can refresh its season on day rollover.
+                    dfLocation.SetNatureBillboardBatch(natureBillboardBatch);
 
                     // Apply billboard batches
                     natureBillboardBatch.Apply();
@@ -948,6 +986,15 @@ namespace DaggerfallWorkshop
                     // also set flag for updating locations if this terrain contains a location - so building data gets created again
                     // this fixes the missing buildings bug - see this forum-thread: https://forums.dfworkshop.net/viewtopic.php?f=4&t=3391&start=10)
                     terrainArray[index].updateLocation = terrainArray[index].hasLocation;
+
+                    // Refresh seasonal material/nature if this pooled terrain was inactive across a day change.
+                    DaggerfallTerrain dfTerrain = terrainArray[index].terrainObject.GetComponent<DaggerfallTerrain>();
+                    if (dfTerrain != null && terrainArray[index].billboardBatchObject != null)
+                    {
+                        ClimateSeason pixelSeason = dfUnity.WorldTime.Now.GetClimateSeasonForMapPixel(terrainArray[index].mapPixelX, terrainArray[index].mapPixelY);
+                        if (dfTerrain.CurrentSeason != pixelSeason)
+                            terrainArray[index].updateNature = true;
+                    }
                 }
                 // If any nature model replacements are used then do extra nature updates for any terrains moving into or out of distance 1 or less.
                 if (dfUnity.TerrainNature.NatureMeshUsed)
@@ -1363,9 +1410,18 @@ namespace DaggerfallWorkshop
             DaggerfallBillboardBatch dfBillboardBatch = terrainDesc.billboardBatchObject.GetComponent<DaggerfallBillboardBatch>();
             if (dfTerrain && dfBillboardBatch)
             {
-                // Get current climate and nature archive and terrain distance
+                // Get this terrain pixel's seasonal textures and nature archive
+                ClimateSeason terrainSeason = dfUnity.WorldTime.Now.GetClimateSeasonForMapPixel(dfTerrain.MapPixelX, dfTerrain.MapPixelY);
+                if (dfTerrain.UpdateClimateMaterial())
+                    dfTerrain.PromoteTerrainMaterial();
+
+                // Refresh custom prefab materials owned by this terrain.
+                RuntimeMaterials[] runtimeMaterials = dfTerrain.GetComponentsInChildren<RuntimeMaterials>();
+                for (int i = 0; i < runtimeMaterials.Length; i++)
+                    runtimeMaterials[i].ApplyMaterials();
+
                 DFLocation.ClimateSettings worldClimateSettings = MapsFile.GetWorldClimateSettings(dfTerrain.MapData.worldClimate);
-                int natureArchive = ClimateSwaps.GetNatureArchive(worldClimateSettings.NatureSet, dfUnity.WorldTime.Now.GenericSeasonValue);
+                int natureArchive = ClimateSwaps.GetNatureArchive(ClimateSwaps.FromAPITextureSet(worldClimateSettings.NatureSet), terrainSeason);
                 dfBillboardBatch.SetMaterial(natureArchive);
                 int terrainDist = GetTerrainDist(LocalPlayerGPS.CurrentMapPixel, dfTerrain.MapPixelX, dfTerrain.MapPixelY);
                 dfUnity.TerrainNature.LayoutNature(dfTerrain, dfBillboardBatch, TerrainScale, terrainDist);

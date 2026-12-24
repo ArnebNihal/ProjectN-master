@@ -19,7 +19,9 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using Random = UnityEngine.Random;
+using DaggerfallConnect;
 using DaggerfallConnect.Arena2;
+using DaggerfallConnect.Utility;
 using DaggerfallWorkshop.Game;
 using DaggerfallWorkshop.Game.Utility.ModSupport;
 
@@ -99,7 +101,7 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
         public static GameObject ImportCustomGameobject(uint modelID, Transform parent, Matrix4x4 matrix, bool isAutomapRun = false)
         {
             GameObject modelGO;
-            if (!TryImportGameObject(modelID, true, out modelGO))
+            if (!TryImportGameObject(modelID, parent, true, out modelGO))
                 return null;
 
             modelGO.name = GameObjectHelper.GetGoModelName(modelID) + " [Replacement]";
@@ -265,13 +267,13 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
         ///<summary>
         /// Seek and import a gameobject from mods from Daggerfall mesh ID.
         ///</summary>
-        private static bool TryImportGameObject(uint modelID, bool clone, out GameObject go)
+        private static bool TryImportGameObject(uint modelID, Transform parent, bool clone, out GameObject go)
         {
             if (DaggerfallUnity.Settings.AssetInjection)
             {
                 if (ModManager.Instance != null)
                 {
-                    var key = MakeModelKey(modelID);
+                    var key = MakeModelKey(modelID, parent);
                     if (!triedModels.Contains(key))
                     {
                         if (ModManager.Instance.TryGetAsset(GetName(key), clone, out go))
@@ -315,13 +317,32 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
         /// </summary>
         /// <param name="modelID">Id of target model.</param>
         /// <returns>Unique key for model variant.</returns>
-        private static (uint modelID, ClimateBases climateBase, DaggerfallDateTime.Seasons season) MakeModelKey(uint modelID)
+        private static (uint modelID, ClimateBases climateBase, DaggerfallDateTime.Seasons season) MakeModelKey(uint modelID, Transform parent)
         {
             if (!GameManager.HasInstance)
                 return (modelID, (ClimateBases)(-1), (DaggerfallDateTime.Seasons)(-1));
             else if (!GameManager.Instance.IsReady)
                 return (modelID, ClimateSwaps.FromAPIClimateBase(DaggerfallConnect.DFLocation.ClimateBaseType.Temperate), DaggerfallDateTime.Seasons.Summer);
-            return (modelID, ClimateSwaps.FromAPIClimateBase(GameManager.Instance.PlayerGPS.ClimateSettings.ClimateType), DaggerfallUnity.Instance.WorldTime.Now.GenericSeasonValue);
+
+            DaggerfallLocation location = parent != null ? parent.GetComponentInParent<DaggerfallLocation>() : null;
+            if (location != null)
+            {
+                DFLocation.ClimateBaseType locationClimate = MapsFile.GetWorldClimateSettings((int)location.Summary.WorldClimate).ClimateType;
+                DaggerfallDateTime.Seasons locationSeason = DaggerfallUnity.Instance.WorldTime.Now.GetGenericSeasonForMapPixel(location.Summary.MapPixelX, location.Summary.MapPixelY);
+                return (modelID, ClimateSwaps.FromAPIClimateBase(locationClimate), locationSeason);
+            }
+
+            DaggerfallTerrain terrain = parent != null ? parent.GetComponentInParent<DaggerfallTerrain>() : null;
+            if (terrain != null)
+            {
+                DFLocation.ClimateSettings terrainClimate = MapsFile.GetWorldClimateSettings(terrain.MapData.worldClimate);
+                DaggerfallDateTime.Seasons terrainSeason = DaggerfallUnity.Instance.WorldTime.Now.GetGenericSeasonForMapPixel(terrain.MapPixelX, terrain.MapPixelY);
+                return (modelID, ClimateSwaps.FromAPIClimateBase(terrainClimate.ClimateType), terrainSeason);
+            }
+
+            DFPosition playerPixel = GameManager.Instance.PlayerGPS.CurrentMapPixel;
+            DaggerfallDateTime.Seasons playerSeason = DaggerfallUnity.Instance.WorldTime.Now.GetGenericSeasonForMapPixel(playerPixel.X, playerPixel.Y);
+            return (modelID, ClimateSwaps.FromAPIClimateBase(GameManager.Instance.PlayerGPS.ClimateSettings.ClimateType), playerSeason);
         }
 
         ///<summary>
@@ -443,6 +464,11 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
                 // Confirm finalised materials
                 meshRenderer.sharedMaterials = materials;
             }
+
+            // RuntimeMaterials may have Awake()'d before the replacement was parented
+            // to its owning location/terrain; reapply now so per-pixel season/climate is used.
+            foreach (RuntimeMaterials runtimeMaterials in go.GetComponentsInChildren<RuntimeMaterials>())
+                runtimeMaterials.ApplyMaterials();
         }
 
         /// <summary>

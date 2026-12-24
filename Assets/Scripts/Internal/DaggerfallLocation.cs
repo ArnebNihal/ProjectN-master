@@ -23,6 +23,7 @@ using DaggerfallConnect;
 using DaggerfallConnect.Utility;
 using DaggerfallConnect.Arena2;
 using DaggerfallWorkshop.Utility;
+using DaggerfallWorkshop.Utility.AssetInjection;
 
 namespace DaggerfallWorkshop
 {
@@ -45,6 +46,7 @@ namespace DaggerfallWorkshop
 
         // Internal time and space texture swaps
         DaggerfallDateTime.Seasons lastSeason;
+        int lastSeasonDayOfYear = -1;
         bool lastCityLightsFlag;
         bool lastBuildingLightsFlag;
 
@@ -80,6 +82,11 @@ namespace DaggerfallWorkshop
         public RectOffset LocationRect
         {
             get { return new RectOffset(locationWorldRectMinX, locationWorldRectMaxX, locationWorldRectMinZ, locationWorldRectMaxZ); }
+        }
+
+        public void SetNatureBillboardBatch(DaggerfallBillboardBatch batch)
+        {
+            summary.NatureBillboardBatch = batch;
         }
 
         [Serializable]
@@ -120,13 +127,22 @@ namespace DaggerfallWorkshop
             // Handle automated texture swaps
             if (dfUnity.Option_AutomateTextureSwaps)
             {
-                // Only process if climate, season, day/night, or weather changed
-                if (lastSeason != dfUnity.WorldTime.Now.GenericSeasonValue ||
+                // Per-pixel seasons only change when the day advances. Evaluate once per day
+                // and only reapply materials when this location's own season changed.
+                int dayOfYear = dfUnity.WorldTime.Now.DayOfYear;
+                DaggerfallDateTime.Seasons pixelSeason = lastSeason;
+                if (lastSeasonDayOfYear != dayOfYear)
+                {
+                    pixelSeason = dfUnity.WorldTime.Now.GetGenericSeasonForMapPixel(summary.MapPixelX, summary.MapPixelY);
+                    lastSeasonDayOfYear = dayOfYear;
+                }
+
+                if (lastSeason != pixelSeason ||
                     lastCityLightsFlag != dfUnity.WorldTime.Now.IsCityLightsOn ||
                     lastBuildingLightsFlag != dfUnity.WorldTime.Now.IsBuildingLightsOn)
                 {
+                    lastSeason = pixelSeason;
                     ApplyTimeAndSpace();
-                    lastSeason = dfUnity.WorldTime.Now.GenericSeasonValue;
                     lastCityLightsFlag = dfUnity.WorldTime.Now.IsCityLightsOn;
                     lastBuildingLightsFlag = dfUnity.WorldTime.Now.IsBuildingLightsOn;
                 }
@@ -135,11 +151,8 @@ namespace DaggerfallWorkshop
 
         private void ApplyTimeAndSpace()
         {
-            // Get season and weather
-            if (dfUnity.WorldTime.Now.GenericSeasonValue == DaggerfallDateTime.Seasons.Winter)
-                CurrentSeason = ClimateSeason.Winter;
-            else
-                CurrentSeason = ClimateSeason.Summer;
+            // Get this location's own pixel season and weather
+            CurrentSeason = dfUnity.WorldTime.Now.GetClimateSeasonForMapPixel(summary.MapPixelX, summary.MapPixelY);
 
             // Set windows
             if (dfUnity.WorldTime.Now.IsBuildingLightsOn)
@@ -186,10 +199,11 @@ namespace DaggerfallWorkshop
             summary.BlockHeight = location.Exterior.ExteriorData.Height;
             summary.LegacyLocation = location;
 
-            // Assign starting climate
-            CurrentSeason = ClimateSeason.Summer;
+            // Assign starting climate and this location's own seasonal texture set
+            CurrentSeason = dfUnity.WorldTime.Now.GetClimateSeasonForMapPixel(summary.MapPixelX, summary.MapPixelY);
             CurrentClimate = summary.Climate;
             CurrentNatureSet = summary.Nature;
+            lastSeasonDayOfYear = -1;
 
             // Perform layout
             if (performLayout)
@@ -272,6 +286,11 @@ namespace DaggerfallWorkshop
                 summary.NatureBillboardBatch.SetMaterial(natureArchive, true);
                 summary.NatureBillboardBatch.Apply();
             }
+
+            // Refresh custom prefab materials that use seasonal climate swaps.
+            RuntimeMaterials[] runtimeMaterials = GetComponentsInChildren<RuntimeMaterials>();
+            for (int i = 0; i < runtimeMaterials.Length; i++)
+                runtimeMaterials[i].ApplyMaterials();
         }
 
         /// <summary>

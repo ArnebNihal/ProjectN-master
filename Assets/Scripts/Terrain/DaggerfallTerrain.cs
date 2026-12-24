@@ -68,7 +68,7 @@ namespace DaggerfallWorkshop
         DaggerfallUnity dfUnity;
         int heightmapDim;
         int currentWorldClimate = -1;
-        DaggerfallDateTime.Seasons season = DaggerfallDateTime.Seasons.Summer;
+        ClimateSeason season = ClimateSeason.Summer;
         bool ready;
 
         private float heightMapPixelError = 5; // just a default value in case ini value reading fails (so value will be overwritten by ini file value)
@@ -77,6 +77,11 @@ namespace DaggerfallWorkshop
         {
             get { return heightMapPixelError; }
             set { heightMapPixelError = value; }
+        }
+
+        public ClimateSeason CurrentSeason
+        {
+            get { return season; }
         }
 
         // Dispose any native memory if class is destroyed.
@@ -128,13 +133,17 @@ namespace DaggerfallWorkshop
         /// Updates climate material based on current map pixel data.
         /// Use <see cref="PromoteTerrainData()"/> to apply changes.
         /// </summary>
-        public void UpdateClimateMaterial(bool init = false)
+        public bool UpdateClimateMaterial(bool init = false)
         {
-            // Update atlas texture if world climate changed
-            if (currentWorldClimate != MapData.worldClimate || dfUnity.WorldTime.Now.GenericSeasonValue != season || init)
+            // Evaluate this terrain pixel's own season rather than the player's.
+            ClimateSeason pixelSeason = dfUnity.WorldTime.Now.GetClimateSeasonForMapPixel(MapPixelX, MapPixelY);
+            bool changed = currentWorldClimate != MapData.worldClimate || season != pixelSeason || init;
+            if (changed)
             {
                 currentWorldClimate = MapData.worldClimate;
+                season = pixelSeason;
             }
+            return changed;
         }
 
         /// <summary>
@@ -314,9 +323,7 @@ namespace DaggerfallWorkshop
             tileMapTexture.Apply(false);
 
             // Promote material
-            var terrainMaterialData = new TerrainMaterialData(terrainMaterial, terrain.terrainData, tileMapTexture, currentWorldClimate);
-            dfUnity.TerrainMaterialProvider.PromoteMaterial(this, terrainMaterialData);
-            terrain.materialTemplate = terrainMaterial;
+            PromoteTerrainMaterial();
 
             // Promote heights
             Vector3 size = terrain.terrainData.size;
@@ -325,6 +332,20 @@ namespace DaggerfallWorkshop
 
             // Raise event
             RaiseOnPromoteTerrainDataEvent(terrain.terrainData);
+        }
+
+        /// <summary>
+        /// Re-applies terrain material after a season-only change without re-uploading heights.
+        /// </summary>
+        public void PromoteTerrainMaterial()
+        {
+            Terrain terrain = GetComponent<Terrain>();
+            if (terrain == null || terrain.terrainData == null || terrainMaterial == null || tileMapTexture == null)
+                return;
+
+            var terrainMaterialData = new TerrainMaterialData(terrainMaterial, terrain.terrainData, tileMapTexture, currentWorldClimate, season);
+            dfUnity.TerrainMaterialProvider.PromoteMaterial(this, terrainMaterialData);
+            terrain.materialTemplate = terrainMaterial;
         }
 
         /// <summary>
