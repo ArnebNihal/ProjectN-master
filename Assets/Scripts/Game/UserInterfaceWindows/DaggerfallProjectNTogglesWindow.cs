@@ -11,8 +11,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected Panel togglesPanel;
         protected Panel mapPage;
         protected Panel rationsPage;
+        protected Panel timePage;
         protected Button mapTabButton;
         protected Button rationsTabButton;
+        protected Button timeTabButton;
         protected Checkbox projectNMap;
         protected Checkbox explorerMap;
         protected Checkbox performanceDetail;
@@ -25,6 +27,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected Checkbox enableRations;
         protected Checkbox autoRations;
         protected Checkbox enableSleepiness;
+        protected Checkbox vanillaTime;
+        protected Checkbox realTime;
 
         public DaggerfallProjectNTogglesWindow(IUserInterfaceManager uiManager, IUserInterfaceWindow previousWindow = null)
             : base(uiManager, previousWindow)
@@ -53,12 +57,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             mapTabButton = AddTabButton(10, 18, "Map");
             rationsTabButton = AddTabButton(74, 18, "Survival");
+            timeTabButton = AddTabButton(138, 18, "Time");
             mapTabButton.OnMouseClick += MapTabButton_OnMouseClick;
             rationsTabButton.OnMouseClick += RationsTabButton_OnMouseClick;
+            timeTabButton.OnMouseClick += TimeTabButton_OnMouseClick;
 
             mapPage = AddPage();
             rationsPage = AddPage();
             rationsPage.Enabled = false;
+            timePage = AddPage();
+            timePage.Enabled = false;
 
             // World map mode
             AddSectionLabel(mapPage, "World Map", 10, 18);
@@ -105,6 +113,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             AddSectionLabel(rationsPage, "Sleep", 10, 94);
             enableSleepiness = AddCheckbox(rationsPage, 10, 108, "Enable Sleepiness", DaggerfallUnity.Settings.EnableSleepiness);
             AddInfoLabel(rationsPage, "Tracks time awake and sleep quality. Sleepiness drains fatigue and can lead to collapse. Off disables sleepiness and its fatigue drain; hunger and temperature still apply.", 10, 122, 280);
+
+            // Game time options
+            AddSectionLabel(timePage, "Game Time", 10, 18);
+            vanillaTime = AddCheckbox(timePage, 10, 32, "Vanilla (12:1)", DaggerfallUnity.Settings.UseVanillaGameTime);
+            realTime = AddCheckbox(timePage, 10, 44, "Real-time (1:1)", !DaggerfallUnity.Settings.UseVanillaGameTime);
+            vanillaTime.OnToggleState += VanillaTime_OnToggleState;
+            realTime.OnToggleState += RealTime_OnToggleState;
+            AddInfoLabel(timePage, "Vanilla 12:1 keeps quest timers, enemy spawn waves, and day/night at classic pacing: one game minute every 5 real seconds. Real-time 1:1 advances one game second per real second, so timed quests and periodic spawns take 12 times longer, while hunger, sleep, and weather needs last longer.", 10, 56, 280);
 
             enableRations.OnToggleState += EnableRations_OnToggleState;
             EnableRations_OnToggleState();
@@ -190,12 +206,35 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             SelectTab(false);
         }
 
-        void SelectTab(bool mapSelected)
+        void TimeTabButton_OnMouseClick(BaseScreenComponent sender, Vector2 position)
+        {
+            SelectTab(false, true);
+        }
+
+        void SelectTab(bool mapSelected, bool timeSelected = false)
         {
             mapPage.Enabled = mapSelected;
-            rationsPage.Enabled = !mapSelected;
-            mapTabButton.BackgroundColor = mapSelected ? new Color(0.25f, 0.45f, 0.25f, 1f) : new Color(0.18f, 0.18f, 0.18f, 1f);
-            rationsTabButton.BackgroundColor = mapSelected ? new Color(0.18f, 0.18f, 0.18f, 1f) : new Color(0.25f, 0.45f, 0.25f, 1f);
+            rationsPage.Enabled = !mapSelected && !timeSelected;
+            timePage.Enabled = timeSelected;
+            Color selectedColor = new Color(0.25f, 0.45f, 0.25f, 1f);
+            Color normalColor = new Color(0.18f, 0.18f, 0.18f, 1f);
+            mapTabButton.BackgroundColor = mapSelected ? selectedColor : normalColor;
+            rationsTabButton.BackgroundColor = (!mapSelected && !timeSelected) ? selectedColor : normalColor;
+            timeTabButton.BackgroundColor = timeSelected ? selectedColor : normalColor;
+        }
+
+        void VanillaTime_OnToggleState()
+        {
+            if (!vanillaTime.IsChecked)
+                vanillaTime.IsChecked = true;
+            realTime.IsChecked = false;
+        }
+
+        void RealTime_OnToggleState()
+        {
+            if (!realTime.IsChecked)
+                realTime.IsChecked = true;
+            vanillaTime.IsChecked = false;
         }
 
         void EnableRations_OnToggleState()
@@ -268,6 +307,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 DaggerfallUnity.Settings.EnableSleepiness = enableSleepiness.IsChecked;
                 Sleep.ResetSleepiness();
+            }
+            if (vanillaTime != null && DaggerfallUnity.Settings.UseVanillaGameTime != vanillaTime.IsChecked)
+            {
+                DaggerfallUnity.Settings.UseVanillaGameTime = vanillaTime.IsChecked;
+                WorldTime worldTime = DaggerfallUnity.Instance.WorldTime;
+                if (worldTime != null && worldTime.TimeScale > 0f)
+                    worldTime.TimeScale = vanillaTime.IsChecked ? 12f : 1f;
             }
 
             DaggerfallUnity.Settings.SaveSettings();

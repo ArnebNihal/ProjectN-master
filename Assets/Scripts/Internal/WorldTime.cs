@@ -57,6 +57,10 @@ namespace DaggerfallWorkshop
             lastDay = DaggerfallDateTime.Day;
             lastMonth = DaggerfallDateTime.Month;
             lastYear = DaggerfallDateTime.Year;
+
+            // Startup scene keeps the clock frozen with TimeScale 0. Gameplay scenes use 12:1 (vanilla) or 1:1.
+            if (TimeScale > 0f)
+                TimeScale = DaggerfallUnity.Settings.UseVanillaGameTime ? 12f : 1f;
         }
 
         void Update()
