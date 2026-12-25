@@ -563,6 +563,99 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
             return null;
         }
 
+        private static int[] GetCustomMobileArchiveCandidates(int archive)
+        {
+            List<int> candidates = new List<int>();
+            candidates.Add(archive);
+            if (archive >= 100000)
+            {
+                int collapsed = archive / 100 * 100;
+                if (!candidates.Contains(collapsed))
+                    candidates.Add(collapsed);
+                int grouped = archive / 1000 * 1000;
+                if (!candidates.Contains(grouped))
+                    candidates.Add(grouped);
+            }
+            return candidates.ToArray();
+        }
+
+        /// <summary>
+        /// Resolves the physical folder containing a custom mobile archive.
+        /// Mobile archives can live in their exact folder, a /100-collapsed folder, or a shared /1000-grouped folder.
+        /// </summary>
+        public static int ResolveCustomMobileArchiveFolder(int archive)
+        {
+            if (archive < 100000)
+                return archive;
+
+            int[] candidates = GetCustomMobileArchiveCandidates(archive);
+            int fallbackFolder = -1;
+            string recordPrefix = archive.ToString("0000000") + "_";
+
+            for (int i = 0; i < candidates.Length; i++)
+            {
+                string folderPath = Path.Combine(WorldMaps.texturePath, candidates[i].ToString());
+                if (!Arena2Overlay.DirectoryExists(folderPath))
+                    continue;
+
+                if (fallbackFolder < 0)
+                    fallbackFolder = candidates[i];
+
+                try
+                {
+                    foreach (string filePath in Arena2Overlay.GetFiles(folderPath))
+                    {
+                        if (Path.GetFileName(filePath).StartsWith(recordPrefix, StringComparison.OrdinalIgnoreCase))
+                            return candidates[i];
+                    }
+                }
+                catch
+                {
+                    // Treat folder as unavailable and try the next candidate.
+                }
+            }
+
+            if (fallbackFolder >= 0)
+                return fallbackFolder;
+
+            return archive / 100 * 100;
+        }
+
+        /// <summary>
+        /// Resolves metadata for a custom mobile archive without assuming its folder or TEXTURE name is /100-collapsed.
+        /// </summary>
+        public static bool ResolveCustomMobileTexturePath(int archive, out string metadataPath, out int archiveFolder)
+        {
+            metadataPath = null;
+            archiveFolder = ResolveCustomMobileArchiveFolder(archive);
+            if (archive < 1000)
+                return false;
+
+            List<int> metadataCandidates = new List<int>();
+            metadataCandidates.Add(archive);
+            if (!metadataCandidates.Contains(archiveFolder))
+                metadataCandidates.Add(archiveFolder);
+            int[] archiveCandidates = GetCustomMobileArchiveCandidates(archive);
+            for (int i = 0; i < archiveCandidates.Length; i++)
+            {
+                if (!metadataCandidates.Contains(archiveCandidates[i]))
+                    metadataCandidates.Add(archiveCandidates[i]);
+            }
+
+            for (int i = 0; i < metadataCandidates.Count; i++)
+            {
+                string path = Path.Combine(WorldMaps.texturePath, "TEXTURE." + metadataCandidates[i].ToString("0000000"));
+                string resolvedPath = TextureFile.ResolveLooseFilePath(path);
+                if (resolvedPath != null)
+                {
+                    metadataPath = resolvedPath;
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>
         /// Gets a custom material for a static billboard that uses a custom mobile texture archive (1000-1999 / 100000+).
         /// Used for things like corpse markers for modded enemies, which are static billboards rather than mobile units.
@@ -577,10 +670,11 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
                 return null;
 
             bool isMobileNPC = archive >= 100000;
-            int archiveFolder = isMobileNPC ? archive / 100 * 100 : archive;
-            string fileName = TextureFile.IndexToFileName(archiveFolder);
+            int archiveFolder;
+            string metadataPath;
             CustomMobileTextures textureFile;
-            if (!LoadCustomMobileTexture(Path.Combine(WorldMaps.texturePath, fileName), out textureFile))
+            if (!ResolveCustomMobileTexturePath(archive, out metadataPath, out archiveFolder) ||
+                !LoadCustomMobileTexture(metadataPath, out textureFile))
                 return TryGetLooseStaticBillboardMaterial(archiveFolder, archive, record, ref summary, out size);
             if (record < 0)
                 return null;
@@ -644,11 +738,33 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
         private static string ResolveCustomMobileFramePath(int archiveFolder, int archive, bool isMobileNPC, int record, int frame)
         {
             string folder = Path.Combine(WorldMaps.texturePath, archiveFolder.ToString());
-            string recordArchive = (isMobileNPC && record != 0 && record != 5) ? archiveFolder.ToString("0000000") : archive.ToString("0000000");
-            string fileName = recordArchive + "_" + record + "-" + frame + ".png";
-            string resolved = TextureFile.ResolveLooseFilePath(Path.Combine(folder, fileName));
-            if (resolved != null)
-                return resolved;
+            List<int> recordArchives = new List<int>();
+            if (isMobileNPC)
+            {
+                // Body records usually use the collapsed archive prefix, while face records use the exact prefix.
+                if (record != 0 && record != 5)
+                {
+                    int collapsedArchive = archive / 100 * 100;
+                    if (!recordArchives.Contains(collapsedArchive))
+                        recordArchives.Add(collapsedArchive);
+                }
+                if (!recordArchives.Contains(archive))
+                    recordArchives.Add(archive);
+                if (!recordArchives.Contains(archiveFolder))
+                    recordArchives.Add(archiveFolder);
+            }
+            else
+            {
+                recordArchives.Add(archive);
+            }
+
+            for (int i = 0; i < recordArchives.Count; i++)
+            {
+                string fileName = recordArchives[i].ToString("0000000") + "_" + record + "-" + frame + ".png";
+                string resolved = TextureFile.ResolveLooseFilePath(Path.Combine(folder, fileName));
+                if (resolved != null)
+                    return resolved;
+            }
 
             // Some mobile packs split face/guard records across sibling archive prefixes in the same folder
             // (for example archive 230421 using 230401/230402 record 0/5 files). Reuse a matching sibling.
@@ -657,7 +773,9 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
                 if (Arena2Overlay.DirectoryExists(folder))
                 {
                     string suffix = "_" + record + "-" + frame + ".png";
-                    foreach (string candidate in Arena2Overlay.GetFiles(folder))
+                    string[] siblingFiles = Arena2Overlay.GetFiles(folder);
+                    Array.Sort(siblingFiles, StringComparer.OrdinalIgnoreCase);
+                    foreach (string candidate in siblingFiles)
                     {
                         string candidateName = Path.GetFileName(candidate);
                         if (candidateName.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
@@ -831,18 +949,20 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
             // Make material
             Material material = MakeBillboardMaterial(renderMode);
 
-            string fileName = TextureFile.IndexToFileName(archive);
+            int archiveFolder;
+            string metadataPath;
             CustomMobileTextures textureFile;
-            if (!LoadCustomMobileTexture(Path.Combine(WorldMaps.texturePath, fileName), out textureFile))
+            if (!ResolveCustomMobileTexturePath(archive, out metadataPath, out archiveFolder) ||
+                !LoadCustomMobileTexture(metadataPath, out textureFile))
                 return null;
             List<Texture2D[]> allAlbedo = new List<Texture2D[]>();
             List<Texture2D[]> allEmission = new List<Texture2D[]>();
 
             // Enable emission
             ToggleEmission(material, textureFile.isEmissive);
+            importedTextures.IsEmissive = textureFile.isEmissive;
+            importedTextures.EmissionMaps = null;
 
-            int archiveFolder = archive;
-            if (isMobileNPC) archiveFolder = archive / 100 * 100;
             for (int rec = 0; rec < textureFile.Records; rec++)
             {
                 int frameCount = textureFile.Frames[rec];
@@ -869,7 +989,7 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
                     currentAlbedo[frame].filterMode = FilterMode.Point;
                     if (textureFile.isEmissive)
                     {
-                        string emissionPath = TextureFile.ResolveLooseFilePath(Path.Combine(WorldMaps.texturePath, archiveFolder.ToString(), archive.ToString("0000000") + "_" + rec + "-" + frame + "_Emission.png"));
+                        string emissionPath = TextureFile.ResolveLooseFilePath(Path.ChangeExtension(albedoPath, null) + "_Emission.png");
                         if (emissionPath == null)
                             emissionPath = albedoPath;
                         byte[] emissiveFileBytes = Arena2Overlay.ReadAllBytes(emissionPath);

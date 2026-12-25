@@ -484,16 +484,17 @@ namespace DaggerfallWorkshop.Utility
             return go;
         }
 
-        public static void AlignBillboardToGround(GameObject go, Vector2 size, float distance = 2f)
+        public static bool AlignBillboardToGround(GameObject go, Vector2 size, float distance = 2f)
         {
             // Cast ray down to find ground below
             RaycastHit hit;
             Ray ray = new Ray(go.transform.position + new Vector3(0, 0.2f, 0), Vector3.down);
             if (!Physics.Raycast(ray, out hit, distance))
-                return;
+                return false;
 
             // Position bottom just above ground by adjusting parent gameobject
             go.transform.position = new Vector3(hit.point.x, hit.point.y + size.y * 0.52f, hit.point.z);
+            return true;
         }
 
         public static void AlignControllerToGround(CharacterController controller, float distance = 3f)

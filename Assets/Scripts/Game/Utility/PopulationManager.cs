@@ -165,7 +165,8 @@ namespace DaggerfallWorkshop.Game.Utility
                 DFPosition worldPosition = cityNavigation.NavGridToWorldPosition(spawnPosition);
                 Vector3 scenePosition = cityNavigation.WorldToScenePosition(worldPosition);                
                 poolItem.npc.Motor.transform.position = scenePosition;
-                GameObjectHelper.AlignBillboardToGround(poolItem.npc.Motor.gameObject, new Vector2(0, 2f));
+                if (!GameObjectHelper.AlignBillboardToGround(poolItem.npc.Motor.gameObject, new Vector2(0, 2f)))
+                    poolItem.npc.Motor.transform.position = new Vector3(scenePosition.x, scenePosition.y + 1.04f, scenePosition.z);
 
                 // Schedule for enabling
                 poolItem.active = true;
@@ -214,8 +215,22 @@ namespace DaggerfallWorkshop.Game.Utility
 
                     poolItem.npc.Motor.InitMotor();
 
-                    // Adjust billboard position for actual size
+                    // A failed billboard setup has no usable size. Recycle it without shifting instead of burying a stale sprite.
                     Vector2 size = poolItem.npc.Asset.GetSize();
+                    if (size.y <= 0.01f)
+                    {
+                        poolItem.npc.Motor.gameObject.SetActive(false);
+                        poolItem.active = false;
+                        poolItem.scheduleEnable = false;
+                        poolItem.scheduleRecycle = false;
+                        if (poolItem.npc.Asset)
+                            poolItem.npc.Asset.transform.localPosition = Vector3.zero;
+                        populationPool[i] = poolItem;
+                        continue;
+                    }
+
+                    // Reset the child offset from any previous activation, then adjust for actual size.
+                    poolItem.npc.Asset.transform.localPosition = Vector3.zero;
                     if (Mathf.Abs(size.y - 2f) > 0.1f)
                         poolItem.npc.Asset.transform.Translate(0, (size.y - 2f) * 0.52f, 0);
 
