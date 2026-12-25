@@ -350,6 +350,7 @@ namespace DaggerfallWorkshop
             public NativeArray<float> heightmapData;
             public int hDim;
             public float margin;
+            public float oceanElevation;
             public NeighbourBlend west;
             public NeighbourBlend east;
             public NeighbourBlend north;
@@ -370,6 +371,9 @@ namespace DaggerfallWorkshop
                         float u = x * inv;
                         int idx = JobA.Idx(y, x, hDim);
                         float height = heightmapData[idx];
+                        // Do not raise or reshape carved seabed while blending neighbouring locations.
+                        if (height <= oceanElevation)
+                            continue;
                         height = Apply(height, u, v, west);
                         height = Apply(height, u, v, east);
                         height = Apply(height, u, v, north);
@@ -453,6 +457,7 @@ namespace DaggerfallWorkshop
             {
                 heightmapData = mapPixel.heightmapData,
                 avgMaxHeight = mapPixel.avgMaxHeight,
+                oceanElevation = DaggerfallUnity.Instance.TerrainSampler.OceanElevation / DaggerfallUnity.Instance.TerrainSampler.MaxTerrainHeight,
             };
             return calcAvgMaxHeightJob.Schedule(dependencies);
         }
@@ -465,6 +470,7 @@ namespace DaggerfallWorkshop
                 avgMaxHeight = mapPixel.avgMaxHeight,
                 hDim = DaggerfallUnity.Instance.TerrainSampler.HeightmapDimension,
                 locationRect = mapPixel.locationRect,
+                oceanElevation = DaggerfallUnity.Instance.TerrainSampler.OceanElevation / DaggerfallUnity.Instance.TerrainSampler.MaxTerrainHeight,
             };
             int extraBlendSpace = ExtraBlendSpace(mapPixel.LocationType);
             if (extraBlendSpace > 0)
@@ -506,6 +512,7 @@ namespace DaggerfallWorkshop
                 heightmapData = mapPixel.heightmapData,
                 hDim = hDim,
                 margin = 24f / (hDim - 1f),
+                oceanElevation = DaggerfallUnity.Instance.TerrainSampler.OceanElevation / DaggerfallUnity.Instance.TerrainSampler.MaxTerrainHeight,
                 west = west,
                 east = east,
                 north = north,
@@ -544,19 +551,26 @@ namespace DaggerfallWorkshop
             public NativeArray<float> heightmapData;
 
             public NativeArray<float> avgMaxHeight;
+            public float oceanElevation;
 
             public void Execute()
             {
+                float sum = 0f;
+                int count = 0;
                 for (int i = 0; i < heightmapData.Length; i++)
                 {
                     float height = heightmapData[i];
-                    // Accumulate average height
-                    avgMaxHeight[avgHeightIdx] += height;
-                    // Update max height
+                    // Location flattening is a land operation. Exclude the
+                    // carved seabed so coastal locations are not pulled down
+                    // toward abyssal depths.
+                    if (height <= oceanElevation)
+                        continue;
+                    sum += height;
+                    count++;
                     if (height > avgMaxHeight[maxHeightIdx])
                         avgMaxHeight[maxHeightIdx] = height;
                 }
-                avgMaxHeight[avgHeightIdx] = avgMaxHeight[avgHeightIdx] / heightmapData.Length;
+                avgMaxHeight[avgHeightIdx] = count > 0 ? sum / count : oceanElevation;
             }
         }
 
@@ -570,6 +584,7 @@ namespace DaggerfallWorkshop
 
             public int hDim;
             public Rect locationRect;
+            public float oceanElevation;
 
             public void Execute()
             {
@@ -620,6 +635,9 @@ namespace DaggerfallWorkshop
 
                         int idx = JobA.Idx(y, x, hDim);
                         float height = heightmapData[idx];
+                        // Never flatten or raise carved seabed back into land.
+                        if (height <= oceanElevation)
+                            continue;
 
                         if (insideX && insideY)
                             height = targetHeight;

@@ -27,6 +27,9 @@ Shader "Daggerfall/Tilemap" {
 		_MaxIndex("Max Tileset Index", Int) = 255
 		_AtlasSize("Atlas Size (in pixels)", Float) = 2048.0
 		_GutterSize("Gutter Size (in pixels)", Float) = 32.0
+		_ProjectNSeaSandColor("ProjectN shallow seabed", Color) = (0.52, 0.48, 0.35, 1)
+		_ProjectNSeaDeepColor("ProjectN deep seabed", Color) = (0.08, 0.13, 0.16, 1)
+		_ProjectNSeaBlendDepth("ProjectN seabed depth blend", Float) = 55
 	}
 	SubShader {
 		Tags { "RenderType"="Opaque" }
@@ -45,11 +48,16 @@ Shader "Daggerfall/Tilemap" {
 		uint _MaxIndex;
 		float _AtlasSize;
 		float _GutterSize;
+		float _ProjectNOceanY;
+		fixed4 _ProjectNSeaSandColor;
+		fixed4 _ProjectNSeaDeepColor;
+		float _ProjectNSeaBlendDepth;
 
 		struct Input
 		{
 			float2 uv_MainTex;
 			float2 uv_BumpMap;
+			float3 worldPos;
 		};
 
 		void surf (Input IN, inout SurfaceOutput o)
@@ -72,6 +80,18 @@ Shader "Daggerfall/Tilemap" {
 			o.Albedo = c.rgb;
 			o.Alpha = c.a;
 			o.Normal = UnpackNormal(tex2D(_BumpMap, IN.uv_BumpMap));
+
+			// ProjectN: replace the vanilla seabed look below the ocean line
+			// with a depth-graded sand/silt palette while retaining local grain.
+			float seaDepth = saturate((_ProjectNOceanY - IN.worldPos.y) / max(1.0, _ProjectNSeaBlendDepth));
+			if (seaDepth > 0.001)
+			{
+				fixed3 seaColor = lerp(_ProjectNSeaSandColor.rgb, _ProjectNSeaDeepColor.rgb, pow(seaDepth, 0.65));
+				float grain = dot(c.rgb, fixed3(0.299, 0.587, 0.114));
+				seaColor *= lerp(0.70, 1.22, grain);
+				float replace = saturate((_ProjectNOceanY - IN.worldPos.y) / 0.30);
+				o.Albedo = lerp(o.Albedo, seaColor, replace);
+			}
 		}
 		ENDCG
 	} 

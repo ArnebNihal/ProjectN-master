@@ -180,8 +180,8 @@ namespace DaggerfallWorkshop.Game.Items
         public ItemTemplate GetItemTemplate(ItemGroups itemGroup, int groupIndex)
         {
             // Items added by mods are after last DF template, with groupIndex == templateIndex
-            // if (groupIndex > LastDFTemplate)
-            //     return GetItemTemplate(groupIndex);
+            if (groupIndex > LastDFTemplate)
+                return GetItemTemplate(groupIndex);
 
             Array values = GetEnumArray(itemGroup);
             if (groupIndex < 0 || groupIndex >= values.Length)
@@ -202,10 +202,12 @@ namespace DaggerfallWorkshop.Game.Items
         /// </summary>
         public ItemTemplate GetItemTemplate(int templateIndex)
         {
-            // Items added by mods are after last DF template
+            // Items added by mods are after last DF template. The template list
+            // contains only serialized entries, so custom indices live at the
+            // tail of the list rather than at position templateIndex.
             if (templateIndex > LastDFTemplate)
             {
-                for (int i = LastDFTemplate; i < itemTemplates.Count; i++)
+                for (int i = 0; i < itemTemplates.Count; i++)
                     if (itemTemplates[i].index == templateIndex)
                         return itemTemplates[i];
             }

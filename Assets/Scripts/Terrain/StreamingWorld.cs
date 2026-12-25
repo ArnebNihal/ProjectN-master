@@ -1035,7 +1035,11 @@ namespace DaggerfallWorkshop
             float scale = MapsFile.WorldMapTerrainDim * MeshReader.GlobalScale;
             int xdif = mapPixelX - mapOrigin.X;
             int ydif = mapPixelY - mapOrigin.Y;
-            Vector3 localPosition = new Vector3(xdif * scale, 0, -ydif * scale) + WorldCompensation;
+            float verticalOffset = 0f;
+            if (dfUnity.TerrainSampler is ITerrainVerticalOffset verticalSampler)
+                verticalOffset = verticalSampler.TerrainOriginOffsetY(TerrainScale);
+
+            Vector3 localPosition = new Vector3(xdif * scale, verticalOffset, -ydif * scale) + WorldCompensation;
             terrainArray[nextTerrain].terrainObject.transform.localPosition = localPosition;
 
             // Add new terrain index to dictionary
@@ -1582,7 +1586,7 @@ namespace DaggerfallWorkshop
                 // This is our minimum height before player falls through world
                 IsRepositioningPlayer = true;
                 Vector3 targetPosition = new Vector3(position.x, 0, position.z);
-                float height = terrain.SampleHeight(targetPosition + terrain.transform.position) + worldCompensation.y;
+                float height = terrain.SampleHeight(targetPosition + terrain.transform.position) + terrain.transform.position.y;
                 targetPosition.y = height + controller.height / 2f + 0.15f;
 
                 // If desired position is higher then minimum position then we can safely use that

@@ -29,6 +29,9 @@ Shader "Daggerfall/TilemapTextureArray" {
         _TilemapTex("Tilemap (R)", 2D) = "red" {}
         _TilemapDim("Tilemap Dimension (in tiles)", Int) = 128
         _MaxIndex("Max Tileset Index", Int) = 255
+        _ProjectNSeaSandColor("ProjectN shallow seabed", Color) = (0.52, 0.48, 0.35, 1)
+        _ProjectNSeaDeepColor("ProjectN deep seabed", Color) = (0.08, 0.13, 0.16, 1)
+        _ProjectNSeaBlendDepth("ProjectN seabed depth blend", Float) = 55
     }
     SubShader {
         Tags { "RenderType"="Opaque" }
@@ -59,10 +62,15 @@ Shader "Daggerfall/TilemapTextureArray" {
         float4 _TileTexArr_TexelSize;
         uint _MaxIndex;
         uint _TilemapDim;
+        float _ProjectNOceanY;
+        fixed4 _ProjectNSeaSandColor;
+        fixed4 _ProjectNSeaDeepColor;
+        float _ProjectNSeaBlendDepth;
 
         struct Input
         {
             float2 uv_MainTex;
+            float3 worldPos;
             #ifdef _PARALLAXMAP
                 float3 viewDir;
             #endif
@@ -122,6 +130,17 @@ Shader "Daggerfall/TilemapTextureArray" {
             half4 albedo = UNITY_SAMPLE_TEX2DARRAY_SAMPLER_LOD(_TileTexArr, _TileTexArr, uv3, mipMapLevel);
             o.Albedo = albedo.rgb;
             o.Alpha = albedo.a;
+
+            // ProjectN: depth-graded seabed replacement below the ocean line.
+            float seaDepth = saturate((_ProjectNOceanY - IN.worldPos.y) / max(1.0, _ProjectNSeaBlendDepth));
+            if (seaDepth > 0.001)
+            {
+                fixed3 seaColor = lerp(_ProjectNSeaSandColor.rgb, _ProjectNSeaDeepColor.rgb, pow(seaDepth, 0.65));
+                float grain = dot(albedo.rgb, fixed3(0.299, 0.587, 0.114));
+                seaColor *= lerp(0.70, 1.22, grain);
+                float replace = saturate((_ProjectNOceanY - IN.worldPos.y) / 0.30);
+                o.Albedo = lerp(o.Albedo, seaColor, replace);
+            }
 
             // Normal map
             #ifdef _NORMALMAP

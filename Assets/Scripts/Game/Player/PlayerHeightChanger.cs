@@ -45,6 +45,24 @@ namespace DaggerfallWorkshop.Game
         public bool ForcedSwimCrouch { get { return forcedSwimCrouch; } set { forcedSwimCrouch = value; } }
         private bool forcedSwimCrouch = true;
 
+        /// <summary>
+        /// Raise or lower only the camera while the swim capsule is active.
+        /// ProjectN Water uses this to keep the eye at the surface without
+        /// restoring the standing capsule or desynchronising the sink latches.
+        /// </summary>
+        public void SetSwimCameraSurface(bool aboveWater)
+        {
+            if (!controllerSink || heightAction != HeightChangeAction.DoNothing || mainCamera == null)
+                return;
+
+            float level = aboveWater ? camStandLevel : camSwimLevel;
+            prevCamLevel = level;
+            targetCamLevel = level;
+            camTimer = 0f;
+            camLerp_T = 1f;
+            UpdateCameraPosition(level);
+        }
+
         private PlayerMotor playerMotor;
         private CharacterController controller;
         private HeadBobber headBobber;
@@ -144,13 +162,16 @@ namespace DaggerfallWorkshop.Game
                 onWater = false;
             }
 
-            if (onWater && !toggleSink)
+            // Use the output latch (controllerSink) for the transition decision.
+            // toggleSink is only the input mirror; deciding on it alone can
+            // leave the player standing while the swim state is active.
+            if (onWater && !controllerSink)
             {
                 timerMax = timerSlow;
                 heightAction = HeightChangeAction.DoSinking;
                 toggleSink = true;
             }
-            else if (!onWater && toggleSink)
+            else if (!onWater && controllerSink)
             {
                 timerMax = timerSlow;
                 heightAction = HeightChangeAction.DoUnsinking;
@@ -353,6 +374,7 @@ namespace DaggerfallWorkshop.Game
         {
             if (controllerSink)
             {
+                timerMax = timerSlow;
                 float baseHeight;
                 float displacement = 0;
                 prevCamLevel = camSwimLevel;
@@ -372,6 +394,7 @@ namespace DaggerfallWorkshop.Game
 
                 targetCamLevel = ControllerHeightChange(heightLoss);
                 controllerSink = false;
+                toggleSink = false;
                 IsInWaterTile = false;
                 playerMotor.IsCrouching = false;
                 GameManager.Instance.PlayerEnterExit.IsPlayerSwimming = false;
@@ -418,6 +441,8 @@ namespace DaggerfallWorkshop.Game
 
                 targetCamLevel = ControllerHeightChange(-1 * heightLoss);
                 controllerSink = true;
+                toggleSink = true;
+                forcedSwimCrouch = true;
                 IsInWaterTile = true;
                 playerMotor.IsCrouching = false;
                 GameManager.Instance.PlayerEnterExit.IsPlayerSwimming = true;

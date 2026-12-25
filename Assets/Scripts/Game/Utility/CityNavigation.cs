@@ -312,7 +312,7 @@ namespace DaggerfallWorkshop.Game.Utility
                     // Sample actual terrain height at this scene position for Y and adjust for world compensation
                     Terrain terrain = terrainObject.GetComponent<Terrain>();
                     float height = terrain.SampleHeight(result);
-                    result.y = height + GameManager.Instance.StreamingWorld.WorldCompensation.y;
+                    result.y = height + terrain.transform.position.y;
                 }
             }
 

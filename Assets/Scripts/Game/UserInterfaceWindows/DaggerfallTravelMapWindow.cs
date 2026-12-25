@@ -3531,10 +3531,119 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     ConsoleCommandsDatabase.RegisterCommand(RevealLocations.name, RevealLocations.description, RevealLocations.usage, RevealLocations.Execute);
                     ConsoleCommandsDatabase.RegisterCommand(HideLocations.name, HideLocations.description, HideLocations.usage, HideLocations.Execute);
                     ConsoleCommandsDatabase.RegisterCommand(RevealLocation.name, RevealLocation.description, RevealLocation.usage, RevealLocation.Execute);
+                    ConsoleCommandsDatabase.RegisterCommand(WaterStatus.name, WaterStatus.description, WaterStatus.usage, WaterStatus.Execute);
+                    ConsoleCommandsDatabase.RegisterCommand(WaterEdge.name, WaterEdge.description, WaterEdge.usage, WaterEdge.Execute);
                 }
                 catch (System.Exception ex)
                 {
                     DaggerfallUnity.LogMessage(ex.Message, true);
+                }
+            }
+
+            private static class WaterEdge
+            {
+                public static readonly string name = "water_edge";
+                public static readonly string description = "Prints heightmap Y across a tile edge";
+                public static readonly string usage = "water_edge <x> <y> [row]";
+
+                public static string Execute(params string[] args)
+                {
+                    if (args == null || args.Length < 2)
+                        return HelpCommand.Execute(WaterEdge.name);
+                    int x, y, row = 64;
+                    if (!int.TryParse(args[0], out x) || !int.TryParse(args[1], out y))
+                        return "usage: " + usage;
+                    if (args.Length >= 3)
+                        int.TryParse(args[2], out row);
+
+                    DaggerfallTerrain left;
+                    Terrain leftTerrain;
+                    DaggerfallTerrain right;
+                    Terrain rightTerrain;
+                    if (!ProjectNWaterWorld.TryGetTerrainByPixel(x, y, out left, out leftTerrain) ||
+                        !ProjectNWaterWorld.TryGetTerrainByPixel(x + 1, y, out right, out rightTerrain))
+                        return "water_edge: both terrains are not loaded";
+
+                    row = Mathf.Clamp(row, 0, left.MapData.heightmapSamples.GetLength(0) - 1);
+                    string msg = "edge " + x + "," + y + " row=" + row + "\n";
+                    float[] leftDist = ProjectNTerrainSampler.DebugLocalDistanceProfile(x, y, row);
+                    float[] rightDist = ProjectNTerrainSampler.DebugLocalDistanceProfile(x + 1, y, row);
+                    msg += "left Y/d ";
+                    for (int sx = 0; sx <= 128; sx++)
+                        msg += WorldY(left, leftTerrain, row, sx).ToString("F2") + "/" +
+                               leftDist[sx].ToString("F0") + (sx < 128 ? "," : "");
+                    msg += "\nright Y/d ";
+                    for (int sx = 0; sx <= 128; sx++)
+                        msg += WorldY(right, rightTerrain, row, sx).ToString("F2") + "/" +
+                               rightDist[sx].ToString("F0") + (sx < 128 ? "," : "");
+                    Debug.Log("[ProjectN Water] " + msg);
+                    return msg;
+                }
+
+                static float WorldY(DaggerfallTerrain df, Terrain terrain, int row, int col)
+                {
+                    int cols = df.MapData.heightmapSamples.GetLength(1);
+                    col = Mathf.Clamp(col, 0, cols - 1);
+                    return terrain.transform.position.y +
+                           df.MapData.heightmapSamples[row, col] * terrain.terrainData.size.y;
+                }
+            }
+
+            private static class WaterStatus
+            {
+                public static readonly string name = "water_status";
+                public static readonly string description = "Prints ProjectN water core diagnostics";
+                public static readonly string usage = "water_status";
+
+                public static string Execute(params string[] args)
+                {
+                    GameManager gm = GameManager.Instance;
+                    if (gm == null || gm.PlayerObject == null)
+                        return "water_status: no active game";
+
+                    bool paused = GameManager.IsGamePaused;
+
+                    ITerrainSampler sampler = DaggerfallUnity.Instance.TerrainSampler;
+                    StreamingWorld sw = gm.StreamingWorld;
+                    float oceanSample = sampler.OceanElevation;
+                    if (sampler is ProjectNTerrainSampler)
+                        oceanSample -= ProjectNTerrainSampler.VerticalRebase;
+                    float oceanY = oceanSample * sw.TerrainScale + sw.WorldCompensation.y;
+                    Vector3 pos = gm.PlayerObject.transform.position;
+                    float localSurfaceY;
+                    if (ProjectNWaterWorld.TryGetWaterSurfaceWorldY(pos.x, pos.z, out localSurfaceY))
+                        oceanY = localSurfaceY;
+
+                    DFPosition pixel = gm.PlayerGPS.CurrentMapPixel;
+                    GameObject go = sw.GetTerrainFromPixel(pixel.X, pixel.Y);
+                    DaggerfallTerrain df = go != null ? go.GetComponent<DaggerfallTerrain>() : null;
+                    Terrain terrain = go != null ? go.GetComponent<Terrain>() : null;
+                    float groundY = terrain != null
+                        ? terrain.SampleHeight(pos) + terrain.transform.position.y
+                        : float.NaN;
+
+                    float inputX = InputManager.Instance != null ? InputManager.Instance.Horizontal : 0f;
+                    float inputY = InputManager.Instance != null ? InputManager.Instance.Vertical : 0f;
+                    Vector3 velocity = gm.PlayerController != null ? gm.PlayerController.velocity : Vector3.zero;
+                    bool swimming = gm.PlayerMotor != null && gm.PlayerMotor.IsSwimming;
+                    bool levitating = gm.PlayerMotor != null && gm.PlayerMotor.IsLevitating;
+
+                    string msg = "pixel=" + pixel.X + "," + pixel.Y +
+                        " sampler=" + sampler.GetType().Name + " v" + sampler.Version +
+                        " terrainScale=" + sw.TerrainScale.ToString("F2") +
+                        " terrain=" + (df != null) +
+                        " oceanY=" + oceanY.ToString("F2") +
+                        " player=" + pos.x.ToString("F2") + "," + pos.y.ToString("F2") + "," + pos.z.ToString("F2") +
+                        " groundY=" + groundY.ToString("F2") +
+                        " depth=" + (oceanY - groundY).ToString("F2") +
+                        " input=" + inputX.ToString("F2") + "," + inputY.ToString("F2") +
+                        " velocity=" + velocity.x.ToString("F2") + "," + velocity.y.ToString("F2") + "," + velocity.z.ToString("F2") +
+                        " swimming=" + swimming +
+                        " levitating=" + levitating +
+                        " paused=" + paused +
+                        " coastBake=" + ProjectNCoastDistance.IsLoaded;
+                    Debug.Log("[ProjectN Water] " + msg);
+                    return msg;
                 }
             }
 
