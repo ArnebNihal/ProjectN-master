@@ -609,11 +609,6 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             weaponSwingMode = AddSlider(x, "weaponSwingMode", "weaponSwingModeInfo", DaggerfallUnity.Settings.WeaponSwingMode, "Vanilla", "Click", "Hold");
 
-            // Add mod note
-            TextLabel modNoteLabel = DaggerfallUI.AddTextLabel(DaggerfallUI.DefaultFont, new Vector2(0, 130), GetText("modNote"), optionsPanel);
-            modNoteLabel.HorizontalAlignment = HorizontalAlignment.Center;
-            modNoteLabel.ShadowPosition = Vector2.zero;
-
             // Confirm button
             Button optionsConfirmButton = new Button();
             optionsConfirmButton.Position = new Vector2(0, optionsPanel.InteriorHeight - 15);
@@ -989,32 +984,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             DaggerfallUnity.Settings.EnableController = enableController.IsChecked;
             DaggerfallUnity.Settings.SaveSettings();
 
-            if (ModManager.Instance)
-            {
-                foreach (Mod mod in ModManager.Instance.Mods.Where(x => x.Enabled))
-                {
-                    bool? isGameVersionSatisfied = mod.IsGameVersionSatisfied();
-                    if (isGameVersionSatisfied == false)
-                    {
-                        var messageBox = new DaggerfallMessageBox(uiManager, this, true);
-                        messageBox.SetText(GetText("incompatibleMods"));
-                        messageBox.AddButton(DaggerfallMessageBox.MessageBoxButtons.Yes);
-                        messageBox.AddButton(DaggerfallMessageBox.MessageBoxButtons.No, true);
-                        messageBox.OnButtonClick += (_, messageBoxButton) =>
-                        {
-                            moveNextStage = messageBoxButton == DaggerfallMessageBox.MessageBoxButtons.Yes;
-                            messageBox.CloseWindow();
-                        };
-                        uiManager.PushWindow(messageBox);
-                        return;
-                    }
-                    else if (isGameVersionSatisfied == null)
-                    {
-                        Debug.LogWarningFormat("Unknown format for property \"DFUnity_Version\" of mod {0}. Please use x.y.z version of minimum compatible game build.", mod.Title);
-                    }
-                }
-            }
-
+            // Mod compatibility warnings are intentionally not shown during startup.
             moveNextStage = true;
         }
 
