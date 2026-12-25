@@ -172,6 +172,7 @@ EnableRations=True
 AutoEatRations=True
 EnableSleepiness=True
 UseVanillaGameTime=True
+EnableTemperatureEffects=True
 
 [Experimental]
 TerrainDistance=3

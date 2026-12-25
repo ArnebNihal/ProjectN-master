@@ -12,9 +12,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected Panel mapPage;
         protected Panel rationsPage;
         protected Panel timePage;
+        protected Panel climatePage;
         protected Button mapTabButton;
         protected Button rationsTabButton;
         protected Button timeTabButton;
+        protected Button climateTabButton;
         protected Checkbox projectNMap;
         protected Checkbox explorerMap;
         protected Checkbox performanceDetail;
@@ -29,6 +31,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected Checkbox enableSleepiness;
         protected Checkbox vanillaTime;
         protected Checkbox realTime;
+        protected Checkbox enableTemperature;
 
         public DaggerfallProjectNTogglesWindow(IUserInterfaceManager uiManager, IUserInterfaceWindow previousWindow = null)
             : base(uiManager, previousWindow)
@@ -58,15 +61,19 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             mapTabButton = AddTabButton(10, 18, "Map");
             rationsTabButton = AddTabButton(74, 18, "Survival");
             timeTabButton = AddTabButton(138, 18, "Time");
+            climateTabButton = AddTabButton(202, 18, "Climate");
             mapTabButton.OnMouseClick += MapTabButton_OnMouseClick;
             rationsTabButton.OnMouseClick += RationsTabButton_OnMouseClick;
             timeTabButton.OnMouseClick += TimeTabButton_OnMouseClick;
+            climateTabButton.OnMouseClick += ClimateTabButton_OnMouseClick;
 
             mapPage = AddPage();
             rationsPage = AddPage();
             rationsPage.Enabled = false;
             timePage = AddPage();
             timePage.Enabled = false;
+            climatePage = AddPage();
+            climatePage.Enabled = false;
 
             // World map mode
             AddSectionLabel(mapPage, "World Map", 10, 18);
@@ -122,9 +129,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             realTime.OnToggleState += RealTime_OnToggleState;
             AddInfoLabel(timePage, "Vanilla 12:1 keeps quest timers, enemy spawn waves, and day/night at classic pacing: one game minute every 5 real seconds. Real-time 1:1 advances one game second per real second, so timed quests and periodic spawns take 12 times longer, while hunger, sleep, and weather needs last longer.", 10, 56, 280);
 
+            // Temperature / exposure options
+            AddSectionLabel(climatePage, "Temperature", 10, 18);
+            enableTemperature = AddCheckbox(climatePage, 10, 32, "Enable Temperature Effects", DaggerfallUnity.Settings.EnableTemperatureEffects);
+            AddInfoLabel(climatePage, "Enables temperature fatigue, cold/heat attribute debuffs, and exposure damage. Temperature-caused exhaustion is lethal. Off disables these effects; weather visuals and seasons still apply.", 10, 46, 280);
+
             enableRations.OnToggleState += EnableRations_OnToggleState;
             EnableRations_OnToggleState();
-            SelectTab(true);
+            SelectTab(0);
 
             Button closeButton = new Button();
             closeButton.Size = new Vector2(30, 10);
@@ -198,29 +210,36 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         void MapTabButton_OnMouseClick(BaseScreenComponent sender, Vector2 position)
         {
-            SelectTab(true);
+            SelectTab(0);
         }
 
         void RationsTabButton_OnMouseClick(BaseScreenComponent sender, Vector2 position)
         {
-            SelectTab(false);
+            SelectTab(1);
         }
 
         void TimeTabButton_OnMouseClick(BaseScreenComponent sender, Vector2 position)
         {
-            SelectTab(false, true);
+            SelectTab(2);
         }
 
-        void SelectTab(bool mapSelected, bool timeSelected = false)
+        void ClimateTabButton_OnMouseClick(BaseScreenComponent sender, Vector2 position)
         {
-            mapPage.Enabled = mapSelected;
-            rationsPage.Enabled = !mapSelected && !timeSelected;
-            timePage.Enabled = timeSelected;
+            SelectTab(3);
+        }
+
+        void SelectTab(int tabIndex)
+        {
+            mapPage.Enabled = tabIndex == 0;
+            rationsPage.Enabled = tabIndex == 1;
+            timePage.Enabled = tabIndex == 2;
+            climatePage.Enabled = tabIndex == 3;
             Color selectedColor = new Color(0.25f, 0.45f, 0.25f, 1f);
             Color normalColor = new Color(0.18f, 0.18f, 0.18f, 1f);
-            mapTabButton.BackgroundColor = mapSelected ? selectedColor : normalColor;
-            rationsTabButton.BackgroundColor = (!mapSelected && !timeSelected) ? selectedColor : normalColor;
-            timeTabButton.BackgroundColor = timeSelected ? selectedColor : normalColor;
+            mapTabButton.BackgroundColor = tabIndex == 0 ? selectedColor : normalColor;
+            rationsTabButton.BackgroundColor = tabIndex == 1 ? selectedColor : normalColor;
+            timeTabButton.BackgroundColor = tabIndex == 2 ? selectedColor : normalColor;
+            climateTabButton.BackgroundColor = tabIndex == 3 ? selectedColor : normalColor;
         }
 
         void VanillaTime_OnToggleState()
@@ -315,6 +334,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 if (worldTime != null && worldTime.TimeScale > 0f)
                     worldTime.TimeScale = vanillaTime.IsChecked ? 12f : 1f;
             }
+            if (enableTemperature != null)
+                DaggerfallUnity.Settings.EnableTemperatureEffects = enableTemperature.IsChecked;
 
             DaggerfallUnity.Settings.SaveSettings();
         }
