@@ -1757,8 +1757,9 @@ namespace DaggerfallWorkshop.Game
             PlayerEntity playerEntity = GameManager.Instance.PlayerEntity;
 
             // Decide if npc gives directional hints or marks building on map, always only give directional hints if player is inside
+            bool hasMapAccess = DaggerfallUnity.Settings.VanillaMapAccess || playerEntity.PlayerHasTownMap(playerEntity.Items);
             float randomFloat = UnityEngine.Random.Range(0.0f, 1.0f);
-            if (randomFloat > ChanceToRevealLocationOnMap || GameManager.Instance.IsPlayerInside || !playerEntity.PlayerHasTownMap(playerEntity.Items))
+            if (randomFloat > ChanceToRevealLocationOnMap || GameManager.Instance.IsPlayerInside || !hasMapAccess)
             {
                 answer = GetKeySubjectBuildingDirection();
             }
