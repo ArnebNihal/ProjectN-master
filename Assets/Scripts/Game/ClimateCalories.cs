@@ -136,6 +136,7 @@ namespace DaggerfallWorkshop.Game
                 playerEntity.LastTimePlayerAteOrDrankAtTavern = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToClassicDaggerfallTime() - 10;
                 Sleep.wakeOrSleepTime = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToClassicDaggerfallTime();
             }
+            Sleep.ResetTransientAfterLoad();
         }
 
         public const int tentModelID = 41606;
@@ -160,28 +161,45 @@ namespace DaggerfallWorkshop.Game
         static bool rndmStrtDng = false;
         static bool resetValues = false;
 
+        static bool sharedEventsRegistered = false;
+        static PlayerEntity exhaustedPlayerEntity = null;
+
+        static void RegisterSharedEvents()
+        {
+            if (!sharedEventsRegistered)
+            {
+                sharedEventsRegistered = true;
+                StartGameBehaviour.OnStartGame += ClimatesCalories_OnStartGame;
+                EntityEffectBroker.OnNewMagicRound += ClimatesCaloriesEffects_OnNewMagicRound;
+                EntityEffectBroker.OnNewMagicRound += Hunger.FoodEffects_OnNewMagicRound;
+                EntityEffectBroker.OnNewMagicRound += Camping.OnNewMagicRound_PlaceCamp;
+                PlayerEnterExit.OnTransitionInterior += Camping.Destroy_OnTransition;
+                PlayerEnterExit.OnTransitionExterior += Camping.Destroy_OnTransition;
+                PlayerEnterExit.OnTransitionDungeonInterior += Camping.Destroy_OnTransition;
+                PlayerEnterExit.OnTransitionDungeonExterior += Camping.Destroy_OnTransition;
+                DaggerfallVidPlayerWindow.OnVideoStart += BoolSet_OnVideoStart;
+                DaggerfallVidPlayerWindow.OnVideoEnd += BoolSet_OnVideoEnd;
+                EnemyDeath.OnEnemyDeath += Hunting.EnemyDeath_OnEnemyDeath;
+
+                GameManager.Instance.RegisterPreventRestCondition(() => { return TooExtremeToRest(); }, "The temperature is too extreme to rest.");
+                UIWindowFactory.RegisterCustomUIWindow(UIWindowType.Tavern, typeof(DaggerfallTavernWindow));
+            }
+
+            PlayerEntity currentPlayerEntity = GameManager.Instance.PlayerEntity;
+            if (currentPlayerEntity != null && exhaustedPlayerEntity != currentPlayerEntity)
+            {
+                if (exhaustedPlayerEntity != null)
+                    exhaustedPlayerEntity.OnExhausted -= PassedOut_OnExhausted;
+                currentPlayerEntity.OnExhausted += PassedOut_OnExhausted;
+                exhaustedPlayerEntity = currentPlayerEntity;
+                playerEntity = currentPlayerEntity;
+            }
+        }
+
         [Invoke(StateManager.StateTypes.Start, 0)]
         public static void Init(InitParams initParams)
         {
-            // mod = initParams.Mod;
-            // var go = new GameObject(mod.Title);
-            // instance = go.AddComponent<ClimateCalories>();
-            // mod.SaveDataInterface = instance;
-
-            StartGameBehaviour.OnStartGame += ClimatesCalories_OnStartGame;
-            EntityEffectBroker.OnNewMagicRound += ClimatesCaloriesEffects_OnNewMagicRound;
-            EntityEffectBroker.OnNewMagicRound += Hunger.FoodEffects_OnNewMagicRound;
-            EntityEffectBroker.OnNewMagicRound += Camping.OnNewMagicRound_PlaceCamp;
-            PlayerEnterExit.OnTransitionInterior += Camping.Destroy_OnTransition;
-            PlayerEnterExit.OnTransitionExterior += Camping.Destroy_OnTransition;
-            PlayerEnterExit.OnTransitionDungeonInterior += Camping.Destroy_OnTransition;
-            PlayerEnterExit.OnTransitionDungeonExterior += Camping.Destroy_OnTransition;
-            playerEntity.OnExhausted += PassedOut_OnExhausted;
-            DaggerfallVidPlayerWindow.OnVideoStart += BoolSet_OnVideoStart;
-            DaggerfallVidPlayerWindow.OnVideoEnd += BoolSet_OnVideoEnd;
-
-            GameManager.Instance.RegisterPreventRestCondition(() => { return TooExtremeToRest(); }, "The temperature is too extreme to rest.");
-            UIWindowFactory.RegisterCustomUIWindow(UIWindowType.Tavern, typeof(DaggerfallTavernWindow));
+            RegisterSharedEvents();
 
             ItemHelper itemHelper = DaggerfallUnity.Instance.ItemHelper;
 
@@ -230,8 +248,6 @@ namespace DaggerfallWorkshop.Game
             // PlayerActivate.RegisterCustomActivation(mod, 41000, Camping.BedActivation);
             // PlayerActivate.RegisterCustomActivation(mod, 41001, Camping.BedActivation);
             // PlayerActivate.RegisterCustomActivation(mod, 41002, Camping.BedActivation);
-
-            EnemyDeath.OnEnemyDeath += Hunting.EnemyDeath_OnEnemyDeath;
         }
 
 
@@ -247,8 +263,7 @@ namespace DaggerfallWorkshop.Game
 
         private static void PassedOut_OnExhausted(DaggerfallEntity entity)
         {
-            if (Sleep.Enabled)
-                Sleep.sleepyCounter -= 50;
+            Sleep.OnPlayerExhausted();
             isExhausted = true;
         }
 
@@ -408,24 +423,7 @@ namespace DaggerfallWorkshop.Game
             dfUnity = DaggerfallUnity.Instance;
 
             isVampire = GameManager.Instance.PlayerEffectManager.HasVampirism();
-
-            StartGameBehaviour.OnStartGame += ClimatesCalories_OnStartGame;
-            EntityEffectBroker.OnNewMagicRound += ClimatesCaloriesEffects_OnNewMagicRound;
-            EntityEffectBroker.OnNewMagicRound += Hunger.FoodEffects_OnNewMagicRound;
-            EntityEffectBroker.OnNewMagicRound += Camping.OnNewMagicRound_PlaceCamp;
-            PlayerEnterExit.OnTransitionInterior += Camping.Destroy_OnTransition;
-            PlayerEnterExit.OnTransitionExterior += Camping.Destroy_OnTransition;
-            PlayerEnterExit.OnTransitionDungeonInterior += Camping.Destroy_OnTransition;
-            PlayerEnterExit.OnTransitionDungeonExterior += Camping.Destroy_OnTransition;
-            playerEntity.OnExhausted += PassedOut_OnExhausted;
-            DaggerfallVidPlayerWindow.OnVideoStart += BoolSet_OnVideoStart;
-            DaggerfallVidPlayerWindow.OnVideoEnd += BoolSet_OnVideoEnd;
-
-            GameManager.Instance.RegisterPreventRestCondition(() => { return TooExtremeToRest(); }, "The temperature is too extreme to rest.");
-            UIWindowFactory.RegisterCustomUIWindow(UIWindowType.Tavern, typeof(DaggerfallTavernWindow));
-
-            ItemHelper itemHelper = DaggerfallUnity.Instance.ItemHelper;
-            EnemyDeath.OnEnemyDeath += Hunting.EnemyDeath_OnEnemyDeath;
+            RegisterSharedEvents();
 
             playerEnterExit = GameManager.Instance.PlayerEnterExit;
             playerEffectManager = GameManager.Instance.PlayerEntity.EntityBehaviour.GetComponent<EntityEffectManager>();

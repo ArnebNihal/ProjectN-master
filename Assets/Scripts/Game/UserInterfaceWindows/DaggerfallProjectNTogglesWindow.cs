@@ -264,8 +264,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 DaggerfallUnity.Settings.EnableRations = enableRations.IsChecked;
             if (autoRations != null)
                 DaggerfallUnity.Settings.AutoEatRations = autoRations.IsChecked;
-            if (enableSleepiness != null)
+            if (enableSleepiness != null && DaggerfallUnity.Settings.EnableSleepiness != enableSleepiness.IsChecked)
+            {
                 DaggerfallUnity.Settings.EnableSleepiness = enableSleepiness.IsChecked;
+                Sleep.ResetSleepiness();
+            }
 
             DaggerfallUnity.Settings.SaveSettings();
         }
