@@ -25,12 +25,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         const string nativeImgName = "LGBK00I0.IMG";
         const int extraLeading = 0;
         const int maxPageLines = 21;
+        const int maxTextWidth = 260;
 
         Texture2D nativeTexture;
         DaggerfallFont currentFont;
         List<TextLabel> pageLabels = new List<TextLabel>();
+        List<int> previousPageStarts = new List<int>();
         int pageLines;
         int pageStartLine = 0;
+        int pageEndLine = 0;
 
         bool isCloseWindowDeferred = false;
 
@@ -68,6 +71,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             exitButton.Hotkey = DaggerfallShortcut.GetBinding(DaggerfallShortcut.Buttons.HistoryExit);
             exitButton.OnKeyboardEvent += ExitButton_OnKeyboardEvent;
 
+            previousPageStarts.Clear();
+            pageStartLine = 0;
+            pageEndLine = 0;
             LayoutPage();
             DaggerfallUI.Instance.PlayOneShot(SoundClips.OpenBook);
 
@@ -113,6 +119,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
             pageStartLine = 0; // Go back to the first page
+            previousPageStarts.Clear();
             CloseWindow();
         }
 
@@ -127,6 +134,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             {
                 isCloseWindowDeferred = false;
                 pageStartLine = 0; // Go back to the first page
+                previousPageStarts.Clear();
                 CloseWindow();
             }
         }
@@ -135,6 +143,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             if (IsSetup)
             {
+                previousPageStarts.Clear();
+                pageStartLine = 0;
+                pageEndLine = 0;
                 LayoutPage();
                 DaggerfallUI.Instance.PlayOneShot(SoundClips.OpenBook);
             }
@@ -144,24 +155,38 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             ClearPage();
             pageLines = 0;
+            pageEndLine = pageStartLine;
+            List<string> backStory = GameManager.Instance.PlayerEntity.BackStory;
+            if (backStory == null)
+                return;
 
             int x = 20, y = 25;
-            for (int i = pageStartLine; i < GameManager.Instance.PlayerEntity.BackStory.Count; i++)
+            for (int i = pageStartLine; i < backStory.Count; i++)
             {
-                TextLabel label = DaggerfallUI.AddTextLabel(currentFont, new Vector2(x, y), GameManager.Instance.PlayerEntity.BackStory[i], NativePanel);
+                TextLabel label = DaggerfallUI.AddTextLabel(currentFont, new Vector2(x, y), string.Empty, NativePanel);
                 label.HorizontalAlignment = HorizontalAlignment.None;
                 label.TextColor = DaggerfallUI.DaggerfallDefaultTextColor;
                 label.ShadowColor = DaggerfallUI.DaggerfallDefaultShadowColor;
                 label.ShadowPosition = DaggerfallUI.DaggerfallDefaultShadowPos;
-                pageLabels.Add(label);
-                pageLines++;
+                label.WrapText = true;
+                label.WrapWords = true;
+                label.MaxWidth = maxTextWidth;
+                label.Text = (backStory[i] ?? string.Empty).Replace('*', ' ');
 
-                if (pageLines == maxPageLines)
+                int labelLines = Mathf.Max(1, label.NumTextLines);
+                if (pageLines > 0 && pageLines + labelLines > maxPageLines)
                 {
+                    NativePanel.Components.Remove(label);
                     break;
                 }
 
-                y += currentFont.GlyphHeight + extraLeading;
+                pageLabels.Add(label);
+                pageLines += labelLines;
+                pageEndLine = i + 1;
+                y += label.TextHeight + extraLeading;
+
+                if (pageLines >= maxPageLines)
+                    break;
             }
         }
 
@@ -181,9 +206,13 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         bool MoveNextPage()
         {
-            if (pageStartLine + maxPageLines < GameManager.Instance.PlayerEntity.BackStory.Count)
+            int count = GameManager.Instance.PlayerEntity.BackStory != null
+                ? GameManager.Instance.PlayerEntity.BackStory.Count
+                : 0;
+            if (pageEndLine > pageStartLine && pageEndLine < count)
             {
-                pageStartLine += maxPageLines;
+                previousPageStarts.Add(pageStartLine);
+                pageStartLine = pageEndLine;
 
                 return true;
             }
@@ -193,9 +222,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         bool MovePreviousPage()
         {
-            if (pageStartLine != 0)
+            if (previousPageStarts.Count > 0)
             {
-                pageStartLine -= maxPageLines;
+                pageStartLine = previousPageStarts[previousPageStarts.Count - 1];
+                previousPageStarts.RemoveAt(previousPageStarts.Count - 1);
 
                 return true;
             }

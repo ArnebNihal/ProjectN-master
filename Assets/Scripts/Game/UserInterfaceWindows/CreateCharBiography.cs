@@ -212,7 +212,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 case 11:
                     for (int i = 0; i < buttonCount; i++)
                     {
-                        if (i >= questionAnswers[generalQuestionIndex].Count)
+                        if ((generalQuestionIndex == 0 && i > 1) || i >= questionAnswers[generalQuestionIndex].Count)
                         {
                             answerLabels[i].Text = string.Empty;
                             answerLabelsBis[i].Text = string.Empty;
@@ -249,24 +249,41 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     break;
 
                 case 9:
+                    int regionCount = GetSelectedProvinceRegionCount();
+                    int pageCount = (regionCount + 7) / 8;
+                    if (pageCount == 0)
+                        multipageIndex = 0;
+                    else if (multipageIndex >= pageCount)
+                        multipageIndex = pageCount - 1;
+                    if (multipageIndex < 0)
+                        multipageIndex = 0;
+
+                    int[] selectedRegions = regionCount > 0
+                        ? WorldData.WorldSetting.regionInProvince[answers[1]]
+                        : null;
                     for (int i = 0; i < buttonCount; i++)
                     {
-                        if (multipageIndex > WorldData.WorldSetting.regionInProvince[answers[1]].Length / 8)
-                            multipageIndex--;
-                        if (multipageIndex == 0 && i == 0)
-                            answerLabels[i].Text = sLQuestions.Answers[0];
-                        else if (i == 0)
-                            answerLabels[i].Text = sLQuestions.Answers[sLQuestions.Answers.Length - 2];
+                        answerLabelsBis[i].Text = string.Empty;
+                        if (i == 0)
+                        {
+                            answerLabels[i].Text = multipageIndex == 0
+                                ? sLQuestions.Answers[0]
+                                : sLQuestions.Answers[sLQuestions.Answers.Length - 2];
+                        }
                         else if (i < buttonCount - 1)
-                            {
-                                if (i + (8 * multipageIndex) - 1 < WorldData.WorldSetting.regionInProvince[answers[1]].Length)
-                                    answerLabels[i].Text = WorldData.WorldSetting.RegionNames[WorldData.WorldSetting.regionInProvince[answers[1]][i + (8 * multipageIndex) - 1]];
-                                else answerLabels[i].Text = string.Empty;
-                            }
-                        else if (i == (buttonCount - 1) && multipageIndex < WorldData.WorldSetting.regionInProvince[answers[1]].Length / 8) 
-                            answerLabels[i].Text = sLQuestions.Answers[sLQuestions.Answers.Length - 1];
-                        else 
-                            answerLabels[i].Text = string.Empty;
+                        {
+                            int regionIndex = multipageIndex * 8 + (i - 1);
+                            if (selectedRegions != null && regionIndex < regionCount)
+                                answerLabels[i].Text = WorldData.WorldSetting.RegionNames[selectedRegions[regionIndex]];
+                            else
+                                answerLabels[i].Text = string.Empty;
+                        }
+                        else
+                        {
+                            answerLabels[i].Text = multipageIndex < pageCount - 1
+                                ? sLQuestions.Answers[sLQuestions.Answers.Length - 1]
+                                : string.Empty;
+                        }
                     }
                     break;
 
@@ -445,39 +462,190 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     messageBox.Show();
                 }
             }
-            else{
-                if (answerIndex >= answerLabels.Length)
+            else
+            {
+                if (answerIndex < 0 || answerIndex >= answerLabels.Length)
                 {
                     return; // not an answer for this question
                 }
-                else if (generalQuestionIndex == 9 && answerIndex == 9)
+
+                if (generalQuestionIndex == 9)
                 {
-                    multipageIndex++;
-                    PopulateControls(generalQuestionIndex);
+                    HandleRegionQuestionClick(answerIndex);
+                    return;
                 }
-                else if (generalQuestionIndex == 9 && multipageIndex != 0 && answerIndex == 0)
+
+                // Only Tamriel (button 1) is implemented on the area question.
+                if (generalQuestionIndex == 0 && answerIndex > 1)
+                    return;
+
+                // Ignore blank buttons when a question has fewer answers than the grid.
+                if (generalQuestionIndex >= 10 && generalQuestionIndex <= 12 &&
+                    answerIndex != 0 && answerIndex >= questionAnswers[generalQuestionIndex].Count)
+                    return;
+
+                // Button 0 is "Choose randomly" on every general question.
+                if (answerIndex == 0)
                 {
-                    multipageIndex--;
-                    PopulateControls(generalQuestionIndex);
+                    if (generalQuestionIndex == 0)
+                        answerIndex = 1; // Tamriel is the only implemented starting continent
+                    else if (generalQuestionIndex == 1)
+                        answerIndex = PickRandomProvinceAnswer();
+                    else
+                        answerIndex = PickRandomGeneralAnswer(generalQuestionIndex);
                 }
-                else if (generalQuestionIndex < questionAnswers.Length - 1)
+
+                if (answerIndex < 0)
+                    return;
+
+                if (generalQuestionIndex < questionAnswers.Length - 1)
                 {
                     Debug.Log("generalQuestionIndex(" + generalQuestionIndex + ") < questionAnswers.Length(" + questionAnswers.Length + ") - 1");
-                    if (generalQuestionIndex == 9)
-                        answers.Add((answerIndex - 1) + multipageIndex * 8);
-                    else answers.Add(answerIndex);
+                    answers.Add(answerIndex);
                     generalQuestionIndex = GetNextQuestion(generalQuestionIndex, answerIndex);
                     PopulateControls(generalQuestionIndex);
                 }
                 else
                 {
                     Debug.Log("generalQuestionIndex: " + generalQuestionIndex);
+                    // Age answers are stored as source answer indices 19..25, but
+                    // GenerateStartingState expects age cases 1..7.
+                    if (generalQuestionIndex == 12 && answerIndex > 0 && answerIndex < questionAnswers[12].Count)
+                        answerIndex = questionAnswers[12][answerIndex] - 18;
                     answers.Add(answerIndex);
                     StartGameBehaviour.startingState = GenerateStartingState(answers);
                     generalQuestionEnded = true;
                     PopulateControls(biogFile.Questions[questionIndex]);
                 }
             }
+        }
+
+        int GetSelectedProvinceRegionCount()
+        {
+            if (WorldData.WorldSetting == null || WorldData.WorldSetting.regionInProvince == null ||
+                answers == null || answers.Count < 2)
+                return 0;
+
+            int provinceAnswer = answers[1];
+            if (provinceAnswer < 0 || provinceAnswer >= WorldData.WorldSetting.regionInProvince.Length ||
+                WorldData.WorldSetting.regionInProvince[provinceAnswer] == null)
+                return 0;
+
+            return WorldData.WorldSetting.regionInProvince[provinceAnswer].Length;
+        }
+
+        int PickRandomProvinceAnswer()
+        {
+            if (WorldData.WorldSetting == null || WorldData.WorldSetting.regionInProvince == null)
+                return 1;
+
+            int provinceCount = Math.Min(Enum.GetNames(typeof(ProvinceNames)).Length, WorldData.WorldSetting.regionInProvince.Length);
+            List<int> candidates = new List<int>();
+            for (int province = 1; province < provinceCount; province++)
+            {
+                int[] regions = WorldData.WorldSetting.regionInProvince[province];
+                if (regions != null && regions.Length > 0)
+                    candidates.Add(province);
+            }
+
+            if (candidates.Count == 0)
+                return 1;
+            return candidates[UnityEngine.Random.Range(0, candidates.Count)];
+        }
+
+        int PickRandomGeneralAnswer(int question)
+        {
+            if (question < 0 || question >= questionAnswers.Length || questionAnswers[question].Count <= 1)
+                return -1;
+
+            // Index 0 is the "Choose randomly" button itself.
+            return UnityEngine.Random.Range(1, questionAnswers[question].Count);
+        }
+
+        int PickLoadedRegion(List<int> candidates, int fallbackRegion)
+        {
+            List<int> valid = new List<int>();
+            if (candidates != null && WorldMaps.regionTiles != null &&
+                WorldData.WorldSetting != null && WorldData.WorldSetting.RegionNames != null)
+            {
+                int regionCount = WorldData.WorldSetting.RegionNames.Length;
+                for (int i = 0; i < candidates.Count; i++)
+                {
+                    int candidate = candidates[i];
+                    List<int> tiles;
+                    if (candidate >= 0 && candidate < regionCount &&
+                        WorldMaps.regionTiles.TryGetValue(candidate, out tiles) && tiles != null && tiles.Count > 0)
+                        valid.Add(candidate);
+                }
+            }
+
+            if (valid.Count > 0)
+                return valid[UnityEngine.Random.Range(0, valid.Count)];
+
+            List<int> fallbackTiles;
+            if (fallbackRegion >= 0 && WorldMaps.regionTiles != null &&
+                WorldMaps.regionTiles.TryGetValue(fallbackRegion, out fallbackTiles) &&
+                fallbackTiles != null && fallbackTiles.Count > 0)
+                return fallbackRegion;
+
+            if (WorldMaps.regionTiles != null && WorldData.WorldSetting != null && WorldData.WorldSetting.RegionNames != null)
+            {
+                for (int r = 0; r < WorldData.WorldSetting.RegionNames.Length; r++)
+                {
+                    List<int> tiles;
+                    if (WorldMaps.regionTiles.TryGetValue(r, out tiles) && tiles != null && tiles.Count > 0)
+                        return r;
+                }
+            }
+
+            return fallbackRegion >= 0 ? fallbackRegion : 0;
+        }
+
+        void HandleRegionQuestionClick(int answerIndex)
+        {
+            int regionCount = GetSelectedProvinceRegionCount();
+            int pageCount = (regionCount + 7) / 8;
+
+            if (answerIndex == 9)
+            {
+                if (multipageIndex + 1 < pageCount)
+                {
+                    multipageIndex++;
+                    PopulateControls(9);
+                }
+                return;
+            }
+
+            if (answerIndex == 0 && multipageIndex > 0)
+            {
+                multipageIndex--;
+                PopulateControls(9);
+                return;
+            }
+
+            int regionAnswer;
+            if (answerIndex == 0)
+            {
+                if (regionCount <= 0)
+                {
+                    // No usable regions in this province; let GenerateStartingState use its fallback.
+                    answers.Add(0);
+                    generalQuestionIndex = GetNextQuestion(9, 0);
+                    PopulateControls(generalQuestionIndex);
+                    return;
+                }
+                regionAnswer = UnityEngine.Random.Range(0, regionCount);
+            }
+            else
+            {
+                regionAnswer = multipageIndex * 8 + (answerIndex - 1);
+                if (regionAnswer < 0 || regionAnswer >= regionCount)
+                    return;
+            }
+
+            answers.Add(regionAnswer);
+            generalQuestionIndex = GetNextQuestion(9, regionAnswer);
+            PopulateControls(generalQuestionIndex);
         }
 
         int GetNextQuestion(int questionIndex, int answerIndex)
@@ -514,6 +682,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             (DFPosition, int, int, int, DFBlock) parentsPlace;
             int randomProvince = 0;
             int region = -1;
+            int homeRegion = -1;
             int provinceOffset = 0;
             dataForBiog = new DataForBiog();
 
@@ -547,7 +716,15 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     case 2:
                         // int index = (givenAnswers[i] / 10 * 8) + (givenAnswers[i] % 10 - 1);
                         // Debug.Log("givenAnswers[i]: " + givenAnswers[i] + ", index: " + index);
-                        region = regions[givenAnswers[i]];
+                        if (regions.Count == 0)
+                        {
+                            startingData.primaryPosition = new DFPosition(10668, 4285);
+                            startingData.startsFromPrimary = true;
+                            startingData.startingHouse = false;
+                            return startingData;
+                        }
+                        int regionAnswer = Mathf.Clamp(givenAnswers[i], 0, regions.Count - 1);
+                        region = regions[regionAnswer];
                         dataForBiog.HomeregionName = dataForBiog.MovedregionName = WorldData.WorldSetting.RegionNames[region];
                         Debug.Log("region: " + WorldData.WorldSetting.RegionNames[region]);
                         break;
@@ -735,7 +912,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                                         regions.Add(WorldData.WorldSetting.regionBorders[st]);
                                     }
                                 }
-                                region = regions[UnityEngine.Random.Range(0, regions.Count)];
+                                region = PickLoadedRegion(regions, region);
                                 dataForBiog.MovedregionName = WorldData.WorldSetting.RegionNames[region];
 
                                 foreach (int tile in WorldMaps.regionTiles[region])
@@ -769,11 +946,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                                 break;
 
                             case 3:     // "I lost my parents and grew up in an orphanage"
-                                // randomProvince = givenAnswers[1];
-                                // regions = new List<int>();
-                                // regions.AddRange(WorldData.WorldSetting.regionInProvince[givenAnswers[1]].ToList());
-                                region = givenAnswers[2];
-
+                                // Keep the home region resolved from givenAnswers[2] in case 2.
                                 foreach (int tile in WorldMaps.regionTiles[region])
                                 {
                                     DFRegion tileLoaded = WorldMaps.ConvertWorldMapsToDFRegion(tile, true);
@@ -803,16 +976,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                                 break;
 
                             case 4:     // "They sent me to some relatives, for reasons unknown"
+                                homeRegion = region;
                                 regions = new List<int>();
-                                for (int st = 20 * givenAnswers[2]; st < 20 * (givenAnswers[2] + 1); st++)
+                                for (int st = 20 * homeRegion; st < 20 * (homeRegion + 1); st++)
                                 {
                                     if (WorldData.WorldSetting.regionBorders[st] < WorldData.WorldSetting.RegionNames.Length)
                                     {
-                                        Debug.Log("Adding region " + WorldData.WorldSetting.RegionNames[WorldData.WorldSetting.regionBorders[st]] + " to the borders of " + WorldData.WorldSetting.RegionNames[givenAnswers[2]]);
+                                        Debug.Log("Adding region " + WorldData.WorldSetting.RegionNames[WorldData.WorldSetting.regionBorders[st]] + " to the borders of " + WorldData.WorldSetting.RegionNames[homeRegion]);
                                         regions.Add(WorldData.WorldSetting.regionBorders[st]);
                                     }
                                 }
-                                region = regions[UnityEngine.Random.Range(0, regions.Count)];
+                                region = PickLoadedRegion(regions, homeRegion);
 
                                 foreach (int tile in WorldMaps.regionTiles[region])
                                 {
@@ -847,11 +1021,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                                 break;
 
                             case 5:     // "They sent me abroad to receive a better education"
-                                // randomProvince = UnityEngine.Random.Range(0, Enum.GetNames(typeof(ProvinceNames)).Length);
-                                // regions = new List<int>();
-                                regions.AddRange(WorldData.WorldSetting.regionInProvince[givenAnswers[1]].ToList());
-                                regions.Remove(givenAnswers[2]);
-                                region = regions[UnityEngine.Random.Range(0, regions.Count)];
+                                homeRegion = region;
+                                regions = new List<int>();
+                                if (WorldData.WorldSetting.regionInProvince[givenAnswers[1]] != null)
+                                    regions.AddRange(WorldData.WorldSetting.regionInProvince[givenAnswers[1]].ToList());
+                                regions.Remove(homeRegion);
+                                region = PickLoadedRegion(regions, homeRegion);
 
                                 foreach (int tile in WorldMaps.regionTiles[region])
                                 {
