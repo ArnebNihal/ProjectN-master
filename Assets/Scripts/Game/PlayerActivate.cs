@@ -1239,6 +1239,13 @@ namespace DaggerfallWorkshop.Game
             StaticDoor door;
             if (CustomDoor.HasHit(hit, out door) || (doors && doors.HasHit(hit.point, out door)))
             {
+                // Some prop doors carry a sentinel building key without a
+                // BuildingDirectory entry. They cannot transition indoors.
+                BuildingDirectory buildingDirectory = GameManager.Instance.StreamingWorld.GetCurrentBuildingDirectory();
+                BuildingSummary buildingSummary;
+                if (!buildingDirectory || !buildingDirectory.GetBuildingSummary(door.buildingKey, out buildingSummary))
+                    return false;
+
                 // Discover building - this is needed to check lock level and transition to interior
                 GameManager.Instance.PlayerGPS.DiscoverBuilding(door.buildingKey);
 
@@ -1248,7 +1255,7 @@ namespace DaggerfallWorkshop.Game
                     dfAudioSource.PlayOneShot(SoundClips.PlayerDoorBash);
 
                 // Get lock value from discovered building
-                int lockValue = 0;
+                int lockValue = GetBuildingLockValue(buildingSummary);
                 PlayerGPS.DiscoveredBuilding discoveredBuilding;
                 if (GameManager.Instance.PlayerGPS.GetDiscoveredBuilding(door.buildingKey, out discoveredBuilding))
                     lockValue = GetBuildingLockValue(discoveredBuilding.quality);
@@ -1304,9 +1311,11 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
-            // Get building discovery data - this is added when player clicks door at exterior
+            // Get building discovery data, falling back to the live building
+            // directory if discovery registration did not succeed (e.g. bashing
+            // a real building before its discovery entry exists).
             PlayerGPS.DiscoveredBuilding db;
-            if (!GameManager.Instance.PlayerGPS.GetDiscoveredBuilding(door.buildingKey, out db))
+            if (!GameManager.Instance.PlayerGPS.GetAnyBuilding(door.buildingKey, out db))
             {
                 Debug.LogErrorFormat("PlayerActivate.TransitionInterior() could not retrieve DiscoveredBuilding for key {0}.", door.buildingKey);
                 return;
