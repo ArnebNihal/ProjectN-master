@@ -476,8 +476,8 @@ namespace DaggerfallWorkshop
                 if ((modelGO != null) && (isAutomapRun))
                     modelGO.AddComponent<AutomapModel>();
 
-                // Make ladder collider convex and ladder functionality, if set up as propModelType
-                if (obj.ModelIdNum == ladderModelId && obj.ObjectType == propModelType)
+                // Add ladder functionality to every classic ladder model, including ObjectType 0 ladders
+                if (obj.ModelIdNum == ladderModelId)
                 {
                     var meshCollider = modelGO.GetComponent<MeshCollider>();
                     if (meshCollider) meshCollider.convex = true;
@@ -621,23 +621,28 @@ namespace DaggerfallWorkshop
             markers.Clear();
             foreach (DFBlock.RmbBlockFlatObjectRecord obj in recordData.Interior.BlockFlatObjectRecords)
             {
-                (int, int, int, int) flatCategories = RMBLayout.GetBillboardParameters(obj.TextureArchive, obj.TextureRecord);
-                bool isPresent = false;
+                bool isEditorMarker = obj.TextureArchive == TextureReader.EditorFlatsTextureArchive;
+                bool isPresent = isEditorMarker;
 
-                switch (flatCategories.Item1)
+                // Editor markers (ladders, enter points, rest spots, treasure) are never randomized or hidden.
+                if (!isEditorMarker)
                 {
-                    case 1:
-                        swapObj[counter] = RMBLayout.ApplyFlagsToInterior(obj, flatCategories, playerGPS.CurrentRegionIndex, playerGPS.CurrentMapID, randomiseFlats, true, out isPresent);
-                        break;
-                    case 2:
-                        swapObj[counter] = RMBLayout.ApplyFlagsToFauna(obj, flatCategories, playerGPS.CurrentRegionIndex, playerGPS.CurrentMapID, randomiseFlats, true, out isPresent);
-                        break;
-                    case 4:
-                        swapObj[counter] = RMBLayout.ApplyFlagsToFlora(obj, flatCategories, playerGPS.CurrentRegionIndex, playerGPS.CurrentMapID, randomiseFlats, true, out isPresent);
-                        break;
-                    default:
-                        Debug.Log("Wrong flat category passed by DaggerfallInterior.AddFlats: texture " + obj.TextureArchive + "." + obj.TextureRecord + ", in building " + buildingData.buildingKey); 
-                        break;
+                    (int, int, int, int) flatCategories = RMBLayout.GetBillboardParameters(obj.TextureArchive, obj.TextureRecord);
+                    switch (flatCategories.Item1)
+                    {
+                        case 1:
+                            swapObj[counter] = RMBLayout.ApplyFlagsToInterior(obj, flatCategories, playerGPS.CurrentRegionIndex, playerGPS.CurrentMapID, randomiseFlats, true, out isPresent);
+                            break;
+                        case 2:
+                            swapObj[counter] = RMBLayout.ApplyFlagsToFauna(obj, flatCategories, playerGPS.CurrentRegionIndex, playerGPS.CurrentMapID, randomiseFlats, true, out isPresent);
+                            break;
+                        case 4:
+                            swapObj[counter] = RMBLayout.ApplyFlagsToFlora(obj, flatCategories, playerGPS.CurrentRegionIndex, playerGPS.CurrentMapID, randomiseFlats, true, out isPresent);
+                            break;
+                        default:
+                            Debug.Log("Wrong flat category passed by DaggerfallInterior.AddFlats: texture " + obj.TextureArchive + "." + obj.TextureRecord + ", in building " + buildingData.buildingKey);
+                            break;
+                    }
                 }
                 if (!isPresent) continue;
 
