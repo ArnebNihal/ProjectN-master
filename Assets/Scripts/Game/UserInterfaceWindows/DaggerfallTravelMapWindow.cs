@@ -3129,6 +3129,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             return group;
         }
 
+        Color32 GetBorderColour(int group, int neighborGroup, bool provinceMode)
+        {
+            if (provinceMode || GetProvinceGroup(group) != GetProvinceGroup(neighborGroup))
+                return provinceBorderColour;
+
+            return elevationColours[0];
+        }
+
         // Gets name of region
         protected string GetRegionName(int region)
         {
@@ -3258,6 +3266,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         }
 
         static readonly Color32[] elevationColours = CreateElevationColours();
+        static readonly Color32 provinceBorderColour = new Color32(220, 45, 45, 255);
 
         static Color32[] CreateElevationColours()
         {
@@ -3410,7 +3419,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                                 if (neighborGroup >= 0 && neighborGroup != group)
                                 {
                                     int ownerX = key > BorderGroupKey(neighborGroup, playerBorderGroup) ? x : x + 1;
-                                    dynamicTravelMap[destRow + ownerX] = elevationColours[0];
+                                    dynamicTravelMap[destRow + ownerX] = GetBorderColour(group, neighborGroup, useProvinceBorders);
                                 }
                             }
                         }
@@ -3425,7 +3434,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                                 if (neighborGroup >= 0 && neighborGroup != group)
                                 {
                                     int ownerY = key > BorderGroupKey(neighborGroup, playerBorderGroup) ? y : y + 1;
-                                    dynamicTravelMap[(height - 1 - ownerY) * width + x] = elevationColours[0];
+                                    dynamicTravelMap[(height - 1 - ownerY) * width + x] = GetBorderColour(group, neighborGroup, useProvinceBorders);
                                 }
                             }
                         }
