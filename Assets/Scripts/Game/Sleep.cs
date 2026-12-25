@@ -28,9 +28,63 @@ namespace DaggerfallWorkshop.Game
         static private uint currentTime = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToClassicDaggerfallTime();
         static private bool campSleep = false;
 
+        const int MaxSleepyCounter = 1000;
+        static private bool wasEnabled = true;
+        static private bool hasProcessedAwakeMinute = false;
+        static private uint lastProcessedAwakeMinute = 0;
+        static private bool hasLastFatigueDrain = false;
+        static private uint lastFatigueDrainMinute = 0;
+        static private int lastFatigueDrainAmount = 0;
+        static private int lastFatigueDrainBefore = 0;
+        static private int lastFatigueDrainCounter = 0;
+        static private uint lastFatigueDrainAwakeHours = 0;
+
         static public bool Enabled
         {
             get { return DaggerfallUnity.Settings.EnableSleepiness; }
+        }
+
+        static private void ClampSleepyCounter()
+        {
+            if (sleepyCounter < 0)
+                sleepyCounter = 0;
+            else if (sleepyCounter > MaxSleepyCounter)
+                sleepyCounter = MaxSleepyCounter;
+        }
+
+        static private void ResetState()
+        {
+            sleepy = false;
+            exhausted = false;
+            sleepyCounter = 0;
+            awake = true;
+            campSleep = false;
+            gameMinutes = currentTime;
+            wakeOrSleepTime = currentTime;
+            awakeOrAsleepHours = 0;
+            hasProcessedAwakeMinute = false;
+            hasLastFatigueDrain = false;
+        }
+
+        static public void ResetSleepiness()
+        {
+            currentTime = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToClassicDaggerfallTime();
+            ResetState();
+            wasEnabled = Enabled;
+        }
+
+        static public void ResetTransientAfterLoad()
+        {
+            currentTime = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToClassicDaggerfallTime();
+            awake = true;
+            campSleep = false;
+            gameMinutes = currentTime;
+            awakeOrAsleepHours = currentTime > wakeOrSleepTime ? (currentTime - wakeOrSleepTime) / 60 : 0;
+            sleepy = sleepyCounter > 0;
+            exhausted = sleepyCounter > 200;
+            hasProcessedAwakeMinute = false;
+            hasLastFatigueDrain = false;
+            wasEnabled = Enabled;
         }
 
         static public void SleepCheck(int sleepTemp = 0)
@@ -38,19 +92,26 @@ namespace DaggerfallWorkshop.Game
             currentTime = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToClassicDaggerfallTime();
             if (!Enabled)
             {
-                sleepy = false;
-                exhausted = false;
-                sleepyCounter = 0;
-                awake = true;
-                campSleep = false;
-                gameMinutes = currentTime;
-                wakeOrSleepTime = currentTime;
-                awakeOrAsleepHours = 0;
+                ResetState();
+                wasEnabled = false;
                 return;
             }
 
-            if (sleepyCounter < 0)
-                sleepyCounter = 0;
+            if (!wasEnabled)
+            {
+                ResetState();
+                wasEnabled = true;
+            }
+
+            if (currentTime < wakeOrSleepTime)
+            {
+                Debug.LogWarningFormat("[Sleep] Game time moved backwards from {0} to {1}; resetting sleep wake time.", wakeOrSleepTime, currentTime);
+                wakeOrSleepTime = currentTime;
+                gameMinutes = currentTime;
+                awakeOrAsleepHours = 0;
+            }
+
+            ClampSleepyCounter();
             //Debug.Log("[Climates & Calories] sleepyCounter = " + sleepyCounter.ToString());
             if (ClimateCalories.isVampire)
             {
@@ -96,17 +157,31 @@ namespace DaggerfallWorkshop.Game
                 }
                 campSleep = false;    
                 sleepyCounter += qualityPenalty;
+                ClampSleepyCounter();
             }
+
+            // Time skips run catch-up magic rounds at the same game minute. Process awake debt and drain once
+            // per minute so they are not multiplied by the catch-up loop. Rest ticks intentionally stay per-call.
+            if (hasProcessedAwakeMinute && currentTime == lastProcessedAwakeMinute)
+                return;
+            hasProcessedAwakeMinute = true;
+            lastProcessedAwakeMinute = currentTime;
+
            // Debug.Log("[Climates & Calories] NotResting()");
             gameMinutes = currentTime;
-            awakeOrAsleepHours = (gameMinutes - wakeOrSleepTime) / 60;
-            sleepyCounter += Mathf.Max((int)(awakeOrAsleepHours - 6) / 6, 0);
+            long elapsedMinutes = (long)gameMinutes - (long)wakeOrSleepTime;
+            if (elapsedMinutes < 0)
+                elapsedMinutes = 0;
+            awakeOrAsleepHours = (uint)(elapsedMinutes / 60);
+            sleepyCounter += Mathf.Max((int)awakeOrAsleepHours - 6, 0) / 6;
+            ClampSleepyCounter();
             //Debug.Log("[Climates & Calories] awakeOrAsleepHours = " + awakeOrAsleepHours.ToString());
             if (sleepyCounter > 0 && !sleepy)
             {
                 sleepy = true;
                 DaggerfallUI.AddHUDText("You stiffle a yawn...");
                 sleepyCounter++;
+                ClampSleepyCounter();
             }
 
             if (sleepyCounter > 200 && !exhausted)
@@ -114,13 +189,23 @@ namespace DaggerfallWorkshop.Game
                 ModManager.Instance.SendModMessage("TravelOptions", "pauseTravel");
                 DaggerfallUI.AddHUDText("You really need some sleep...");
                 sleepyCounter++;
+                ClampSleepyCounter();
                 exhausted = true;
             }
 
             if (sleepyCounter > 0)
             {
                 int fatigueDmg = sleepyCounter / 20;
-                playerEntity.DecreaseFatigue(fatigueDmg);
+                if (fatigueDmg > 0)
+                {
+                    hasLastFatigueDrain = true;
+                    lastFatigueDrainMinute = currentTime;
+                    lastFatigueDrainAmount = fatigueDmg;
+                    lastFatigueDrainBefore = playerEntity.CurrentFatigue;
+                    lastFatigueDrainCounter = sleepyCounter;
+                    lastFatigueDrainAwakeHours = awakeOrAsleepHours;
+                    playerEntity.DecreaseFatigue(fatigueDmg);
+                }
                 //Debug.Log("[Climates & Calories] fatigueDmg = " + fatigueDmg.ToString());
             }
             else
@@ -140,6 +225,8 @@ namespace DaggerfallWorkshop.Game
             }
             //Debug.Log("[Climates & Calories] Sleeping()");
             gameMinutes = currentTime;
+            if (gameMinutes < wakeOrSleepTime)
+                wakeOrSleepTime = currentTime;
             awakeOrAsleepHours = (gameMinutes - wakeOrSleepTime) / 60;
             //Debug.Log("[Climates & Calories] awakeOrAsleepHours = " + awakeOrAsleepHours.ToString());
             if (sleepyCounter > 200)
@@ -149,11 +236,42 @@ namespace DaggerfallWorkshop.Game
 
             if (awakeOrAsleepHours >= 1)
             {
-                wakeOrSleepTime = currentTime - (uint)sleepTemp;
+                uint sleepOffset = (uint)Mathf.Max(sleepTemp, 0);
+                wakeOrSleepTime = currentTime > sleepOffset ? currentTime - sleepOffset : 0;
                 sleepyCounter -= 5;
                 if (playerEnterExit.IsPlayerInsideBuilding || ClimateCalories.camping)
                     sleepyCounter--;
             }
+            ClampSleepyCounter();
+        }
+
+        static public void OnPlayerExhausted()
+        {
+            if (!Enabled)
+                return;
+
+            uint now = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToClassicDaggerfallTime();
+            if (hasLastFatigueDrain && lastFatigueDrainMinute == now)
+            {
+                int afterSleepDrain = Mathf.Max(lastFatigueDrainBefore - lastFatigueDrainAmount, 0);
+                string source = afterSleepDrain <= 0
+                    ? "sleepiness fatigue drain alone reached zero"
+                    : "sleepiness fatigue drain left fatigue above zero, then another fatigue source finished it";
+                Debug.LogFormat("[Sleep] Exhaustion diagnosis: {0}. Source=Sleep.NotResting, drainedRaw={1}, drainedDisplayed={2:0.##}, fatigueBeforeRaw={3}, fatigueAfterSleepDrainRaw={4}, sleepyCounter={5}, awakeHours={6}, gameMinute={7}.",
+                    source, lastFatigueDrainAmount, lastFatigueDrainAmount / (float)DaggerfallEntity.FatigueMultiplier,
+                    lastFatigueDrainBefore, afterSleepDrain, lastFatigueDrainCounter, lastFatigueDrainAwakeHours, now);
+            }
+            else
+            {
+                string lastDrain = hasLastFatigueDrain
+                    ? string.Format("last sleepiness drain was gameMinute {0} (beforeRaw={1}, drainedRaw={2})", lastFatigueDrainMinute, lastFatigueDrainBefore, lastFatigueDrainAmount)
+                    : "no sleepiness drain recorded";
+                Debug.LogFormat("[Sleep] Exhaustion diagnosis: sleepiness did not drain fatigue this game minute, so another fatigue system caused it. sleepyCounter={0}, awakeHours={1}, gameMinute={2}, {3}.",
+                    sleepyCounter, awakeOrAsleepHours, now, lastDrain);
+            }
+
+            ClampSleepyCounter();
+            sleepyCounter = Mathf.Clamp(sleepyCounter - 50, 0, MaxSleepyCounter);
         }
     }
 }
