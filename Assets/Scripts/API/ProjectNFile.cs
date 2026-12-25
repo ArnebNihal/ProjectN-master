@@ -324,12 +324,36 @@ namespace DaggerfallConnect.Arena2
         public static DFLocation GetLocation(string tileName, string locationName)
         {
             int tileNumber = -1;
-            if (!int.TryParse(tileName, out tileNumber))
+            if (int.TryParse(tileName, out tileNumber))
+                return GetLocationFromTileNumber(tileNumber, locationName);
+
+            // Classic callers also pass a region name (e.g. quest RevealLocation).
+            // Resolve it through regionTiles and search that region's absolute tiles.
+            int regionIndex = GetRegionIndex(tileName);
+            List<int> tiles;
+            if (regionIndex < 0 || regionTiles == null || !regionTiles.TryGetValue(regionIndex, out tiles) || tiles == null)
                 return new DFLocation();
+
+            for (int i = 0; i < tiles.Count; i++)
+            {
+                int tile = tiles[i];
+                if (tile < 0 || tile >= MapsFile.TileX * MapsFile.TileY)
+                    continue;
+
+                DFLocation location = GetLocationFromTileNumber(tile, locationName);
+                if (location.Loaded && location.RegionIndex == regionIndex)
+                    return location;
+            }
+
+            return new DFLocation();
+        }
+
+        static DFLocation GetLocationFromTileNumber(int tileNumber, string locationName)
+        {
             WorldMap wMap = LoadMergedTile(tileNumber);
 
             // Check location exists
-            if (wMap.MapNames == null || !wMap.MapNames.Contains(locationName))
+            if (wMap.MapNames == null || locationName == null)
                 return new DFLocation();
 
             // Get location index

@@ -935,7 +935,10 @@ namespace DaggerfallConnect.Arena2
             //     lastToken = token;
             // }
 
-            for (int i = 0; i < questions.Length; i++)
+            // Biography generation is not yet restored; append the single
+            // available opening line once instead of once per question.
+            if (biogText.QuestionBiogs != null && biogText.QuestionBiogs.Length > 0 &&
+                biogText.QuestionBiogs[0].Standard != null && biogText.QuestionBiogs[0].Standard.Length > 0)
             {
                 backStory.Add(biogText.QuestionBiogs[0].Standard[0]);
             }

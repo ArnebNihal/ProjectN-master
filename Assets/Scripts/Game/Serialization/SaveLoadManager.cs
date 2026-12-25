@@ -1315,9 +1315,15 @@ namespace DaggerfallWorkshop.Game.Serialization
             {
                 StreamReader file = new StreamReader(Path.Combine(path, bioFileName).ToString());
                 string line;
+                string lastLine = null;
                 while ((line = file.ReadLine()) != null)
                 {
+                    // Older saves may contain the same biography line repeated once per
+                    // question; drop consecutive duplicates while loading them.
+                    if (!string.IsNullOrEmpty(line) && line == lastLine)
+                        continue;
                     playerEntity.BackStory.Add(line);
+                    lastLine = line;
                 }
                 file.Close();
             }
