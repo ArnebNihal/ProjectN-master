@@ -88,6 +88,9 @@ namespace DaggerfallWorkshop.Game
         private WeatherTable _weatherTable;
         private float _pollWeatherInSeconds = 30f;
         DFLocation.ClimateBaseType lastRespawnClimate = DFLocation.ClimateBaseType.None;
+        private bool weatherContextInitialised = false;
+        private int lastWeatherClimateIndex = int.MinValue;
+        private DaggerfallDateTime.Seasons lastWeatherSeason = (DaggerfallDateTime.Seasons)(-1);
 
         // used to set post processing fog settings (excludeSkybox setting)
         private PostProcessLayer postProcessLayer;
@@ -153,6 +156,38 @@ namespace DaggerfallWorkshop.Game
             //PollWeatherChanges();
             SetSunlightScale();
             UpdateFromClimateArrayCheck();
+            UpdateWeatherForLocalContext();
+        }
+
+        void UpdateWeatherForLocalContext()
+        {
+            if (PlayerWeather == null || PlayerWeather.PlayerGps == null)
+                return;
+
+            int climate = PlayerWeather.PlayerGps.CurrentClimateIndex;
+            DaggerfallDateTime.Seasons season = _dfUnity.WorldTime.Now.GenericSeasonValue;
+            if (!weatherContextInitialised)
+            {
+                RememberWeatherContext();
+                return;
+            }
+
+            if (climate != lastWeatherClimateIndex || season != lastWeatherSeason)
+                PollWeatherChanges(true);
+        }
+
+        void RememberWeatherContext()
+        {
+            if (PlayerWeather == null || PlayerWeather.PlayerGps == null)
+                return;
+
+            DaggerfallUnity dfUnity = _dfUnity != null ? _dfUnity : DaggerfallUnity.Instance;
+            if (dfUnity == null)
+                return;
+
+            lastWeatherClimateIndex = PlayerWeather.PlayerGps.CurrentClimateIndex;
+            lastWeatherSeason = dfUnity.WorldTime.Now.GenericSeasonValue;
+            weatherContextInitialised = true;
         }
 
         public void ClearOvercast()
@@ -395,7 +430,12 @@ namespace DaggerfallWorkshop.Game
             _pollTimer = 0;
 
             var climate = PlayerWeather.PlayerGps.CurrentClimateIndex;
-            var next = _weatherTable.GetWeather(climate, _dfUnity.WorldTime.Now.GenericSeasonValue);
+            var season = _dfUnity.WorldTime.Now.GenericSeasonValue;
+            lastWeatherClimateIndex = climate;
+            lastWeatherSeason = season;
+            weatherContextInitialised = true;
+
+            var next = _weatherTable.GetWeather(climate, season);
             if (next == PlayerWeather.WeatherType)
                 return;
 
@@ -429,10 +469,15 @@ namespace DaggerfallWorkshop.Game
 
         public void SetWeatherFromWeatherClimateArray()
         {
+            // The classic six-climate forecast is kept for save compatibility, but live weather must be
+            // rolled from the current pixel's own climate and season. A forecast rolled in another pixel's
+            // season can otherwise keep snow in summer or rain in winter until the next day.
             int climate = PlayerWeather.PlayerGps.CurrentClimateIndex;
-            int index = Utility.TravelTimeCalculator.climateIndices[climate - (int)MapsFile.Climates.Ocean];
-
-            WeatherType weather = (WeatherType)PlayerWeather.ClimateWeathers[index];
+            DaggerfallDateTime.Seasons season = _dfUnity.WorldTime.Now.GenericSeasonValue;
+            WeatherType weather = _weatherTable.GetWeather(climate, season);
+            lastWeatherClimateIndex = climate;
+            lastWeatherSeason = season;
+            weatherContextInitialised = true;
 
             if (weather == PlayerWeather.WeatherType)
                 return;
@@ -495,6 +540,7 @@ namespace DaggerfallWorkshop.Game
         {
             // first restore general outdoor weather (which sets fog)
             SetWeather(saveData.playerData.playerPosition.weather);
+            RememberWeatherContext();
 
             // then check if player is inside and set fog accordingly
             if (GameManager.Instance.IsPlayerInsideBuilding)
@@ -526,18 +572,21 @@ namespace DaggerfallWorkshop.Game
             {
                 // Clear weather when starting up world
                 ClearAllWeather();
+                weatherContextInitialised = false;
 
                 // Set weather in case we have loaded from a classic save.
                 // Currently loading a Unity save will replace this with its own weather value after this.
                 updateWeatherFromClimateArray = true;
-
-                startedFromLoadedSaveGame = false;
             }
             else
             {
                 // important so no weather update from climate array happens in case of loaded savegame 
                 updateWeatherFromClimateArray = false;
+                RememberWeatherContext();
             }
+
+            // The load guard is one-shot; later fast travels must go through normal weather initialization.
+            startedFromLoadedSaveGame = false;
         }
 
         void OnTransitionToInterior(PlayerEnterExit.TransitionEventArgs args)
