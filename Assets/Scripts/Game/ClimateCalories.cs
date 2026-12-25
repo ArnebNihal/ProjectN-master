@@ -247,7 +247,8 @@ namespace DaggerfallWorkshop.Game
 
         private static void PassedOut_OnExhausted(DaggerfallEntity entity)
         {
-            Sleep.sleepyCounter -= 50;
+            if (Sleep.Enabled)
+                Sleep.sleepyCounter -= 50;
             isExhausted = true;
         }
 
@@ -807,25 +808,24 @@ namespace DaggerfallWorkshop.Game
 
                     playerIsWading = GameManager.Instance.PlayerMotor.OnExteriorWater == PlayerMotor.OnExteriorWaterMethod.Swimming;
                     int fatigueDmg = 0;
+                    int groundPenalty = 0;
                     camping = false;
 
-                    if (groundSleep && !playerEntity.IsInBeastForm)
+                    if (groundSleep)
                     {
                         groundSleep = false;
-                        sleepTemp *= 3;
-                        if (playerEnterExit.IsPlayerInsideDungeon || playerEnterExit.IsPlayerInsideDungeonCastle || playerEnterExit.IsPlayerInsideSpecialArea)
+                        if (!playerEntity.IsInBeastForm)
                         {
-                            DaggerfallUI.AddHUDText("You should have rested by a fire...");
+                            groundPenalty = Mathf.Max(0, sleepTemp * 3);
+                            if (playerEnterExit.IsPlayerInsideDungeon || playerEnterExit.IsPlayerInsideDungeonCastle || playerEnterExit.IsPlayerInsideSpecialArea)
+                            {
+                                DaggerfallUI.AddHUDText("You should have rested by a fire...");
+                            }
+                            else if (!GameManager.Instance.PlayerGPS.IsPlayerInLocationRect)
+                            {
+                                DaggerfallUI.AddHUDText("Sleeping on the ground was rough...");
+                            }
                         }
-                        else if (!GameManager.Instance.PlayerGPS.IsPlayerInLocationRect)
-                        {
-                            DaggerfallUI.AddHUDText("Sleeping on the ground was rough...");
-                        }
-                        if (sleepTemp >= playerEntity.CurrentFatigue)
-                        {
-                            sleepTemp = playerEntity.CurrentFatigue - 1;
-                        }
-                        fatigueDmg += sleepTemp;
                         sleepTemp = 0;
                     }
 
@@ -939,6 +939,16 @@ namespace DaggerfallWorkshop.Game
                     {
                         playerEntity.DecreaseFatigue(fatigueDmg, true);
                         playerEntity.DecreaseMagicka(fatigueDmg);
+
+                        // Rough-sleep penalty is in displayed stamina points; apply it
+                        // separately and cap it so it can never exhaust the player.
+                        if (groundPenalty > 0)
+                        {
+                            int displayedFatigue = playerEntity.CurrentFatigue / DaggerfallEntity.FatigueMultiplier;
+                            int safePenalty = Mathf.Min(groundPenalty, displayedFatigue / 2);
+                            if (safePenalty > 0)
+                                playerEntity.DecreaseFatigue(safePenalty, true);
+                        }
                     }
 
                     if (resetValues)

@@ -28,12 +28,30 @@ namespace DaggerfallWorkshop.Game
         static private uint currentTime = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToClassicDaggerfallTime();
         static private bool campSleep = false;
 
+        static public bool Enabled
+        {
+            get { return DaggerfallUnity.Settings.EnableSleepiness; }
+        }
+
         static public void SleepCheck(int sleepTemp = 0)
         {
+            currentTime = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToClassicDaggerfallTime();
+            if (!Enabled)
+            {
+                sleepy = false;
+                exhausted = false;
+                sleepyCounter = 0;
+                awake = true;
+                campSleep = false;
+                gameMinutes = currentTime;
+                wakeOrSleepTime = currentTime;
+                awakeOrAsleepHours = 0;
+                return;
+            }
+
             if (sleepyCounter < 0)
                 sleepyCounter = 0;
             //Debug.Log("[Climates & Calories] sleepyCounter = " + sleepyCounter.ToString());
-            currentTime = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.ToClassicDaggerfallTime();
             if (ClimateCalories.isVampire)
             {
                 sleepyCounter = 0;

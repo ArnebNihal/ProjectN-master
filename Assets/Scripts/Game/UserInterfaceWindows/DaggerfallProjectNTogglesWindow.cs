@@ -24,6 +24,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected Checkbox vanillaMapAccess;
         protected Checkbox enableRations;
         protected Checkbox autoRations;
+        protected Checkbox enableSleepiness;
 
         public DaggerfallProjectNTogglesWindow(IUserInterfaceManager uiManager, IUserInterfaceWindow previousWindow = null)
             : base(uiManager, previousWindow)
@@ -51,7 +52,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             title.ShadowPosition = Vector2.zero;
 
             mapTabButton = AddTabButton(10, 18, "Map");
-            rationsTabButton = AddTabButton(74, 18, "Rations");
+            rationsTabButton = AddTabButton(74, 18, "Survival");
             mapTabButton.OnMouseClick += MapTabButton_OnMouseClick;
             rationsTabButton.OnMouseClick += RationsTabButton_OnMouseClick;
 
@@ -99,6 +100,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             enableRations = AddCheckbox(rationsPage, 10, 34, "Enable Rations & Water", DaggerfallUnity.Settings.EnableRations);
             autoRations = AddCheckbox(rationsPage, 10, 48, "Auto Rations & Water", DaggerfallUnity.Settings.AutoEatRations);
             AddInfoLabel(rationsPage, "Enable Rations & Water gives starting rations and a waterskin and enables hunger, ration, thirst, and waterskin systems. Auto Rations & Water eats rations when starving and drinks from your waterskin when thirsty.", 10, 64, 280);
+
+            // Sleepiness / sleep-debt options
+            AddSectionLabel(rationsPage, "Sleep", 10, 94);
+            enableSleepiness = AddCheckbox(rationsPage, 10, 108, "Enable Sleepiness", DaggerfallUnity.Settings.EnableSleepiness);
+            AddInfoLabel(rationsPage, "Tracks time awake and sleep quality. Sleepiness drains fatigue and can lead to collapse. Off disables sleepiness and its fatigue drain; hunger and temperature still apply.", 10, 122, 280);
+
             enableRations.OnToggleState += EnableRations_OnToggleState;
             EnableRations_OnToggleState();
             SelectTab(true);
@@ -257,6 +264,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 DaggerfallUnity.Settings.EnableRations = enableRations.IsChecked;
             if (autoRations != null)
                 DaggerfallUnity.Settings.AutoEatRations = autoRations.IsChecked;
+            if (enableSleepiness != null)
+                DaggerfallUnity.Settings.EnableSleepiness = enableSleepiness.IsChecked;
 
             DaggerfallUnity.Settings.SaveSettings();
         }
