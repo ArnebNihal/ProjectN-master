@@ -2437,16 +2437,24 @@ namespace DaggerfallWorkshop.Game.Entity
             const int youDropToTheGround1 = 1071;
             const int youDropToTheGround2 = 1072;
 
+            // Do nothing if player already dead - prevents popup repeat if OnExhausted event is queued multiple times just prior to death
+            if (CurrentHealth == 0)
+                return;
+
+            // Exhaustion caused directly by temperature exposure is lethal; do not apply the vanilla
+            // one-hour recovery that would otherwise wake the player with restored stamina.
+            if (ClimateCalories.IsTemperatureExhaustionPending)
+            {
+                SetHealth(0);
+                return;
+            }
+
             // Do nothing if already displaying exhausted popup
             // This prevents rapid-fire exhaustion events from stacking multiple windows
             // Example is Somnalius poison after first exhaustion drop
             // Subsequent exhaustion events would otherwise stack on popup per poison round remaining
             // This can make player think game has stalled until they click through all stacked popups
             if (displayingExhaustedPopup)
-                return;
-
-            // Do nothing if player already dead - prevents popup repeat if OnExhausted event is queued multiple times just prior to death
-            if (CurrentHealth == 0)
                 return;
 
             bool enemiesNearby = GameManager.Instance.AreEnemiesNearby();

@@ -160,6 +160,17 @@ namespace DaggerfallWorkshop.Game
         static bool isExhausted = false;
         static bool rndmStrtDng = false;
         static bool resetValues = false;
+        static bool temperatureExhaustionPending = false;
+
+        public static bool IsTemperatureExhaustionPending
+        {
+            get { return temperatureExhaustionPending; }
+        }
+
+        static bool TemperatureEffectsEnabled
+        {
+            get { return DaggerfallUnity.Settings.EnableTemperatureEffects; }
+        }
 
         static bool sharedEventsRegistered = false;
         static PlayerEntity exhaustedPlayerEntity = null;
@@ -590,6 +601,9 @@ namespace DaggerfallWorkshop.Game
 
         public static bool TooExtremeToRest()
         {
+            if (!TemperatureEffectsEnabled)
+                return false;
+
             if (!(playerEnterExit.IsPlayerInsideBuilding || camping) && Climates.absTemp > 30)
                 return true;
             else
@@ -721,7 +735,7 @@ namespace DaggerfallWorkshop.Game
                     }
                     txtCount = txtIntervals;
                     wetCount = Mathf.Max(wetCount - 2, 0);
-                    attCount = Mathf.Max(attCount - 2, 0);
+                    attCount = TemperatureEffectsEnabled ? Mathf.Max(attCount - 2, 0) : 0;
                     DaggerfallTavernWindow.Drunk();
                     Hunger.FoodRotCounter();
                     Hunger.Starvation();
@@ -782,7 +796,7 @@ namespace DaggerfallWorkshop.Game
                     }
 
                     Climates.TemperatureCalculator();
-                    if (absTemp > sleepTemp)
+                    if (TemperatureEffectsEnabled && absTemp > sleepTemp)
                     {
                         sleepTemp = absTemp;
                         if (sleepTemp > 10)
@@ -790,7 +804,12 @@ namespace DaggerfallWorkshop.Game
                             groundSleep = true;
                         }
                     }
-                    Sleep.SleepCheck(sleepTemp);
+                    else if (!TemperatureEffectsEnabled)
+                    {
+                        sleepTemp = 0;
+                        groundSleep = false;
+                    }
+                    Sleep.SleepCheck(TemperatureEffectsEnabled ? sleepTemp : 0);
                     debuffValue = (int)Hunger.starvDays * 2;
                     DebuffAtt(debuffValue);
                 }
@@ -806,13 +825,14 @@ namespace DaggerfallWorkshop.Game
 
                     playerIsWading = GameManager.Instance.PlayerMotor.OnExteriorWater == PlayerMotor.OnExteriorWaterMethod.Swimming;
                     int fatigueDmg = 0;
+                    int temperatureFatigueDmg = 0;
                     int groundPenalty = 0;
                     camping = false;
 
                     if (groundSleep)
                     {
                         groundSleep = false;
-                        if (!playerEntity.IsInBeastForm)
+                        if (TemperatureEffectsEnabled && !playerEntity.IsInBeastForm)
                         {
                             groundPenalty = Mathf.Max(0, sleepTemp * 3);
                             if (playerEnterExit.IsPlayerInsideDungeon || playerEnterExit.IsPlayerInsideDungeonCastle || playerEnterExit.IsPlayerInsideSpecialArea)
@@ -854,15 +874,20 @@ namespace DaggerfallWorkshop.Game
                         }
                     }
 
+                    bool temperatureEffects = TemperatureEffectsEnabled;
+
                     //Basic mod effect starts here at +/- 10+ by decreasing fatigue.
-                    if (absTemp > 10)
+                    if (temperatureEffects && absTemp > 10)
                     {
                         fatigueDmg += absTemp / 20;
                         if (playerEntity.RaceTemplate.ID != (int)Races.Argonian)
                         {
                             if (absTemp < 30) { fatigueDmg /= 2; }
                             else { fatigueDmg *= 2; }
+                            temperatureFatigueDmg = absTemp < 30 ? (absTemp / 20) / 2 : (absTemp / 20) * 2;
                         }
+                        else
+                            temperatureFatigueDmg = absTemp / 20;
                         //Temperature +/- 30+ and starts debuffing attributes.
                         if (absTemp > 30)
                         {
@@ -875,6 +900,8 @@ namespace DaggerfallWorkshop.Game
                             { playerEntity.DecreaseHealth((absTemp - 40) / 10); }
                         }
                     }
+                    else
+                        attCount = 0;
 
                     //If hot or cold, clothing might get damaged
                     if ((baseNatTemp > 10 || baseNatTemp < -10) && clothDmg)
@@ -903,7 +930,7 @@ namespace DaggerfallWorkshop.Game
                     }
 
                     //Apply damage for being naked or walking on foot.
-                    if (playerEntity.RaceTemplate.ID != (int)Races.Argonian && playerEntity.RaceTemplate.ID != (int)Races.Khajiit && !playerEntity.IsInBeastForm)
+                    if (temperatureEffects && playerEntity.RaceTemplate.ID != (int)Races.Argonian && playerEntity.RaceTemplate.ID != (int)Races.Khajiit && !playerEntity.IsInBeastForm)
                     {
                         NakedDmg(natTemp);
                         if (!playerIsWading && !GameManager.IsGamePaused && !playerEnterExit.IsPlayerInside)
@@ -935,7 +962,18 @@ namespace DaggerfallWorkshop.Game
 
                     if (!Hunting.HuntingTime)
                     {
-                        playerEntity.DecreaseFatigue(fatigueDmg, true);
+                        bool lethalTemperatureExhaustion = temperatureFatigueDmg > 0 &&
+                            playerEntity.CurrentFatigue > 0 &&
+                            playerEntity.CurrentFatigue <= temperatureFatigueDmg * DaggerfallEntity.FatigueMultiplier;
+                        temperatureExhaustionPending = lethalTemperatureExhaustion;
+                        try
+                        {
+                            playerEntity.DecreaseFatigue(fatigueDmg, true);
+                        }
+                        finally
+                        {
+                            temperatureExhaustionPending = false;
+                        }
                         playerEntity.DecreaseMagicka(fatigueDmg);
 
                         // Rough-sleep penalty is in displayed stamina points; apply it
@@ -960,7 +998,7 @@ namespace DaggerfallWorkshop.Game
                     }
                     debuffValue = (int)Hunger.starvDays * 2;
 
-                    if (attCount > 0)
+                    if (temperatureEffects && attCount > 0)
                     {
                         int countOrTemp = Mathf.Min(absTemp - 30, attCount);
                         int tempAttDebuff = Mathf.Max(0, countOrTemp);
@@ -969,9 +1007,9 @@ namespace DaggerfallWorkshop.Game
                             if (absTemp > 50) { tempAttDebuff *= 2; }
                             else { tempAttDebuff /= 2; }
                         }
-                        tempAttDebuff += (thirst / 100);
                         debuffValue += tempAttDebuff;
                     }
+                    debuffValue += (thirst / 100);
 
                     DebuffAtt(debuffValue);
                     Hunting.HuntingRound();
