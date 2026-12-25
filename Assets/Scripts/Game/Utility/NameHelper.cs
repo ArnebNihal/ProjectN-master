@@ -118,8 +118,16 @@ namespace DaggerfallWorkshop.Game.Utility
             if (bankDict == null)
                 return string.Empty;
 
-            // Generate name by type
-            NameBank nameBank = bankDict[type];
+            // BretonModern uses the Breton generator, and missing banks fall back to Breton.
+            if (type == BankTypes.BretonModern)
+                type = BankTypes.Breton;
+            NameBank nameBank;
+            if (!bankDict.TryGetValue(type, out nameBank))
+            {
+                type = BankTypes.Breton;
+                if (!bankDict.TryGetValue(type, out nameBank))
+                    return string.Empty;
+            }
             string firstName = string.Empty;
             switch (type)
             {
@@ -185,8 +193,16 @@ namespace DaggerfallWorkshop.Game.Utility
             if (bankDict == null)
                 return string.Empty;
 
-            // Generate name by type
-            NameBank nameBank = bankDict[type];
+            // BretonModern uses the Breton generator, and missing banks fall back to Breton.
+            if (type == BankTypes.BretonModern)
+                type = BankTypes.Breton;
+            NameBank nameBank;
+            if (!bankDict.TryGetValue(type, out nameBank))
+            {
+                type = BankTypes.Breton;
+                if (!bankDict.TryGetValue(type, out nameBank))
+                    return string.Empty;
+            }
 
             string lastName = string.Empty;
             switch (type)

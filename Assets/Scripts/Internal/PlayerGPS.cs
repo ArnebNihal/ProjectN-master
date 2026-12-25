@@ -445,7 +445,17 @@ namespace DaggerfallWorkshop
         /// </summary>
         public Races GetRaceOfCurrentRegion()
         {
-            return (Races)(MapsFile.RegionRaces[GameManager.Instance.PlayerGPS.CurrentRegionIndex] / 100) + 1;
+            int regionIndex = GameManager.Instance.PlayerGPS.CurrentRegionIndex;
+            if (regionIndex < 0 || regionIndex >= MapsFile.RegionRaces.Length)
+                return Races.Breton;
+
+            // WorldData.regionRaces stores three population digits (e.g. 111, 222).
+            // The hundreds digit is the 1-based race value, so convert it to the zero-based Races enum.
+            int raceIndex = (MapsFile.RegionRaces[regionIndex] / 100) - 1;
+            if (raceIndex >= (int)Races.Breton && raceIndex <= (int)Races.Orc)
+                return (Races)raceIndex;
+
+            return Races.Breton;
         }
 
         /// <summary>
