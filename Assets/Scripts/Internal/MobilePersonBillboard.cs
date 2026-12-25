@@ -293,6 +293,7 @@ namespace DaggerfallWorkshop
         {
             faceRecordId = -1;
             ClearPersonState();
+            ClearBillboardVisuals();
 
             // Must specify a race
             if (race == Races.None)
@@ -317,11 +318,18 @@ namespace DaggerfallWorkshop
                 texture = GetTextureNumber(race, climate, season, gender, ref personVariant, personFaceVariant, out faceRecordId);
             }
 
-            Debug.Log("Step2 -> texture: " + texture);
             // Setup person rendering
-            if (!CacheRecordSizesAndFrames(texture))
+            if (texture < 0 || !CacheRecordSizesAndFrames(texture))
                 return;
             AssignMeshAndMaterial(texture);
+
+            MeshRenderer billboardRenderer = GetComponent<MeshRenderer>();
+            if (billboardRenderer == null || billboardRenderer.sharedMaterial == null)
+            {
+                ClearPersonState();
+                ClearBillboardVisuals();
+                return;
+            }
 
             // Setup animation state
             moveAnims = GetStateAnims(AnimStates.Move);
@@ -329,6 +337,7 @@ namespace DaggerfallWorkshop
             if (moveAnims == null || idleAnims == null || moveAnims.Length == 0 || idleAnims.Length == 0)
             {
                 ClearPersonState();
+                ClearBillboardVisuals();
                 return;
             }
 
@@ -336,6 +345,8 @@ namespace DaggerfallWorkshop
             animSpeed = stateAnims[0].FramePerSecond;
             currentAnimState = AnimStates.Move;
             lastOrientation = -1;
+            meshRenderer = billboardRenderer;
+            meshRenderer.enabled = true;
             UpdateOrientation();
         }
 
@@ -462,8 +473,41 @@ namespace DaggerfallWorkshop
             }
 
             faceRecordId = faceRecords[personVariant] + personFaceVariant;
+            int variant = GetTextureVariant(texture, faceRecords, textures, faceRecordId);
+            if (variant >= 0)
+                return variant;
 
-            return GetTextureVariant(texture, faceRecords, textures, faceRecordId);
+            if (gender == Genders.Female)
+            {
+                // Complex female climate variants do not define every face/body combination.
+                // Fall back to the temperate set first, then to the complete female Breton set.
+                int fallbackTexture = texture / 10 * 10;
+                int[] fallbackFaces = GetFaceRecordArray(race, gender);
+                int[] fallbackTextures = GetTextureType(fallbackTexture);
+                int fallbackVariant;
+                if (fallbackTexture != texture &&
+                    TexturesAvailable(fallbackTextures, out fallbackVariant, fallbackFaces.Length))
+                {
+                    int fallbackFaceRecordId = fallbackFaces[fallbackVariant] + personFaceVariant;
+                    variant = GetTextureVariant(fallbackTexture, fallbackFaces, fallbackTextures, fallbackFaceRecordId);
+                    if (variant >= 0)
+                    {
+                        personVariant = fallbackVariant;
+                        faceRecordId = fallbackFaceRecordId;
+                        return variant;
+                    }
+                }
+
+                faceRecordId = femaleBretonFaceRecordIndex[0] + personFaceVariant;
+                variant = GetTextureVariant(510, femaleBretonFaceRecordIndex, femaleBretonTextures, faceRecordId);
+                if (variant >= 0)
+                {
+                    personVariant = 0;
+                    return variant;
+                }
+            }
+
+            return variant;
         }
 
         public bool TexturesAvailable(int[] textures, out int pickedPersonVariant, int maxVariants = int.MaxValue)
@@ -567,7 +611,9 @@ namespace DaggerfallWorkshop
 
         public int GetTextureVariant(int raceClimateIndex, int[] faceRecordIndex, int[] textureRecordIndex, int faceRecord)
         {
-            Debug.Log("Step1 -> raceClimateIndex: " + raceClimateIndex + ", faceRecord: " + faceRecord);
+            if (textureRecordIndex == null || textureRecordIndex.Length == 0)
+                return -1;
+
             int variantMod = 0;
             if ((raceClimateIndex >= 510 && raceClimateIndex <= 512) ||
                 (raceClimateIndex >= 530 && raceClimateIndex <= 532))
@@ -754,6 +800,25 @@ namespace DaggerfallWorkshop
             animTimer = 0f;
             currentFrame = 0;
             lastOrientation = -1;
+            importedTextures = default(MobileBillboardImportedTextures);
+        }
+
+        private void ClearBillboardVisuals()
+        {
+            if (meshFilter == null)
+                meshFilter = GetComponent<MeshFilter>();
+            if (meshFilter != null)
+                meshFilter.sharedMesh = null;
+
+            if (meshRenderer == null)
+                meshRenderer = GetComponent<MeshRenderer>();
+            if (meshRenderer != null)
+            {
+                meshRenderer.sharedMaterial = null;
+                meshRenderer.enabled = false;
+            }
+
+            transform.localScale = Vector3.one;
         }
 
         private bool CacheRecordSizesAndFrames(int textureArchive)
@@ -761,8 +826,20 @@ namespace DaggerfallWorkshop
             // Open texture file
             string path;
             if (textureArchive < 1000)
+            {
                 path = Path.Combine(DaggerfallUnity.Instance.Arena2Path, TextureFile.IndexToFileName(textureArchive));
-            else path = Path.Combine(DaggerfallUnity.Instance.TexturePath, TextureFile.IndexToFileName(textureArchive));
+            }
+            else
+            {
+                int archiveFolder;
+                if (!TextureReplacement.ResolveCustomMobileTexturePath(textureArchive, out path, out archiveFolder))
+                {
+                    Debug.LogWarningFormat("Invalid mobile NPC texture metadata for archive {0}", textureArchive);
+                    recordSizes = new Vector2[0];
+                    recordFrames = new int[0];
+                    return false;
+                }
+            }
 
             if (!TextureReplacement.LoadCustomMobileTexture(path, out CustomMobileTextures textureFile))
             {
