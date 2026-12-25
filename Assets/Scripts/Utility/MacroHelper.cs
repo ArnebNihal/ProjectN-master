@@ -342,7 +342,7 @@ namespace DaggerfallWorkshop.Utility
             {
                 int diceRoll = Dice100.Roll();
                 if (diceRoll < 90)
-                nameBankType = (NameHelper.BankTypes)MapsFile.RegionRaces[GameManager.Instance.PlayerGPS.CurrentRegionIndex];
+                    nameBankType = GetNameBank(GameManager.Instance.PlayerGPS.GetRaceOfCurrentRegion());
             }
             Genders gender = (DFRandom.random_range_inclusive(0, 1) == 1) ? Genders.Female : Genders.Male;
 

@@ -42,14 +42,14 @@ namespace DaggerfallWorkshop.Game.Questing
             public override string FemaleName()
             {   // %fn
                 DFRandom.Seed = (uint)parent.UID;
-                NameHelper.BankTypes nameBank = (NameHelper.BankTypes)MapsFile.RegionRaces[GameManager.Instance.PlayerGPS.CurrentRegionIndex];
+                NameHelper.BankTypes nameBank = MacroHelper.GetNameBank(GameManager.Instance.PlayerGPS.GetRaceOfCurrentRegion());
                 return DaggerfallUnity.Instance.NameHelper.FullName(nameBank, Genders.Female);
             }
 
             public override string MaleName()
             {   // %mn
                 DFRandom.Seed = (uint)parent.UID + 3457;
-                NameHelper.BankTypes nameBank = (NameHelper.BankTypes)MapsFile.RegionRaces[GameManager.Instance.PlayerGPS.CurrentRegionIndex];
+                NameHelper.BankTypes nameBank = MacroHelper.GetNameBank(GameManager.Instance.PlayerGPS.GetRaceOfCurrentRegion());
                 return DaggerfallUnity.Instance.NameHelper.FullName(nameBank, Genders.Male);
             }
 

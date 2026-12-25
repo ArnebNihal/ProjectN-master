@@ -1296,42 +1296,44 @@ namespace DaggerfallWorkshop.Game.UserInterface
             if (inListboxTopicContentUpdate && !forceExecution)
                 return;
             inListboxTopicContentUpdate = true;
+            try
+            {
+                if (index < 0 || index >= listboxTopic.Count)
+                    return;
 
-            if (index < 0 || index >= listboxTopic.Count)
+                listboxTopic.SelectedIndex = index;
+                TalkManager.ListItem listItem = listCurrentTopics[index];
+                if (listItem.type == TalkManager.ListItemType.NavigationBack)
+                {
+                    if (listItem.listParentItems != null)
+                    {
+                        selectionIndexLastUsed = -1;
+                        SetListboxTopics(ref listboxTopic, listItem.listParentItems);
+                        DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                    }
+                }
+                else if (listItem.type == TalkManager.ListItemType.ItemGroup)
+                {
+                    if (listItem.listChildItems != null)
+                    {
+                        selectionIndexLastUsed = -1;
+                        SetListboxTopics(ref listboxTopic, listItem.listChildItems);
+                        DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
+                    }
+                }
+                else if (listItem.type == TalkManager.ListItemType.Item)
+                {
+                    string answer = TalkManager.Instance.GetAnswerText(listItem);
+
+                    SetQuestionAnswerPairInConversationListbox(currentQuestion, answer);
+
+                    UpdateQuestion(listboxTopic.SelectedIndex); // and get new question text for textlabel
+                }
+            }
+            finally
             {
                 inListboxTopicContentUpdate = false;
-                return;
             }
-
-            listboxTopic.SelectedIndex = index;
-            TalkManager.ListItem listItem = listCurrentTopics[index];
-            if (listItem.type == TalkManager.ListItemType.NavigationBack)
-            {
-                if (listItem.listParentItems != null)
-                {
-                    selectionIndexLastUsed = -1;
-                    SetListboxTopics(ref listboxTopic, listItem.listParentItems);
-                    DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
-                }
-            }
-            else if (listItem.type == TalkManager.ListItemType.ItemGroup)
-            {
-                if (listItem.listChildItems != null)
-                {
-                    selectionIndexLastUsed = -1;
-                    SetListboxTopics(ref listboxTopic, listItem.listChildItems);
-                    DaggerfallUI.Instance.PlayOneShot(SoundClips.ButtonClick);
-                }
-            }
-            else if (listItem.type == TalkManager.ListItemType.Item)
-            {
-                string answer = TalkManager.Instance.GetAnswerText(listItem);
-
-                SetQuestionAnswerPairInConversationListbox(currentQuestion, answer);
-
-                UpdateQuestion(listboxTopic.SelectedIndex); // and get new question text for textlabel
-            }
-            inListboxTopicContentUpdate = false;
         }
 
         #region event handlers

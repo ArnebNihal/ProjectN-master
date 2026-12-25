@@ -59,14 +59,14 @@ namespace DaggerfallWorkshop.Game
 
             public override string FemaleName()
             {
-                NameHelper.BankTypes nameBank = (NameHelper.BankTypes)MapsFile.RegionRaces[GameManager.Instance.PlayerGPS.CurrentRegionIndex];
+                NameHelper.BankTypes nameBank = MacroHelper.GetNameBank(GameManager.Instance.PlayerGPS.GetRaceOfCurrentRegion());
                 return DaggerfallUnity.Instance.NameHelper.FullName(nameBank, Genders.Female);
             }
 
             public override string MaleName()
             {
                 DFRandom.Seed += 3547;
-                NameHelper.BankTypes nameBank = (NameHelper.BankTypes)MapsFile.RegionRaces[GameManager.Instance.PlayerGPS.CurrentRegionIndex];
+                NameHelper.BankTypes nameBank = MacroHelper.GetNameBank(GameManager.Instance.PlayerGPS.GetRaceOfCurrentRegion());
                 string name= DaggerfallUnity.Instance.NameHelper.FullName(nameBank, Genders.Male);
                 DFRandom.Seed -= 3547;
                 return name;

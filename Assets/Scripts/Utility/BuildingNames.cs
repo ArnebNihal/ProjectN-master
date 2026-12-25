@@ -193,7 +193,7 @@ namespace DaggerfallWorkshop.Utility
                 // "High Rock", all naming functions use a global array of 62 fixed race values, one for each region.
                 // As with %lp, we choose to fix the original bug in DFU and use this array, meaning that
                 // all shops in Hammerfell now use Redguard names.
-                NameHelper.BankTypes nameBank = MobilePersonNPC.ConvertFactionToBankType((FactionFile.FactionRaces)(MapsFile.RegionRaces[GameManager.Instance.PlayerGPS.CurrentRegionIndex] / 100));
+                NameHelper.BankTypes nameBank = MacroHelper.GetNameBank(GameManager.Instance.PlayerGPS.GetRaceOfCurrentRegion());
                 string firstName = DaggerfallUnity.Instance.NameHelper.FirstName(nameBank, Game.Entity.Genders.Male);
                 a = a.Replace(firstNameTitleVar, firstName);
             }
