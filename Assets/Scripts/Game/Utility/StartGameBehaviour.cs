@@ -160,6 +160,12 @@ namespace DaggerfallWorkshop.Game.Utility
         {
             ApplyStartSettings();
             SaveLoadManager.OnLoad += SaveLoadManager_OnLoad;
+
+            // ProjectN water core is compiled into Assembly-CSharp and must own
+            // the terrain sampler before streaming begins.
+            ProjectNWaterBootstrap.Initialize();
+            if (GameManager.Instance.StreamingWorld != null)
+                GameManager.Instance.StreamingWorld.TerrainScale = 1.5f;
         }
 
         void Update()

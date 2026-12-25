@@ -214,10 +214,12 @@ namespace DaggerfallWorkshop
                 int hx = (int)Mathf.Clamp(hDim * ((float)x / (float)tdDim), 0, hDim - 1);
                 int hy = (int)Mathf.Clamp(hDim * ((float)y / (float)tdDim), 0, hDim - 1);
                 float height = heightmapData[JobA.Idx(hy, hx, hDim)] * maxTerrainHeight;  // x & y swapped in heightmap for TerrainData.SetHeights()
-                // Ocean texture
+                // In the water core the terrain is the solid land/seabed surface.
+                // Water is rendered separately, so underwater terrain is textured
+                // as ground rather than as an opaque vanilla water tile.
                 if (height <= oceanElevation)
                 {
-                    tileData[index] = water;
+                    tileData[index] = dirt;
                     return;
                 }
                 // Beach texture

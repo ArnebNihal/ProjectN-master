@@ -1,0 +1,688 @@
+// ProjectN Water2 core terrain sampler.
+// Base height layout follows Daggerfall Unity's DefaultTerrainSampler (MIT).
+// Bathymetry logic is derived from Deep Waters / Iliac Puddle No More (MIT, jet082).
+
+using System.Collections.Generic;
+using DaggerfallConnect;
+using DaggerfallConnect.Arena2;
+using DaggerfallWorkshop.Game;
+using Unity.Collections;
+using Unity.Jobs;
+using UnityEngine;
+
+namespace DaggerfallWorkshop
+{
+    /// <summary>
+    /// Implemented by terrain samplers that shift the vertical datum so sub-sea
+    /// samples remain representable in Unity's 0..1 heightmap range. The
+    /// terrain transform is moved down by this offset so world-space land and
+    /// sea elevations keep their original values.
+    /// </summary>
+    public interface ITerrainVerticalOffset
+    {
+        float TerrainOriginOffsetY(float terrainScale);
+    }
+
+    /// <summary>
+    /// Core ProjectN terrain sampler. It emits the solid surface for every
+    /// height sample:
+    ///   land  -> original ProjectN height
+    ///   ocean -> sea level - ProjectNBathymetry depth
+    /// The Unity Terrain mesh and TerrainCollider consume the result directly,
+    /// so there is no separate seafloor mesh, coast proxy, or collider gate.
+    /// </summary>
+    public class ProjectNTerrainSampler : TerrainSampler, ITerrainVerticalOffset
+    {
+        const float BaseHeightScale = 8f;
+        const float NoiseMapScale = 4f;
+        const float ExtraNoiseScale = 10f;
+        public const float BaseScaledOceanElevation = 3.4f * BaseHeightScale; // 27.2
+        const float BaseScaledBeachElevation = 5.0f * BaseHeightScale; // 40.0
+        const float BaseMaxTerrainHeight = 15390f;
+
+        // Stored samples are shifted up by this many sampler units so abyssal
+        // depths stay above zero. Terrain origins are shifted down by the same
+        // amount in world space, preserving the original sea level (40.8 m at
+        // TerrainScale 1.5) and all land elevations.
+        public const float VerticalRebase = 256f;
+
+        // Near-shore distance is computed from this tile's own water mask with
+        // a halo. Beyond the reliable radius the coarse global bake is used.
+        const int DistanceHalo = 24;
+        const float LocalBlendBandMeters = 96f;
+        // Low coastal land up to this height above sea is treated as water.
+        // This removes one-cell land spikes/berms that otherwise poke through
+        // the shore fade and render with the land material.
+        const float CoastalWaterMarginMeters = 2f;
+        // The carved surface at the exact waterline stays this far below sea
+        // level, so a converted coastal cell cannot become a flat sea-level
+        // shelf with the land material.
+        const float ShoreEdgeDepthMeters = 2.7f;
+        // Isolated land specks created by the high-frequency coastal noise can
+        // act as extra shore seeds, producing detached shelves and bumps just
+        // offshore. Components this small are discarded.
+        const int SmallIslandMaxCells = 24;
+        // Cover the full 32-map-pixel shelf ramp so the fallback (without a
+        // world-size-matched coast bake) does not jump to abyssal depth at the
+        // edge of a smaller local window.
+        const int NodeRadius = 32;
+        const int NodeDim = NodeRadius * 2 + 1;
+
+        const float DefaultFarDistanceMeters = 26214.4f; // full shelf ramp
+        const float ShoreFadeMeters = 64f;
+
+        public override int Version { get { return 2; } }
+
+        public bool ApplyBathymetry = true;
+
+        public ProjectNTerrainSampler()
+        {
+            HeightmapDimension = defaultHeightmapDimension;
+            MaxTerrainHeight = BaseMaxTerrainHeight + VerticalRebase;
+            MeanTerrainHeightScale = BaseHeightScale + NoiseMapScale;
+            OceanElevation = BaseScaledOceanElevation + VerticalRebase;
+            BeachElevation = BaseScaledBeachElevation + VerticalRebase;
+        }
+
+        public float TerrainOriginOffsetY(float terrainScale)
+        {
+            return -VerticalRebase * terrainScale;
+        }
+
+        public override void GenerateSamples(ref MapPixelData mapPixel)
+        {
+            int hDim = HeightmapDimension;
+            int mapX = mapPixel.mapPixelX;
+            int mapY = mapPixel.mapPixelY;
+            float terrainScale = ResolveTerrainScale();
+
+            SourceCache source = new SourceCache(mapX, mapY);
+            int padDim = hDim + DistanceHalo * 2;
+            float[] raw = new float[padDim * padDim];
+            bool[] water = new bool[padDim * padDim];
+            float waterThreshold = BaseScaledOceanElevation +
+                (ApplyBathymetry ? CoastalWaterMarginMeters / Mathf.Max(0.01f, terrainScale) : 0f);
+
+            for (int py = 0; py < padDim; py++)
+            {
+                int sy = py - DistanceHalo;
+                float fy = (float)sy / (hDim - 1);
+                for (int px = 0; px < padDim; px++)
+                {
+                    int sx = px - DistanceHalo;
+                    float fx = (float)sx / (hDim - 1);
+                    float h = source.EvaluateRawScaledHeight(fx, fy, sx, sy);
+                    int idx = py * padDim + px;
+                    raw[idx] = h;
+                    water[idx] = h < waterThreshold;
+                }
+            }
+
+            if (ApplyBathymetry)
+            {
+                CleanLandMask(water, padDim);
+                RemoveSmallLandComponents(water, padDim);
+            }
+
+            float oceanScaled = BaseScaledOceanElevation;
+            float maxDepth = ProjectNBathymetry.MaxDepthMeters;
+            float tileWorldSize = MapsFile.WorldMapTerrainDim * MeshReader.GlobalScale;
+            float[] nodeScaled = ApplyBathymetry
+                ? BuildNodeScaledGrid(source, mapX, mapY, terrainScale, tileWorldSize)
+                : null;
+
+            float[,] samples = new float[hDim, hDim];
+            for (int y = 0; y < hDim; y++)
+            {
+                float fy = (float)y / (hDim - 1);
+                for (int x = 0; x < hDim; x++)
+                {
+                    float fx = (float)x / (hDim - 1);
+                    int idx = (y + DistanceHalo) * padDim + (x + DistanceHalo);
+                    float rawHeight = raw[idx];
+
+                    if (!ApplyBathymetry || !water[idx])
+                    {
+                        // Land keeps its original ProjectN height.
+                        samples[y, x] = Mathf.Clamp01((rawHeight + VerticalRebase) / MaxTerrainHeight);
+                        continue;
+                    }
+
+                    // Tile-center node field: every tile samples the same
+                    // globally-defined node elevations, then interpolates them.
+                    // Adjacent tiles therefore share their edge heights exactly
+                    // and cannot develop per-tile bumps or cliffs.
+                    float nodeValue = SampleNodeScaled(nodeScaled, mapX, mapY, fx, fy);
+                    samples[y, x] = Mathf.Clamp01((nodeValue + VerticalRebase) / MaxTerrainHeight);
+                }
+            }
+
+            mapPixel.heightmapSamples = samples;
+        }
+
+
+        /// <summary>Diagnostic helper for water_edge. Rebuilds this tile's
+        /// padded water mask and returns the local shore distance in metres.</summary>
+        public static float[] DebugLocalDistanceProfile(int mapX, int mapY, int row)
+        {
+            int hDim = DaggerfallUnity.Instance.TerrainSampler.HeightmapDimension;
+            SourceCache source = new SourceCache(mapX, mapY);
+            int padDim = hDim + DistanceHalo * 2;
+            bool[] water = new bool[padDim * padDim];
+            float ts = ResolveTerrainScale();
+            float threshold = BaseScaledOceanElevation + CoastalWaterMarginMeters / Mathf.Max(0.01f, ts);
+            for (int py = 0; py < padDim; py++)
+            {
+                int sy = py - DistanceHalo;
+                float fy = (float)sy / (hDim - 1);
+                for (int px = 0; px < padDim; px++)
+                {
+                    int sx = px - DistanceHalo;
+                    float fx = (float)sx / (hDim - 1);
+                    water[py * padDim + px] = source.EvaluateRawScaledHeight(fx, fy, sx, sy) < threshold;
+                }
+            }
+            CleanLandMask(water, padDim);
+            RemoveSmallLandComponents(water, padDim);
+            ProjectNTerrainSampler temp = new ProjectNTerrainSampler();
+            float[] d = temp.BuildLocalDistance(water, padDim, hDim);
+            float[] profile = new float[hDim];
+            int y = Mathf.Clamp(row, 0, hDim - 1) + DistanceHalo;
+            for (int x = 0; x < hDim; x++)
+                profile[x] = d[y * padDim + (x + DistanceHalo)];
+            return profile;
+        }
+
+        public static float DebugLocalDistance(int mapX, int mapY, int sampleX, int sampleY)
+        {
+            float[] profile = DebugLocalDistanceProfile(mapX, mapY, sampleY);
+            return profile[Mathf.Clamp(sampleX, 0, profile.Length - 1)];
+        }
+
+        public override JobHandle ScheduleGenerateSamplesJob(ref MapPixelData mapPixel)
+        {
+            GenerateSamples(ref mapPixel);
+
+            int hDim = HeightmapDimension;
+            for (int i = 0; i < mapPixel.heightmapData.Length; i++)
+                mapPixel.heightmapData[i] = mapPixel.heightmapSamples[JobA.Row(i, hDim), JobA.Col(i, hDim)];
+
+            return new JobHandle();
+        }
+
+
+        static void CleanLandMask(bool[] water, int dim)
+        {
+            // Erode thin one-cell land ridges/specks before the shore-distance
+            // field is built. These come from the high-frequency height noise
+            // and otherwise act as false shore seeds, creating detached shelves.
+            bool[] land = new bool[water.Length];
+            for (int i = 0; i < water.Length; i++)
+                land[i] = !water[i];
+
+            for (int y = 1; y < dim - 1; y++)
+            {
+                for (int x = 1; x < dim - 1; x++)
+                {
+                    int i = y * dim + x;
+                    if (water[i])
+                        continue;
+
+                    int neighbors = 0;
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int dx = -1; dx <= 1; dx++)
+                        {
+                            if (dx == 0 && dy == 0)
+                                continue;
+                            if (land[(y + dy) * dim + (x + dx)])
+                                neighbors++;
+                        }
+                    if (neighbors < 3)
+                        water[i] = true;
+                }
+            }
+        }
+
+        static void RemoveSmallLandComponents(bool[] water, int dim)
+        {
+            int count = dim * dim;
+            bool[] visited = new bool[count];
+            int[] stack = new int[count];
+            int[] cells = new int[count];
+
+            for (int start = 0; start < count; start++)
+            {
+                if (water[start] || visited[start])
+                    continue;
+
+                int head = 0;
+                int cellCount = 0;
+                bool touchesEdge = false;
+                stack[head++] = start;
+                visited[start] = true;
+
+                while (head > 0)
+                {
+                    int i = stack[--head];
+                    cells[cellCount++] = i;
+                    int x = i % dim;
+                    int y = i / dim;
+                    if (x == 0 || y == 0 || x == dim - 1 || y == dim - 1)
+                        touchesEdge = true;
+
+                    for (int dy = -1; dy <= 1; dy++)
+                    {
+                        int ny = y + dy;
+                        if (ny < 0 || ny >= dim)
+                            continue;
+                        for (int dx = -1; dx <= 1; dx++)
+                        {
+                            if (dx == 0 && dy == 0)
+                                continue;
+                            int nx = x + dx;
+                            if (nx < 0 || nx >= dim)
+                                continue;
+                            int n = ny * dim + nx;
+                            if (water[n] || visited[n])
+                                continue;
+                            visited[n] = true;
+                            stack[head++] = n;
+                        }
+                    }
+                }
+
+                if (!touchesEdge && cellCount <= SmallIslandMaxCells)
+                {
+                    for (int i = 0; i < cellCount; i++)
+                        water[cells[i]] = true;
+                }
+            }
+        }
+
+        static float[] BuildNodeScaledGrid(SourceCache source, int mapX, int mapY,
+            float terrainScale, float tileWorldSize)
+        {
+            int count = NodeDim * NodeDim;
+            bool[] water = new bool[count];
+            float[] distance = new float[count];
+            float maxNodeDistance = NodeRadius * tileWorldSize;
+            float threshold = BaseScaledOceanElevation +
+                CoastalWaterMarginMeters / Mathf.Max(0.01f, terrainScale);
+
+            for (int iy = 0; iy < NodeDim; iy++)
+            {
+                int dy = iy - NodeRadius;
+                float fy = 0.5f - dy;
+                int sy = 64 - dy * 128;
+                for (int ix = 0; ix < NodeDim; ix++)
+                {
+                    int dx = ix - NodeRadius;
+                    float fx = 0.5f + dx;
+                    int sx = 64 + dx * 128;
+                    float h = source.EvaluateRawScaledHeight(fx, fy, sx, sy);
+                    bool isWater = h < threshold;
+                    water[iy * NodeDim + ix] = isWater;
+                    distance[iy * NodeDim + ix] = isWater ? maxNodeDistance : 0f;
+                }
+            }
+
+            float cell = tileWorldSize;
+            float diag = cell * 1.41421356f;
+            for (int y = 0; y < NodeDim; y++)
+                for (int x = 0; x < NodeDim; x++)
+                {
+                    int i = y * NodeDim + x;
+                    if (distance[i] <= 0f) continue;
+                    float v = distance[i];
+                    if (x > 0) v = Mathf.Min(v, distance[i - 1] + cell);
+                    if (y > 0)
+                    {
+                        v = Mathf.Min(v, distance[i - NodeDim] + cell);
+                        if (x > 0) v = Mathf.Min(v, distance[i - NodeDim - 1] + diag);
+                        if (x < NodeDim - 1) v = Mathf.Min(v, distance[i - NodeDim + 1] + diag);
+                    }
+                    distance[i] = v;
+                }
+            for (int y = NodeDim - 1; y >= 0; y--)
+                for (int x = NodeDim - 1; x >= 0; x--)
+                {
+                    int i = y * NodeDim + x;
+                    if (distance[i] <= 0f) continue;
+                    float v = distance[i];
+                    if (x < NodeDim - 1) v = Mathf.Min(v, distance[i + 1] + cell);
+                    if (y < NodeDim - 1)
+                    {
+                        v = Mathf.Min(v, distance[i + NodeDim] + cell);
+                        if (x > 0) v = Mathf.Min(v, distance[i + NodeDim - 1] + diag);
+                        if (x < NodeDim - 1) v = Mathf.Min(v, distance[i + NodeDim + 1] + diag);
+                    }
+                    distance[i] = v;
+                }
+
+            float[] scaled = new float[count];
+            for (int iy = 0; iy < NodeDim; iy++)
+            {
+                int dy = iy - NodeRadius;
+                float nodeSouthY = mapY + dy - 0.5f;
+                for (int ix = 0; ix < NodeDim; ix++)
+                {
+                    int dx = ix - NodeRadius;
+                    float nodeX = mapX + dx - 0.5f;
+                    float local = distance[iy * NodeDim + ix];
+                    float coarse = ProjectNCoastDistance.IsLoaded
+                        ? SampleCoarseDistance(nodeX, nodeSouthY)
+                        : 0f;
+                    float shore = Mathf.Max(local, coarse);
+
+                    int climateIndex = ClimateAtPixel(mapX + dx, mapY + dy);
+                    float climateBaseDepth = ProjectNBathymetry.ClimateBaseDepth(climateIndex);
+                    float depth = ProjectNBathymetry.SampleDepthMeters(
+                        nodeX * tileWorldSize, nodeSouthY * tileWorldSize,
+                        climateBaseDepth, shore);
+                    depth = Mathf.Clamp(depth, ProjectNBathymetry.ShelfMinDepth,
+                        ProjectNBathymetry.MaxDepthMeters);
+                    scaled[iy * NodeDim + ix] = BaseScaledOceanElevation - depth / terrainScale;
+                }
+            }
+            return scaled;
+        }
+
+        static float SampleNodeScaled(float[] nodeScaled, int mapX, int mapY, float fx, float fy)
+        {
+            float gx = NodeRadius - 0.5f + fx;
+            float gy = NodeRadius + 0.5f - fy;
+            int x0 = Mathf.Clamp(Mathf.FloorToInt(gx), 0, NodeDim - 1);
+            int y0 = Mathf.Clamp(Mathf.FloorToInt(gy), 0, NodeDim - 1);
+            int x1 = Mathf.Min(x0 + 1, NodeDim - 1);
+            int y1 = Mathf.Min(y0 + 1, NodeDim - 1);
+            float tx = Mathf.Clamp01(gx - x0);
+            float ty = Mathf.Clamp01(gy - y0);
+            float a = Mathf.Lerp(nodeScaled[y0 * NodeDim + x0], nodeScaled[y0 * NodeDim + x1], tx);
+            float b = Mathf.Lerp(nodeScaled[y1 * NodeDim + x0], nodeScaled[y1 * NodeDim + x1], tx);
+            return Mathf.Lerp(a, b, ty);
+        }
+
+        static int ClimateAtPixel(int mapX, int mapY)
+        {
+            DaggerfallUnity dfu = DaggerfallUnity.Instance;
+            if (dfu == null || dfu.ContentReader == null || dfu.ContentReader.MapFileReader == null)
+                return 0;
+            mapX = Mathf.Clamp(mapX, 0, MapsFile.MaxMapPixelX - 1);
+            mapY = Mathf.Clamp(mapY, 0, MapsFile.MaxMapPixelY - 1);
+            return dfu.ContentReader.MapFileReader.GetClimateIndex(mapX, mapY);
+        }
+
+        float[] BuildLocalDistance(bool[] water, int padDim, int hDim)
+        {
+            int count = padDim * padDim;
+            float[] d = new float[count];
+            float cell = (MapsFile.WorldMapTerrainDim * MeshReader.GlobalScale) / (hDim - 1);
+            float diag = cell * 1.41421356f;
+
+            for (int i = 0; i < count; i++)
+                d[i] = water[i] ? 1e9f : 0f;
+
+            // Forward chamfer pass.
+            for (int y = 0; y < padDim; y++)
+            {
+                for (int x = 0; x < padDim; x++)
+                {
+                    int i = y * padDim + x;
+                    float v = d[i];
+                    if (v <= 0f)
+                        continue;
+                    if (x > 0) v = Mathf.Min(v, d[i - 1] + cell);
+                    if (y > 0)
+                    {
+                        v = Mathf.Min(v, d[i - padDim] + cell);
+                        if (x > 0) v = Mathf.Min(v, d[i - padDim - 1] + diag);
+                        if (x < padDim - 1) v = Mathf.Min(v, d[i - padDim + 1] + diag);
+                    }
+                    d[i] = v;
+                }
+            }
+
+            // Backward chamfer pass.
+            for (int y = padDim - 1; y >= 0; y--)
+            {
+                for (int x = padDim - 1; x >= 0; x--)
+                {
+                    int i = y * padDim + x;
+                    float v = d[i];
+                    if (v <= 0f)
+                        continue;
+                    if (x < padDim - 1) v = Mathf.Min(v, d[i + 1] + cell);
+                    if (y < padDim - 1)
+                    {
+                        v = Mathf.Min(v, d[i + padDim] + cell);
+                        if (x > 0) v = Mathf.Min(v, d[i + padDim - 1] + diag);
+                        if (x < padDim - 1) v = Mathf.Min(v, d[i + padDim + 1] + diag);
+                    }
+                    d[i] = v;
+                }
+            }
+
+            return d;
+        }
+
+        float ResolveDistance(float[] localDistance, int idx, int padDim, int hDim,
+            float globalX, float globalSouthY, float tileWorldSize, int x, int y)
+        {
+            float cell = tileWorldSize / (hDim - 1);
+            float reliableLimit = (DistanceHalo - 1.5f) * cell;
+            float blendStart = Mathf.Max(0f, reliableLimit - LocalBlendBandMeters);
+
+            float local = Mathf.Max(0f, localDistance[idx]);
+            if (!ProjectNCoastDistance.IsLoaded)
+                return local;
+
+            // Near the coast the per-tile chamfer is much more detailed than the
+            // 1-cell global bake. Far offshore the local halo saturates, so the
+            // global field takes over. Max() prevents the coarse land=0 cells
+            // from flattening the whole shallow shelf.
+            float coarse = SampleCoarseDistance(globalX, globalSouthY);
+            float detail = Mathf.Max(local, coarse);
+
+            // The local chamfer is built from a tile-local padded mask. At the
+            // exact tile edge a tiny mask difference can make its distance jump
+            // by hundreds of metres. Use the shared global field at the edge and
+            // blend to the detailed field over a short band, so adjacent tiles
+            // always agree on the seam.
+            int edge = Mathf.Min(Mathf.Min(x, hDim - 1 - x), Mathf.Min(y, hDim - 1 - y));
+            float edgeT = Mathf.Clamp01(edge / 8f);
+            edgeT = edgeT * edgeT * (3f - 2f * edgeT);
+            return Mathf.Lerp(coarse, detail, edgeT);
+        }
+
+        static float SampleCoarseDistance(float globalX, float globalSouthY)
+        {
+            int px = Mathf.FloorToInt(globalX);
+            int py = Mathf.FloorToInt(globalSouthY);
+            float fx = globalX - px;
+            float fySouth = globalSouthY - py;
+            float fracZ = 1f - fySouth;
+            return ProjectNCoastDistance.SampleMeters(px, py, fx, fracZ);
+        }
+
+        static float ResolveTerrainScale()
+        {
+            GameManager gm = GameManager.Instance;
+            if (gm != null && gm.StreamingWorld != null)
+                return gm.StreamingWorld.TerrainScale;
+            return TerrainHelper.defaultTerrainScale;
+        }
+
+        /// <summary>
+        /// Evaluates the original DefaultTerrainSampler height formula at
+        /// arbitrary tile-local fractions (including a small halo outside the
+        /// tile). The world mapping is continuous across tile seams.
+        /// </summary>
+        sealed class SourceCache
+        {
+            readonly int mapX;
+            readonly int mapY;
+            readonly Dictionary<long, byte[,]> largeCache = new Dictionary<long, byte[,]>();
+
+            public SourceCache(int mapX, int mapY)
+            {
+                this.mapX = mapX;
+                this.mapY = mapY;
+            }
+
+            public float EvaluateRawScaledHeight(float fx, float fy, int sx, int sy)
+            {
+                float baseHeight = SampleSmallBase(fx, fy);
+                float noiseHeight = SampleLargeNoise(fx, fy);
+
+                int hDimLessOne = 128;
+                int noisex = mapX * hDimLessOne + sx;
+                int noisey = (MapsFile.MaxMapPixelY - mapY) * hDimLessOne + sy;
+                float lowFreq = TerrainHelper.GetNoise(noisex, noisey, 0.3f, 0.5f, 0.5f, 1);
+                float highFreq = TerrainHelper.GetNoise(noisex, noisey, 0.9f, 0.5f, 0.5f, 1);
+
+                return baseHeight * BaseHeightScale +
+                       noiseHeight * NoiseMapScale +
+                       lowFreq * highFreq * ExtraNoiseScale;
+            }
+
+            float Small(int px, int py)
+            {
+                return WoodsData.GetHeightMapValue(px, py);
+            }
+
+            float SampleSmallBase(float fx, float fy)
+            {
+                // X: tiles interpolate between mapX-1 and mapX.
+                float posX = (mapX - 1) + fx;
+                int px = Mathf.FloorToInt(posX);
+                float tx = posX - px;
+
+                // Y: the default sampler's four rows run north-to-south:
+                // (my+1, my, my-1, my-2). Extend that pattern into the halo.
+                int ny = Mathf.FloorToInt(fy);
+                float ty = fy - ny;
+                int r0 = mapY + 1 - ny;
+                int r1 = mapY - ny;
+                int r2 = mapY - 1 - ny;
+                int r3 = mapY - 2 - ny;
+
+                float x1 = TerrainHelper.CubicInterpolator(
+                    Small(px - 1, r0), Small(px, r0), Small(px + 1, r0), Small(px + 2, r0), tx);
+                float x2 = TerrainHelper.CubicInterpolator(
+                    Small(px - 1, r1), Small(px, r1), Small(px + 1, r1), Small(px + 2, r1), tx);
+                float x3 = TerrainHelper.CubicInterpolator(
+                    Small(px - 1, r2), Small(px, r2), Small(px + 1, r2), Small(px + 2, r2), tx);
+                float x4 = TerrainHelper.CubicInterpolator(
+                    Small(px - 1, r3), Small(px, r3), Small(px + 1, r3), Small(px + 2, r3), tx);
+
+                return TerrainHelper.CubicInterpolator(x1, x2, x3, x4, ty);
+            }
+
+            byte[,] LargeAtPixel(int px, int py)
+            {
+                long key = ((long)px << 32) ^ (uint)py;
+                byte[,] data;
+                if (!largeCache.TryGetValue(key, out data))
+                {
+                    data = WoodsLargeData.GetLargeMapData(px, py);
+                    largeCache[key] = data;
+                }
+                return data;
+            }
+
+            float LargeSub(int i, int j)
+            {
+                int bx = FloorDiv(i, 3);
+                int sx = i - bx * 3;
+                int by = FloorDiv(j, 3);
+                int sy = j - by * 3;
+                byte[,] data = LargeAtPixel((mapX - 1) + bx, mapY - by);
+                return data[1 + sx, 3 - sy];
+            }
+
+            static int FloorDiv(int a, int b)
+            {
+                int q = a / b;
+                int r = a % b;
+                if (r != 0 && ((r < 0) != (b < 0)))
+                    q--;
+                return q;
+            }
+
+            float SampleLargeNoise(float fx, float fy)
+            {
+                // Same 3-subsamples-per-map-pixel grid the default sampler
+                // builds as lhm[0..8], extended into the halo.
+                float rx = fx * 3f;
+                float ry = fy * 3f;
+                int ix = Mathf.FloorToInt(rx);
+                int iy = Mathf.FloorToInt(ry);
+                float tx = rx - ix;
+                float ty = ry - iy;
+
+                float x1 = TerrainHelper.CubicInterpolator(
+                    LargeSub(ix, iy + 0), LargeSub(ix + 1, iy + 0), LargeSub(ix + 2, iy + 0), LargeSub(ix + 3, iy + 0), tx);
+                float x2 = TerrainHelper.CubicInterpolator(
+                    LargeSub(ix, iy + 1), LargeSub(ix + 1, iy + 1), LargeSub(ix + 2, iy + 1), LargeSub(ix + 3, iy + 1), tx);
+                float x3 = TerrainHelper.CubicInterpolator(
+                    LargeSub(ix, iy + 2), LargeSub(ix + 1, iy + 2), LargeSub(ix + 2, iy + 2), LargeSub(ix + 3, iy + 2), tx);
+                float x4 = TerrainHelper.CubicInterpolator(
+                    LargeSub(ix, iy + 3), LargeSub(ix + 1, iy + 3), LargeSub(ix + 2, iy + 3), LargeSub(ix + 3, iy + 3), tx);
+
+                return TerrainHelper.CubicInterpolator(x1, x2, x3, x4, ty);
+            }
+        }
+
+        sealed class ClimateCache
+        {
+            readonly int baseX;
+            readonly int baseY;
+            readonly float[] baseDepth = new float[9];
+
+            public ClimateCache(int mapX, int mapY)
+            {
+                // Global base coordinates for this tile span [mapX-1..mapX] and
+                // [mapY-1..mapY]; bilinear blending round to mapX+1/mapY+1.
+                baseX = mapX - 1;
+                baseY = mapY - 1;
+                for (int dy = 0; dy < 3; dy++)
+                {
+                    for (int dx = 0; dx < 3; dx++)
+                    {
+                        int climate = ClimateAtPixel(baseX + dx, baseY + dy);
+                        baseDepth[dy * 3 + dx] = ProjectNBathymetry.ClimateBaseDepth(climate);
+                    }
+                }
+            }
+
+            public float SampleBaseDepth(float globalX, float globalSouthY)
+            {
+                float gx = globalX;
+                float gy = globalSouthY;
+                int px = Mathf.FloorToInt(gx);
+                int py = Mathf.FloorToInt(gy);
+                float wx = gx - px;
+                float wy = gy - py;
+
+                int ix0 = Mathf.Clamp(px - baseX, 0, 2);
+                int iy0 = Mathf.Clamp(py - baseY, 0, 2);
+                int ix1 = Mathf.Min(ix0 + 1, 2);
+                int iy1 = Mathf.Min(iy0 + 1, 2);
+
+                float north = Mathf.Lerp(baseDepth[iy0 * 3 + ix0], baseDepth[iy0 * 3 + ix1], wx);
+                float south = Mathf.Lerp(baseDepth[iy1 * 3 + ix0], baseDepth[iy1 * 3 + ix1], wx);
+                return Mathf.Lerp(north, south, wy);
+            }
+
+            static int ClimateAtPixel(int mapX, int mapY)
+            {
+                DaggerfallUnity dfu = DaggerfallUnity.Instance;
+                if (dfu == null || dfu.ContentReader == null || dfu.ContentReader.MapFileReader == null)
+                    return 0;
+                mapX = Mathf.Clamp(mapX, 0, MapsFile.MaxMapPixelX - 1);
+                mapY = Mathf.Clamp(mapY, 0, MapsFile.MaxMapPixelY - 1);
+                return dfu.ContentReader.MapFileReader.GetClimateIndex(mapX, mapY);
+            }
+        }
+    }
+}

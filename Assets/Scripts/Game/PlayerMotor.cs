@@ -363,12 +363,15 @@ namespace DaggerfallWorkshop.Game
 
         void Update()
         {
+            // ProjectN Water forges OnExteriorWater in its -32000 update. The
+            // pose decision must see that forged value before the DFU checks
+            // below overwrite it.
+            heightChanger.DecideHeightAction();
+
             // Update on water check
             onExteriorWaterMethod = GetOnExteriorWaterMethod();
             onExteriorPathMethod = GetOnExteriorPathMethod();
             onExteriorStaticGeometryMethod = GetOnExteriorStaticGeometryMethod();
-
-            heightChanger.DecideHeightAction();
 
             // Do nothing if player levitating - replacement motor will take over movement.
             // Don't return here for swimming because player should still be able to crouch when swimming.
