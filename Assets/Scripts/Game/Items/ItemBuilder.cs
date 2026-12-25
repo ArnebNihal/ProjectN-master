@@ -1335,6 +1335,79 @@ namespace DaggerfallWorkshop.Game.Items
         /// <param name="anyRegion">If a random map can be created of locations in other regions in this province.</param>
         /// <param name="anyProvince">If a random map can be created of locations in other provinces in this continent.</param>
         /// <param name="anyContinent">If a random map can be created of locations in other continents (on this planet).</param>
+        static bool HasLoadedRegionTiles(int region)
+        {
+            List<int> tiles;
+            return WorldMaps.regionTiles != null &&
+                   WorldMaps.regionTiles.TryGetValue(region, out tiles) &&
+                   tiles != null && tiles.Count > 0;
+        }
+
+        static ProvinceNames PickRandomPopulatedProvince(ProvinceNames fallbackProvince)
+        {
+            int[][] provinces = WorldData.WorldSetting != null ? WorldData.WorldSetting.regionInProvince : null;
+            if (provinces != null)
+            {
+                int provinceCount = Math.Min(provinces.Length, Enum.GetNames(typeof(ProvinceNames)).Length);
+                List<int> candidates = new List<int>();
+                for (int province = 1; province < provinceCount; province++)
+                {
+                    int[] regions = provinces[province];
+                    if (regions == null)
+                        continue;
+
+                    for (int i = 0; i < regions.Length; i++)
+                    {
+                        if (HasLoadedRegionTiles(regions[i]))
+                        {
+                            candidates.Add(province);
+                            break;
+                        }
+                    }
+                }
+
+                if (candidates.Count > 0)
+                    return (ProvinceNames)candidates[UnityEngine.Random.Range(0, candidates.Count)];
+            }
+            return fallbackProvince;
+        }
+
+        static int PickRandomRegionInProvince(ProvinceNames province, int fallbackRegion)
+        {
+            int[][] provinces = WorldData.WorldSetting != null ? WorldData.WorldSetting.regionInProvince : null;
+            int provinceIndex = (int)province;
+            if (provinces != null && provinceIndex >= 0 && provinceIndex < provinces.Length &&
+                provinces[provinceIndex] != null)
+            {
+                List<int> valid = new List<int>();
+                int[] regions = provinces[provinceIndex];
+                for (int i = 0; i < regions.Length; i++)
+                {
+                    if (HasLoadedRegionTiles(regions[i]))
+                        valid.Add(regions[i]);
+                }
+                if (valid.Count > 0)
+                    return valid[UnityEngine.Random.Range(0, valid.Count)];
+            }
+
+            if (HasLoadedRegionTiles(fallbackRegion))
+                return fallbackRegion;
+
+            if (WorldMaps.regionTiles != null)
+            {
+                List<int> loaded = new List<int>();
+                foreach (KeyValuePair<int, List<int>> pair in WorldMaps.regionTiles)
+                {
+                    if (pair.Value != null && pair.Value.Count > 0)
+                        loaded.Add(pair.Key);
+                }
+                if (loaded.Count > 0)
+                    return loaded[UnityEngine.Random.Range(0, loaded.Count)];
+            }
+
+            return fallbackRegion;
+        }
+
         public static DaggerfallUnityItem CreateTownMap(int exoticism = 100, bool anyRegion = false, bool anyProvince = false, bool anyContinent = false, DFLocation location = new DFLocation())
         {
             DaggerfallUnityItem townMap = new DaggerfallUnityItem(ItemGroups.Maps, 1);
@@ -1360,11 +1433,11 @@ namespace DaggerfallWorkshop.Game.Items
                         }
                         else
                         {
-                            pickedProvince = (ProvinceNames)UnityEngine.Random.Range(1, Enum.GetNames(typeof(ProvinceNames)).Length + 1);
+                            pickedProvince = PickRandomPopulatedProvince(pickedProvince);
                             townMap.value *= 10;
                         }
                     }
-                    pickedRegion = WorldData.WorldSetting.regionInProvince[(int)pickedProvince][UnityEngine.Random.Range(0, WorldData.WorldSetting.regionInProvince[(int)pickedProvince].Length)];
+                    pickedRegion = PickRandomRegionInProvince(pickedProvince, pickedRegion);
                     townMap.value *= 5;
                 }
 
@@ -1402,10 +1475,12 @@ namespace DaggerfallWorkshop.Game.Items
                     }
                 }
 
-                int locIndex = UnityEngine.Random.Range(0, locIdxs.Count);
-                MapSummary locSummary;
                 if (locIdxs.Count < 1)
-                    return null;
+                {
+                    Debug.Log("No suitable town found for town map.");
+                    return townMap;
+                }
+                int locIndex = UnityEngine.Random.Range(0, locIdxs.Count);
                 DFRegion finalTile = WorldMaps.ConvertWorldMapsToDFRegion(locIdxs[locIndex].Item1, true);
                 DFPosition pos = MapsFile.GetPixelFromPixelID(finalTile.MapTable[locIdxs[locIndex].Item2].MapId);
                 townMap.message = locIdxs[locIndex].Item1 * 10000 + locIdxs[locIndex].Item2;
@@ -1494,11 +1569,11 @@ namespace DaggerfallWorkshop.Game.Items
                         }
                         else
                         {
-                            pickedProvince = (ProvinceNames)UnityEngine.Random.Range(1, Enum.GetNames(typeof(ProvinceNames)).Length + 1);
+                            pickedProvince = PickRandomPopulatedProvince(pickedProvince);
                             locationMap.value *= 10;
                         }
                     }
-                    pickedRegion = WorldData.WorldSetting.regionInProvince[(int)pickedProvince][UnityEngine.Random.Range(0, WorldData.WorldSetting.regionInProvince[(int)pickedProvince].Length)];
+                    pickedRegion = PickRandomRegionInProvince(pickedProvince, pickedRegion);
                     locationMap.value *= 5;
                 }
 

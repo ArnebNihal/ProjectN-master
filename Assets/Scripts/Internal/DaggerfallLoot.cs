@@ -207,9 +207,17 @@ namespace DaggerfallWorkshop
                 case DFLocation.BuildingTypes.Bookseller:
                     itemGroups = DaggerfallLootDataTables.itemGroupsBookseller;
                     if (Dice100.SuccessRoll(buildingData.quality * (int)ItemRarity.Common))
-                        items.AddItem(ItemBuilder.CreateTownMap((100 - buildingData.quality / 10), true, true));
+                    {
+                        DaggerfallUnityItem townMap = ItemBuilder.CreateTownMap((100 - buildingData.quality / 10), true, true);
+                        if (townMap != null)
+                            items.AddItem(townMap);
+                    }
                     if (Dice100.SuccessRoll(buildingData.quality * (int)ItemRarity.Scarce))
-                        items.AddItem(ItemBuilder.CreateLocationMap((100 - buildingData.quality / 10), true, true, true));
+                    {
+                        DaggerfallUnityItem locationMap = ItemBuilder.CreateLocationMap((100 - buildingData.quality / 10), true, true, true);
+                        if (locationMap != null)
+                            items.AddItem(locationMap);
+                    }
                     break;
                 case DFLocation.BuildingTypes.ClothingStore:
                     itemGroups = DaggerfallLootDataTables.itemGroupsClothingStore;
@@ -224,7 +232,11 @@ namespace DaggerfallWorkshop
                     if (Dice100.SuccessRoll(buildingData.quality * (int)ItemRarity.Common))
                         items.AddItem(ItemBuilder.CreateItem(ItemGroups.Transportation, (int)Transportation.Small_cart));
                     if (Dice100.SuccessRoll(buildingData.quality * (int)ItemRarity.Scarce))
-                        items.AddItem(ItemBuilder.CreateTownMap(100 - buildingData.quality / 10));
+                    {
+                        DaggerfallUnityItem townMap = ItemBuilder.CreateTownMap(100 - buildingData.quality / 10);
+                        if (townMap != null)
+                            items.AddItem(townMap);
+                    }
                     break;
                 case DFLocation.BuildingTypes.PawnShop:
                     itemGroups = DaggerfallLootDataTables.itemGroupsPawnShop;
