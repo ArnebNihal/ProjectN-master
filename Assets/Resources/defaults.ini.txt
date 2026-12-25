@@ -170,6 +170,7 @@ StartCellY=158
 StartInDungeon=True
 EnableRations=True
 AutoEatRations=True
+EnableSleepiness=True
 
 [Experimental]
 TerrainDistance=3

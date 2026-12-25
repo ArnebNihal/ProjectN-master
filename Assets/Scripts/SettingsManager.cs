@@ -312,6 +312,7 @@ namespace DaggerfallWorkshop
         public bool StartInDungeon { get; set; }
         public bool EnableRations { get; set; }
         public bool AutoEatRations { get; set; }
+        public bool EnableSleepiness { get; set; }
 
         // [Experimental]
         public int TerrainDistance { get; set; }
@@ -559,6 +560,7 @@ namespace DaggerfallWorkshop
             StartInDungeon = GetBool(sectionStartup, "StartInDungeon");
             EnableRations = GetBool(sectionStartup, "EnableRations", true);
             AutoEatRations = GetBool(sectionStartup, "AutoEatRations", true);
+            EnableSleepiness = GetBool(sectionStartup, "EnableSleepiness", true);
 
             TerrainDistance = GetInt(sectionExperimental, "TerrainDistance", 1, 4);
             TerrainHeightmapPixelError = GetFloat(sectionExperimental, "TerrainHeightmapPixelError", 1, 10);
@@ -747,6 +749,7 @@ namespace DaggerfallWorkshop
             SetBool(sectionStartup, "StartInDungeon", StartInDungeon);
             SetBool(sectionStartup, "EnableRations", EnableRations);
             SetBool(sectionStartup, "AutoEatRations", AutoEatRations);
+            SetBool(sectionStartup, "EnableSleepiness", EnableSleepiness);
 
             SetInt(sectionExperimental, "TerrainDistance", TerrainDistance);
             SetFloat(sectionExperimental, "TerrainHeightmapPixelError", TerrainHeightmapPixelError);
