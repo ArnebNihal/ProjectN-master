@@ -171,6 +171,7 @@ StartInDungeon=True
 EnableRations=True
 AutoEatRations=True
 EnableSleepiness=True
+UseVanillaGameTime=True
 
 [Experimental]
 TerrainDistance=3
