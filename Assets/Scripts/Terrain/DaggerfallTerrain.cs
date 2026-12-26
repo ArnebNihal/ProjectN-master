@@ -202,15 +202,18 @@ namespace DaggerfallWorkshop
             // Blend the edge of this tile toward any adjacent flattened location.
             JobHandle neighbourBlendJobHandle = TerrainHelper.ScheduleBlendNeighbourLocationTerrainJob(ref MapData, blendLocationTerrainJobHandle);
 
+            // Classify water and carve ocean bathymetry after location shaping.
+            JobHandle oceanBathymetryJobHandle = ProjectNTerrainSampler.ScheduleApplyBathymetryJob(ref MapData, neighbourBlendJobHandle);
+
             // Assign tiles for terrain texturing.
             JobHandle assignTilesJobHandle;
             JobHandle assignTrailsJobHandle;
             if (terrainTexturing == null)
             {
-                assignTilesJobHandle = neighbourBlendJobHandle;
+                assignTilesJobHandle = oceanBathymetryJobHandle;
             }
             else{
-                assignTilesJobHandle = terrainTexturing.ScheduleAssignTilesJob(dfUnity.TerrainSampler, ref MapData, neighbourBlendJobHandle);
+                assignTilesJobHandle = terrainTexturing.ScheduleAssignTilesJob(dfUnity.TerrainSampler, ref MapData, oceanBathymetryJobHandle);
             }
 
             // JobHandle assignTilesJobHandle = (terrainTexturing == null) ? blendLocationTerrainJobHandle :
@@ -281,6 +284,14 @@ namespace DaggerfallWorkshop
                 MapData.avgMaxHeight.Dispose();
             if (MapData.tileMap.IsCreated)
                 MapData.tileMap.Dispose();
+            MapData.oceanNodeScaled = null;
+            MapData.oceanHaloWater = null;
+            MapData.oceanWaterThreshold = 0f;
+            MapData.oceanShoreLandMaxHeight = 0f;
+            MapData.oceanTerrainScale = 0f;
+            MapData.oceanMaxTerrainHeight = 0f;
+            MapData.oceanVerticalRebase = 0f;
+            MapData.hasOceanBathymetry = false;
         }
 
         /// <summary>
