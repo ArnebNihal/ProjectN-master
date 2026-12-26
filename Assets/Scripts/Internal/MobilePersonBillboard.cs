@@ -113,6 +113,16 @@ namespace DaggerfallWorkshop
         float animTimer = 0;
 
         bool isUsingGuardTexture = false;
+        bool hasPendingPersonRequest;
+        int pendingArchive;
+        int pendingPersonVariant;
+        int pendingFaceRecordId;
+        int pendingFaceVariant;
+        Races pendingRace;
+        Genders pendingGender;
+        bool pendingGuard;
+        Material ownedMaterial;
+        Mesh ownedMesh;
 
         #endregion
 
@@ -291,26 +301,48 @@ namespace DaggerfallWorkshop
         /// </summary>
         public override void SetPerson(Races race, Genders gender, ref int personVariant, bool isGuard, int personFaceVariant, out int faceRecordId)
         {
+            // Compatibility wrapper. PopulationManager uses TrySetPerson so it
+            // can keep the pooled NPC inactive while custom textures prepare.
+            TrySetPerson(race, gender, ref personVariant, isGuard, personFaceVariant, out faceRecordId);
+        }
+
+        /// <summary>
+        /// Prepare and apply this person's billboard. Returns false while a custom
+        /// mobile archive is still loading incrementally; retry next frame.
+        /// </summary>
+        public bool TrySetPerson(Races race, Genders gender, ref int personVariant, bool isGuard, int personFaceVariant, out int faceRecordId)
+        {
+            if (hasPendingPersonRequest)
+            {
+                if (race == pendingRace && gender == pendingGender &&
+                    isGuard == pendingGuard && personFaceVariant == pendingFaceVariant)
+                {
+                    personVariant = pendingPersonVariant;
+                    faceRecordId = pendingFaceRecordId;
+                    return TryFinishPendingPerson(out faceRecordId);
+                }
+                // A new identity request supersedes an unfinished one.
+                CancelPendingPerson();
+            }
+
             faceRecordId = -1;
             ClearPersonState();
             ClearBillboardVisuals();
+            hasPendingPersonRequest = false;
+            pendingArchive = -1;
 
-            // Must specify a race
             if (race == Races.None)
-                return;
+                return true;
 
-            // Get texture range for this race and gender
-            int[] textures = null;
             int texture = 0;
-
-            isUsingGuardTexture = isGuard;
+            bool isGuardTexture = isGuard;
             MapsFile.Climates climate = (MapsFile.Climates)GameManager.Instance.PlayerGPS.CurrentClimateIndex;
             DaggerfallDateTime.Seasons season = DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.GenericSeasonValue;
 
             if (isGuard)
             {
                 if (personVariant < 0 || personVariant >= guardTextures.Length)
-                    return;
+                    return true;
                 texture = guardTextures[personVariant];
             }
             else
@@ -318,27 +350,80 @@ namespace DaggerfallWorkshop
                 texture = GetTextureNumber(race, climate, season, gender, ref personVariant, personFaceVariant, out faceRecordId);
             }
 
-            // Setup person rendering
-            if (texture < 0 || !CacheRecordSizesAndFrames(texture))
-                return;
-            AssignMeshAndMaterial(texture);
+            if (texture < 0)
+                return true;
+
+            pendingArchive = texture;
+            pendingPersonVariant = personVariant;
+            pendingFaceRecordId = faceRecordId;
+            pendingFaceVariant = personFaceVariant;
+            pendingRace = race;
+            pendingGender = gender;
+            pendingGuard = isGuardTexture;
+            hasPendingPersonRequest = true;
+
+            if (texture >= 100000)
+                TextureReplacement.RequestCustomMobileArchive(texture);
+            return TryFinishPendingPerson(out faceRecordId);
+        }
+
+        public void CancelPendingPerson()
+        {
+            hasPendingPersonRequest = false;
+            pendingArchive = -1;
+            ClearPersonState();
+            ClearBillboardVisuals();
+        }
+
+        private bool TryFinishPendingPerson(out int faceRecordId)
+        {
+            faceRecordId = pendingFaceRecordId;
+            if (!hasPendingPersonRequest)
+                return true;
+
+            if (pendingArchive >= 100000)
+            {
+                CustomMobileArchiveAsset asset;
+                if (!TextureReplacement.TryGetPreparedCustomMobileArchive(pendingArchive, out asset))
+                    return false;
+
+                hasPendingPersonRequest = false;
+                if (asset.Failed)
+                {
+                    recordSizes = new Vector2[0];
+                    recordFrames = new int[0];
+                    return true;
+                }
+                recordSizes = asset.RecordSizes;
+                recordFrames = asset.RecordFrames;
+                importedTextures = asset.Imported;
+                isUsingGuardTexture = pendingGuard;
+            }
+            else
+            {
+                hasPendingPersonRequest = false;
+                isUsingGuardTexture = pendingGuard;
+                if (!CacheRecordSizesAndFrames(pendingArchive))
+                    return true;
+            }
+
+            AssignMeshAndMaterial(pendingArchive);
 
             MeshRenderer billboardRenderer = GetComponent<MeshRenderer>();
             if (billboardRenderer == null || billboardRenderer.sharedMaterial == null)
             {
                 ClearPersonState();
                 ClearBillboardVisuals();
-                return;
+                return true;
             }
 
-            // Setup animation state
             moveAnims = GetStateAnims(AnimStates.Move);
             idleAnims = GetStateAnims(AnimStates.Idle);
             if (moveAnims == null || idleAnims == null || moveAnims.Length == 0 || idleAnims.Length == 0)
             {
                 ClearPersonState();
                 ClearBillboardVisuals();
-                return;
+                return true;
             }
 
             stateAnims = moveAnims;
@@ -348,6 +433,7 @@ namespace DaggerfallWorkshop
             meshRenderer = billboardRenderer;
             meshRenderer.enabled = true;
             UpdateOrientation();
+            return true;
         }
 
         /// <summary>
@@ -807,11 +893,13 @@ namespace DaggerfallWorkshop
         {
             if (meshFilter == null)
                 meshFilter = GetComponent<MeshFilter>();
-            if (meshFilter != null)
-                meshFilter.sharedMesh = null;
-
             if (meshRenderer == null)
                 meshRenderer = GetComponent<MeshRenderer>();
+            if (ownedMaterial != null)
+            {
+                Destroy(ownedMaterial);
+                ownedMaterial = null;
+            }
             if (meshRenderer != null)
             {
                 meshRenderer.sharedMaterial = null;
@@ -819,6 +907,20 @@ namespace DaggerfallWorkshop
             }
 
             transform.localScale = Vector3.one;
+        }
+
+        private void OnDestroy()
+        {
+            if (ownedMaterial != null)
+            {
+                Destroy(ownedMaterial);
+                ownedMaterial = null;
+            }
+            if (ownedMesh != null)
+            {
+                Destroy(ownedMesh);
+                ownedMesh = null;
+            }
         }
 
         private bool CacheRecordSizesAndFrames(int textureArchive)
@@ -897,63 +999,65 @@ namespace DaggerfallWorkshop
 
         private void AssignMeshAndMaterial(int textureArchive)
         {
-            // Get mesh filter
             if (meshFilter == null)
                 meshFilter = GetComponent<MeshFilter>();
 
-            // Vertices for a 1x1 unit quad
-            // This is scaled to correct size depending on facing and orientation
-            float hx = 0.5f, hy = 0.5f;
-            Vector3[] vertices = new Vector3[4];
-            vertices[0] = new Vector3(hx, hy, 0);
-            vertices[1] = new Vector3(-hx, hy, 0);
-            vertices[2] = new Vector3(hx, -hy, 0);
-            vertices[3] = new Vector3(-hx, -hy, 0);
-
-            // Indices
-            int[] indices = new int[6]
+            if (ownedMesh == null)
             {
-                0, 1, 2,
-                3, 2, 1,
-            };
+                float hx = 0.5f, hy = 0.5f;
+                Vector3[] vertices = new Vector3[4]
+                {
+                    new Vector3(hx, hy, 0),
+                    new Vector3(-hx, hy, 0),
+                    new Vector3(hx, -hy, 0),
+                    new Vector3(-hx, -hy, 0),
+                };
+                int[] indices = new int[6] { 0, 1, 2, 3, 2, 1 };
+                Vector3 normal = Vector3.Normalize(Vector3.up + Vector3.forward);
+                Vector3[] normals = new Vector3[] { normal, normal, normal, normal };
+                ownedMesh = new Mesh();
+                ownedMesh.name = "MobilePersonMesh";
+                ownedMesh.vertices = vertices;
+                ownedMesh.triangles = indices;
+                ownedMesh.normals = normals;
+            }
+            meshFilter.sharedMesh = ownedMesh;
 
-            // Normals
-            Vector3 normal = Vector3.Normalize(Vector3.up + Vector3.forward);
-            Vector3[] normals = new Vector3[4];
-            normals[0] = normal;
-            normals[1] = normal;
-            normals[2] = normal;
-            normals[3] = normal;
-
-            // Create mesh
-            Mesh mesh = new Mesh();
-            mesh.name = string.Format("MobilePersonMesh");
-            mesh.vertices = vertices;
-            mesh.triangles = indices;
-            mesh.normals = normals;
-
-            // Assign mesh
-            meshFilter.sharedMesh = mesh;
-
-            // Create material
             Material material;
+            bool ownsMaterial = false;
             if (textureArchive >= 100000)
-                material = TextureReplacement.GetCustomMobileBillboardMaterial(textureArchive, GetComponent<MeshFilter>(), ref importedTextures);
-            else material = TextureReplacement.GetMobileBillboardMaterial(textureArchive, meshFilter, ref importedTextures) ??
-                DaggerfallUnity.Instance.MaterialReader.GetMaterialAtlas(
-                textureArchive,
-                0,
-                4,
-                1024,
-                out atlasRects,
-                out atlasIndices,
-                4,
-                true,
-                0,
-                false,
-                true);
+            {
+                material = TextureReplacement.GetCustomMobileBillboardMaterial(textureArchive, meshFilter, ref importedTextures);
+                ownsMaterial = material != null;
+            }
+            else
+            {
+                material = TextureReplacement.GetMobileBillboardMaterial(textureArchive, meshFilter, ref importedTextures);
+                ownsMaterial = material != null;
+                if (material == null)
+                {
+                    material = DaggerfallUnity.Instance.MaterialReader.GetMaterialAtlas(
+                        textureArchive,
+                        0,
+                        4,
+                        1024,
+                        out atlasRects,
+                        out atlasIndices,
+                        4,
+                        true,
+                        0,
+                        false,
+                        true);
+                }
+            }
 
-            // Set new person material
+            if (ownedMaterial != null)
+            {
+                Destroy(ownedMaterial);
+                ownedMaterial = null;
+            }
+            if (ownsMaterial)
+                ownedMaterial = material;
             GetComponent<MeshRenderer>().sharedMaterial = material;
         }
 
@@ -1024,7 +1128,11 @@ namespace DaggerfallWorkshop
                 // Assign imported texture
                 meshRenderer.sharedMaterial.mainTexture = importedTextures.Albedo[record][currentFrame];
                 if (importedTextures.IsEmissive)
-                    meshRenderer.material.SetTexture(Uniforms.EmissionMap, importedTextures.EmissionMaps[record][currentFrame]);
+                {
+                    Material emissiveTarget = ownedMaterial != null ? ownedMaterial : meshRenderer.sharedMaterial;
+                    if (emissiveTarget != null)
+                        emissiveTarget.SetTexture(Uniforms.EmissionMap, importedTextures.EmissionMaps[record][currentFrame]);
+                }
 
                 // Update UVs on mesh
                 Vector2[] uvs = new Vector2[4];

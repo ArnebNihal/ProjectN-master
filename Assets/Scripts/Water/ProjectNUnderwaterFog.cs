@@ -20,10 +20,13 @@ namespace DeepWaters
         Camera hookedCamera;
         ProjectNUnderwaterFogEffect hookedEffect;
         WaterSurfaceDepthTextureEnabler hookedDepthEnabler;
+        bool addedMainDepth;
+        const float WaterDepthRelevanceHeightMeters = 30f;
+        const float CliffWaterDepthMaxHeightMeters = 120f;
+        const int WaterProximityTileRadius = 3;
 
         void LateUpdate()
         {
-            ProjectNWaterSurface.UpdatePresentation();
             GameManager gm = GameManager.Instance;
             if (gm == null || gm.MainCamera == null)
             {
@@ -31,6 +34,7 @@ namespace DeepWaters
                 Shader.SetGlobalFloat(ProjectNOceanYProperty, -99999f);
                 if (hookedEffect != null)
                     hookedEffect.enabled = false;
+                addedMainDepth = false;
                 return;
             }
 
@@ -39,24 +43,47 @@ namespace DeepWaters
                 globalOceanY = -99999f;
             Shader.SetGlobalFloat(ProjectNOceanYProperty, globalOceanY);
 
-            EnsureCameraHooks(gm.MainCamera);
-            EnsureAllCameraHooks(gm.MainCamera);
+            // Presentation (day/night tint and scene globals) is independent of
+            // depth usage and must keep updating even in high inland towns.
+            ProjectNWaterSurface.UpdatePresentation();
 
-            float oceanY;
-            bool underwater = TryGetUnderwaterPresentation(gm, gm.MainCamera, out oceanY);
-            if (gm.MainCamera.renderingPath == RenderingPath.DeferredShading || ShouldRequireDepthTexture(gm))
-                gm.MainCamera.depthTextureMode |= DepthTextureMode.Depth;
+            bool waterRelevant = ShouldRequireDepthTexture(gm);
+            if (waterRelevant)
+            {
+                EnsureCameraHooks(gm.MainCamera);
+                EnsureAllCameraHooks(gm.MainCamera);
 
-            // Squared-away effect stays enabled and passes through cheaply when
-            // not underwater; a per-frame gate would miss camera moves in later
-            // LateUpdate callbacks.
-            if (hookedEffect != null)
-                hookedEffect.enabled = true;
+                float oceanY;
+                bool underwater = TryGetUnderwaterPresentation(gm, gm.MainCamera, out oceanY);
+                if ((gm.MainCamera.depthTextureMode & DepthTextureMode.Depth) == 0)
+                {
+                    gm.MainCamera.depthTextureMode |= DepthTextureMode.Depth;
+                    addedMainDepth = true;
+                }
+                else
+                {
+                    addedMainDepth = false;
+                }
+                if (hookedEffect != null)
+                    hookedEffect.enabled = underwater;
 
-            if (underwater)
-                ProjectNWaterSurface.SetHorizonColor(ProjectNUnderwaterFogEffect.ComputeHorizonAmbientColor(oceanY, gm.MainCamera.transform.position.y));
+                if (underwater)
+                    ProjectNWaterSurface.SetHorizonColor(ProjectNUnderwaterFogEffect.ComputeHorizonAmbientColor(oceanY, gm.MainCamera.transform.position.y));
+                else
+                    ProjectNWaterSurface.SetHorizonColor(ProjectNWaterConfig.GetUnderwaterFogColor());
+            }
             else
-                ProjectNWaterSurface.SetHorizonColor(ProjectNWaterConfig.GetUnderwaterFogColor());
+            {
+                // Only release the depth bit if this driver added it. Other
+                // camera effects may legitimately own DepthTextureMode.Depth.
+                if (addedMainDepth)
+                {
+                    gm.MainCamera.depthTextureMode &= ~DepthTextureMode.Depth;
+                    addedMainDepth = false;
+                }
+                if (hookedEffect != null)
+                    hookedEffect.enabled = false;
+            }
         }
 
         void EnsureCameraHooks(Camera camera)
@@ -95,8 +122,56 @@ namespace DeepWaters
 
         internal static bool ShouldRequireDepthTexture(GameManager gm)
         {
-            return gm != null && gm.IsPlayingGame() &&
-                   gm.PlayerEnterExit != null && !gm.PlayerEnterExit.IsPlayerInside;
+            if (gm == null || !gm.IsPlayingGame() ||
+                gm.PlayerEnterExit == null || gm.PlayerEnterExit.IsPlayerInside)
+                return false;
+
+            Camera camera = gm.MainCamera;
+            if (camera == null)
+                return false;
+
+            if (TryGetUnderwaterPresentation(gm, camera, out _))
+                return true;
+
+            float oceanY;
+            if (!ProjectNWaterWorld.TryGetCachedOceanSurfaceWorldY(out oceanY))
+                return false;
+
+            // Only pay for the depth-texture copy when actually underwater or
+            // near sea level at the coast. Inland/high-elevation towns do not
+            // need it even though the camera uses deferred shading.
+            float heightAboveOcean = camera.transform.position.y - oceanY;
+            if (heightAboveOcean <= WaterDepthRelevanceHeightMeters)
+                return true;
+
+            // A cliff town can still look down on the ocean. Keep depth for
+            // moderately high viewpoints when a water tile is within streaming
+            // range, but avoid re-enabling it for very high inland cities.
+            return heightAboveOcean <= CliffWaterDepthMaxHeightMeters &&
+                   HasWaterTerrainNearby(gm, WaterProximityTileRadius);
+        }
+
+        static bool HasWaterTerrainNearby(GameManager gm, int radius)
+        {
+            StreamingWorld sw = gm != null ? gm.StreamingWorld : null;
+            if (sw == null)
+                return false;
+
+            int centerX = sw.MapPixelX;
+            int centerY = sw.MapPixelY;
+            for (int dy = -radius; dy <= radius; dy++)
+            {
+                for (int dx = -radius; dx <= radius; dx++)
+                {
+                    GameObject terrainObject = sw.GetTerrainFromPixel(centerX + dx, centerY + dy);
+                    if (terrainObject == null)
+                        continue;
+                    DaggerfallTerrain dfTerrain = terrainObject.GetComponent<DaggerfallTerrain>();
+                    if (dfTerrain != null && dfTerrain.MapData.hasOceanBathymetry)
+                        return true;
+                }
+            }
+            return false;
         }
 
         internal static bool TryGetUnderwaterPresentation(GameManager gm, Camera camera, out float oceanSurfaceY)
@@ -226,8 +301,6 @@ namespace DeepWaters
         void OnEnable()
         {
             targetCamera = GetComponent<Camera>();
-            if (targetCamera != null)
-                targetCamera.depthTextureMode |= DepthTextureMode.Depth;
         }
 
         void OnDestroy()
@@ -338,6 +411,7 @@ namespace DeepWaters
     internal class WaterSurfaceDepthTextureEnabler : MonoBehaviour
     {
         Camera targetCamera;
+        bool addedDepth;
 
         void Awake()
         {
@@ -352,7 +426,18 @@ namespace DeepWaters
             if (targetCamera == null || gm == null)
                 return;
             if (ProjectNUnderwaterFogDriver.ShouldRequireDepthTexture(gm))
-                targetCamera.depthTextureMode |= DepthTextureMode.Depth;
+            {
+                if ((targetCamera.depthTextureMode & DepthTextureMode.Depth) == 0)
+                {
+                    targetCamera.depthTextureMode |= DepthTextureMode.Depth;
+                    addedDepth = true;
+                }
+            }
+            else if (addedDepth)
+            {
+                targetCamera.depthTextureMode &= ~DepthTextureMode.Depth;
+                addedDepth = false;
+            }
             ProjectNUnderwaterFogDriver.ApplyUnderwaterGlobalsForCamera(gm, targetCamera);
         }
     }

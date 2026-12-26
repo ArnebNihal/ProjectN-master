@@ -46,6 +46,7 @@ namespace DaggerfallWorkshop
         int framesPerSecond = 5;     // General FPS
         bool oneShot = false;        // Plays animation once then destroys GameObject
         bool faceY = false;          // Billboard should also face camera up/down
+        MaterialPropertyBlock importedPropertyBlock; // per-instance frame textures without cloning material
 
         public override int FramesPerSecond
         {
@@ -156,10 +157,16 @@ namespace DaggerfallWorkshop
                                 GameObject.Destroy(gameObject);
                         }
 
-                        // Set imported textures for current frame
-                        meshRenderer.material.SetTexture(Uniforms.MainTex, summary.ImportedTextures.Albedo[summary.CurrentFrame]);
+                        // Set imported textures for current frame through a property block.
+                        // Accessing meshRenderer.material clones the shared material per
+                        // billboard and leaks a copy on every animated static flat.
+                        if (importedPropertyBlock == null)
+                            importedPropertyBlock = new MaterialPropertyBlock();
+                        meshRenderer.GetPropertyBlock(importedPropertyBlock);
+                        importedPropertyBlock.SetTexture(Uniforms.MainTex, summary.ImportedTextures.Albedo[summary.CurrentFrame]);
                         if (summary.ImportedTextures.IsEmissive)
-                            meshRenderer.material.SetTexture(Uniforms.EmissionMap, summary.ImportedTextures.Emission[summary.CurrentFrame]);
+                            importedPropertyBlock.SetTexture(Uniforms.EmissionMap, summary.ImportedTextures.Emission[summary.CurrentFrame]);
+                        meshRenderer.SetPropertyBlock(importedPropertyBlock);
                     }
                     summary.CurrentFrame++;
                 }
@@ -250,6 +257,11 @@ namespace DaggerfallWorkshop
 
             // Get references
             meshRenderer = GetComponent<MeshRenderer>();
+            if (importedPropertyBlock != null)
+            {
+                meshRenderer.SetPropertyBlock(null);
+                importedPropertyBlock = null;
+            }
 
             Vector2 size;
             Vector2 scale;

@@ -235,7 +235,9 @@ namespace DaggerfallWorkshop
 
             Assert.AreEqual(expected: (byte)0, actual: isUnmanagedMemoryAllocated);
 
-            billboardData = new NativeList<BillboardItem>(initialCapacity: maxBillboardCount, Allocator.Persistent);
+            // Grow on demand. Preallocating the maximum for every location
+            // wasted ~1 MB per batch (3 MB per location) even when empty.
+            billboardData = new NativeList<BillboardItem>(initialCapacity: 256, Allocator.Persistent);
             meshVertices = new NativeArray<float3>(0, Allocator.Persistent);
             meshNormals = new NativeArray<float3>(0, Allocator.Persistent);
             meshIndices = new NativeArray<ushort>(0, Allocator.Persistent);

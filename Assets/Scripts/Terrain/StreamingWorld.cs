@@ -105,6 +105,7 @@ namespace DaggerfallWorkshop
 
         bool init;
         bool terrainUpdateRunning;
+        int lastLocationBlockFrame = -1;
         bool updateLocations;
         int lastSeasonRefreshDay = -1;
 
@@ -726,7 +727,9 @@ namespace DaggerfallWorkshop
             DaggerfallUnity.LogMessage(string.Format("Time to init player terrain: {0}ms", stopwatch.ElapsedMilliseconds), true);
 #endif
 
-            StartCoroutine(UpdateLocation(playerTerrainIndex, false));
+            // Build the city/location across frames instead of freezing the
+            // tile-entry frame with the whole location layout.
+            StartCoroutine(UpdateLocation(playerTerrainIndex, true));
             terrainArray[playerTerrainIndex].updateLocation = false;
         }
 
@@ -898,6 +901,13 @@ namespace DaggerfallWorkshop
                     {
                         for (int x = 0; x < width; ++x, ++blockIndex)
                         {
+                            if (allowYield)
+                            {
+                                while (Time.frameCount == lastLocationBlockFrame)
+                                    yield return new WaitForEndOfFrame();
+                                lastLocationBlockFrame = Time.frameCount;
+                            }
+
                             // Set block origin for billboard batches
                             // This causes next additions to be offset by this position
                             Vector3 blockOrigin = origin + new Vector3((x * RMBLayout.RMBSide), 0, (y * RMBLayout.RMBSide));
@@ -907,13 +917,14 @@ namespace DaggerfallWorkshop
                             //miscBillboardBatch.BlockOrigin = blockOrigin;
 
                             // Add block
+                            // Reuse the already parsed DFBlock from the location cache
+                            // instead of re-reading and deserialising the RMB JSON by name.
                             GameObject go = GameObjectHelper.CreateRMBBlockGameObject(
-                                blocks[blockIndex].Name,
+                                blocks[blockIndex],
                                 x,
                                 y,
                                 location.MapTableData.MapId,
                                 location.LocationIndex,
-                                false,
                                 false,
                                 dfUnity.Option_CityBlockPrefab,
                                 natureBillboardBatch,
@@ -922,14 +933,13 @@ namespace DaggerfallWorkshop
                                 null,
                                 null,
                                 dfLocation.CurrentNatureSet,
-                                dfLocation.CurrentSeason);
+                                dfLocation.CurrentSeason,
+                                false);
 
                             // Set game object properties
                             go.hideFlags = defaultHideFlags;
                             go.transform.parent = locationObject.transform;
                             go.transform.localPosition = blockOrigin;
-                            if (allowYield)
-                                dfLocation.ApplyClimateSettings();
 
                             // Set navigation info for this block
                             cityNavigation.SetRMBData(blocks[blockIndex], x, y);
@@ -939,9 +949,9 @@ namespace DaggerfallWorkshop
                                 yield return new WaitForEndOfFrame();
                         }
                     }
-                    // Only apply climate settings after entire location updated if not spanning multiple frames.
-                    if (!allowYield)
-                        dfLocation.ApplyClimateSettings();
+                    // Apply climate once after all blocks are built instead of
+                    // reprocessing every child mesh after each block.
+                    dfLocation.ApplyClimateSettings();
 
                     // Register batch so DaggerfallLocation can refresh its season on day rollover.
                     dfLocation.SetNatureBillboardBatch(natureBillboardBatch);
@@ -1184,18 +1194,32 @@ namespace DaggerfallWorkshop
             }
         }
 
-        // Iteratively destroys game object as unity seems bad at doing this when just destroying parent
+        // Destroy direct children one per frame, then the root. Destroying the
+        // root of a large city in a single frame creates a noticeable spike.
         private IEnumerator DestroyGameObjectIterative(GameObject gameObject)
         {
-            // Destroy all children iteratively
-            foreach (Transform t in gameObject.transform)
+            if (gameObject == null)
+                yield break;
+
+            // Snapshot direct children; destroying block roots tears down their
+            // subtrees at end of frame without recursively starting coroutines.
+            int childCount = gameObject.transform.childCount;
+            GameObject[] children = new GameObject[childCount];
+            for (int i = 0; i < childCount; i++)
+                children[i] = gameObject.transform.GetChild(i).gameObject;
+
+            for (int i = 0; i < children.Length; i++)
             {
-                DestroyGameObjectIterative(t.gameObject);
+                if (children[i] != null)
+                {
+                    children[i].SetActive(false);
+                    GameObject.Destroy(children[i]);
+                }
                 yield return new WaitForEndOfFrame();
             }
 
-            // Now destroy this object
-            GameObject.Destroy(gameObject.transform.gameObject);
+            if (gameObject != null)
+                GameObject.Destroy(gameObject);
         }
 
         #endregion
@@ -1322,7 +1346,9 @@ namespace DaggerfallWorkshop
             float height = dfTerrain.MapData.averageHeight * dfUnity.TerrainSampler.MaxTerrainHeight * dfTerrain.TerrainScale;
             // Terrain.SampleHeight() is relative to the terrain object origin; add terrain Y when positioning.
             float localHeight = sampledHeight;
+            #if PROJECTN_DEBUG_LOCATIONS
             Debug.LogFormat("[LocDebug] create {0} at pixel {1},{2} hasTerrainLoc={3} avgHeight={4} avgPlacedHeight={5} sampledHeight={6} localHeight={7} mapId={8}", locationOut.Name, dfTerrain.MapData.mapPixelX, dfTerrain.MapData.mapPixelY, dfTerrain.MapData.hasLocation, dfTerrain.MapData.averageHeight, height, sampledHeight, localHeight, locationOut.MapTableData.MapId);
+            #endif
 
             // Spawn parent game object for new location
             GameObject locationObject = new GameObject(string.Format("DaggerfallLocation [Region={0}, Name={1}]", locationOut.RegionName, locationOut.Name));
@@ -1353,7 +1379,8 @@ namespace DaggerfallWorkshop
                     int index;
                     if (terrainIndexDict.TryGetValue(key, out index) &&
                         terrainArray[index].active &&
-                        !terrainArray[index].hasLocation)
+                        !terrainArray[index].hasLocation &&
+                        TerrainHelper.HasNeighbourBlendForTile(mapPixelX + dx, mapPixelY + dy))
                     {
                         terrainArray[index].updateData = true;
                     }

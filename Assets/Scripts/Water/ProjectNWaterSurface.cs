@@ -248,9 +248,8 @@ namespace DaggerfallWorkshop
 
         static void EnsureCameraDepth()
         {
-            Camera cam = Camera.main;
-            if (cam != null)
-                cam.depthTextureMode |= DepthTextureMode.Depth;
+            // Depth texture mode is owned by ProjectNUnderwaterFogDriver and only
+            // enabled while actually underwater or near sea level at the coast.
         }
 
         public static void SetHorizonColor(Color color)
@@ -442,7 +441,6 @@ namespace DaggerfallWorkshop
         {
             if (cam == null)
                 return;
-            cam.depthTextureMode |= DepthTextureMode.Depth;
             float underwater = cam.transform.position.y <= oceanWorldY + 0.03f ? 1f : 0f;
             Shader.SetGlobalFloat(UnderwaterGlobalId, underwater);
         }
