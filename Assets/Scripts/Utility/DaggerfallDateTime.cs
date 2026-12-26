@@ -31,10 +31,14 @@ namespace DaggerfallWorkshop.Utility
     {
         #region Fields
 
-        // const ulong classicEpochInSeconds = 12566016000;        // Converts from DaggerfallDateTime epoch to classic Daggerfall epoch
-        const ulong classicEpochInSeconds = 12749400000;
+        // Converts from this calendar's year-405 epoch to the classic Daggerfall epoch.
+        // Derived so classicGameStartTime decodes to 13:30 4th Morning Star 3E405.
+        const ulong classicEpochInSeconds = 12742617600;
         static uint classicGameStartTime = 523530;               // Game start time in minutes from classic epoch
-        const ulong daysSinceYear0 = 147844;                    // Number of days since 4E 0 to 4E 404, 31 of Evening Star included
+        // Epoch offset for Year 405. This is intentionally kept at the historical
+        // value so existing save timestamps stay compatible; it is not the true
+        // day count from year zero.
+        const ulong daysSinceYear0 = 147844;
 
         // Time multipliers
         public const int SecondsPerMinute = 60;
@@ -584,23 +588,15 @@ namespace DaggerfallWorkshop.Utility
                 Hour -= days * HoursPerDay;
                 Day += days;
             }
-            if (Day >= CurrentMonthLength)
+            while (Day >= CalculateMonthLength(Year, Month))
             {
-                int months = Month;
-                do{
-                    Day -= MonthLength[months];
-                    months++;
-                    Month++;
-                    if (months >= MonthsPerYear)
-                        months -= MonthsPerYear;
+                Day -= CalculateMonthLength(Year, Month);
+                Month++;
+                if (Month >= MonthsPerYear)
+                {
+                    Month = 0;
+                    Year++;
                 }
-                while (Day >= MonthLength[months]);
-            }
-            if (Month >= MonthsPerYear)
-            {
-                int years = (int)(Month / MonthsPerYear);
-                Month -= years * MonthsPerYear;
-                Year += years;
             }
         }
 
@@ -675,7 +671,7 @@ namespace DaggerfallWorkshop.Utility
         {
             ulong dayclock, dayno;
             Month = 0;
-            Year = 0;
+            Year = 405;
 
             dayclock = time % SecondsPerDay;
             dayno = time / SecondsPerDay;
@@ -683,15 +679,36 @@ namespace DaggerfallWorkshop.Utility
             Second = dayclock % SecondsPerMinute;
             Minute = (int)(dayclock % SecondsPerHour) / SecondsPerMinute;
             Hour = (int)dayclock / SecondsPerHour;
+
+            // Year 405 starts at daysSinceYear0 in this encoding. Earlier years
+            // (only encountered through legacy/malformed timestamps) decode
+            // from year zero for completeness.
+            if (dayno >= daysSinceYear0)
+            {
+                dayno -= daysSinceYear0;
+                Year = 405;
+            }
+            else
+            {
+                Year = 0;
+            }
+
             while (dayno >= (ulong)CalculateYearLength(Year))
             {
                 dayno -= (ulong)CalculateYearLength(Year);
                 Year++;
             }
-            while (dayno >= (ulong)MonthLength[Month])
+
+            Month = 0;
+            while (Month < MonthsPerYear && dayno >= (ulong)CalculateMonthLength(Year, Month))
             {
-                dayno -= (ulong)MonthLength[Month];
+                dayno -= (ulong)CalculateMonthLength(Year, Month);
                 Month++;
+            }
+            if (Month >= MonthsPerYear)
+            {
+                Month = 0;
+                Year++;
             }
 
             Day = (int)dayno;
@@ -824,9 +841,7 @@ namespace DaggerfallWorkshop.Utility
             if (Month < 0 || Month >= MonthsPerYear)
                 RaiseTime(0);
 
-            if (Month != 1)
-                return MonthLength[Month];
-            else return CheckIfLeapYear(Year) ? ++MonthLength[Month] : MonthLength[Month];
+            return CalculateMonthLength(Year, Month);
         }
 
         private int GetDawnHour()
@@ -1353,31 +1368,45 @@ namespace DaggerfallWorkshop.Utility
 
         private int CalculateMonthLength(int month)
         {
+            return CalculateMonthLength(Year, month);
+        }
+
+        private int CalculateMonthLength(int year, int month)
+        {
             if (month != 1)
                 return MonthLength[month];
-            else return CheckIfLeapYear(Year) ? DaysPerMonthLeap : DaysPerMonthMid;
+            else return CheckIfLeapYear(year) ? DaysPerMonthLeap : DaysPerMonthShort;
         }
 
         private ulong CalculateDaysSinceYearZero()
         {
-            ulong dayCount = daysSinceYear0;
-            for (int i = 405; i < Year; i++)
-                dayCount += (ulong)CalculateYearLength(i);
-            for (int j = 0; j < Month; j++)
-                dayCount += (ulong)CalculateMonthLength(j);
-            
-            return dayCount + (ulong)Day;
+            return CalculateDaysSinceYearZero(Year, Month, Day);
         }
 
         private ulong CalculateDaysSinceYearZero(DaggerfallDateTime date)
         {
-            ulong dayCount = daysSinceYear0;
-            for (int i = 405; i < date.Year; i++)
-                dayCount += (ulong)CalculateYearLength(i);
-            for (int j = 0; j < date.Month; j++)
-                dayCount += (ulong)CalculateMonthLength(j);
-            
-            return dayCount + (ulong)date.Day;
+            return CalculateDaysSinceYearZero(date.Year, date.Month, date.Day);
+        }
+
+        private ulong CalculateDaysSinceYearZero(int year, int month, int day)
+        {
+            ulong dayCount = 0;
+            if (year >= 405)
+            {
+                dayCount = daysSinceYear0;
+                for (int i = 405; i < year; i++)
+                    dayCount += (ulong)CalculateYearLength(i);
+            }
+            else
+            {
+                for (int i = 0; i < year; i++)
+                    dayCount += (ulong)CalculateYearLength(i);
+            }
+
+            for (int j = 0; j < month; j++)
+                dayCount += (ulong)CalculateMonthLength(year, j);
+
+            return dayCount + (ulong)day;
         }
 
         private string GetSuffix(int day)

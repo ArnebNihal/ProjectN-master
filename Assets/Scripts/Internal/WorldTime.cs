@@ -63,6 +63,19 @@ namespace DaggerfallWorkshop
                 TimeScale = DaggerfallUnity.Settings.UseVanillaGameTime ? 12f : 1f;
         }
 
+        /// <summary>
+        /// Resynchronise cached event trackers after the clock is restored from
+        /// a save so events are not fired for stale pre-load dates.
+        /// </summary>
+        public void SyncTimeTrackers()
+        {
+            lastDailyMinute = DaggerfallDateTime.Minute;
+            lastHour = DaggerfallDateTime.Hour;
+            lastDay = DaggerfallDateTime.Day;
+            lastMonth = DaggerfallDateTime.Month;
+            lastYear = DaggerfallDateTime.Year;
+        }
+
         void Update()
         {
             if (RaiseTimeInSeconds > 0)

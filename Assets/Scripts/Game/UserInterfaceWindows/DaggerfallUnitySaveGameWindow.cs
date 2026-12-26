@@ -401,7 +401,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             dfDateTime.FromSeconds(saveInfo.dateAndTime.gameTime);
             saveVersionLabel.Text = string.Format("V{0}", saveInfo.saveVersion);
             saveFolderLabel.Text = Path.GetFileName(path);
-            saveTimeLabel.Text = DateTime.FromBinary(saveInfo.dateAndTime.realTime).ToLongDateString();
+            saveTimeLabel.Text = new DateTime(saveInfo.dateAndTime.realTime, DateTimeKind.Local).ToLongDateString();
             gameTimeLabel.Text = dfDateTime.MidDateTimeString();
             renameSaveButton.BackgroundColor = saveButtonBackgroundColor;
             deleteSaveButton.BackgroundColor = cancelButtonBackgroundColor;

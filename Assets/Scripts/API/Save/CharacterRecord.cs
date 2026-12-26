@@ -66,8 +66,8 @@ namespace DaggerfallConnect.Save
             doc.gender = parsedData.gender;
             doc.career = parsedData.career;
             doc.name = parsedData.characterName;
-            doc.age = parsedData.age;
-            doc.birthday = parsedData.birthday;
+            doc.age = parsedData.age > 0 ? parsedData.age : 30;
+            doc.birthday = parsedData.birthday != 0 ? parsedData.birthday : 100375;
             doc.faceIndex = parsedData.faceIndex;
             doc.workingStats = parsedData.currentStats;
             doc.workingSkills = parsedData.skills;

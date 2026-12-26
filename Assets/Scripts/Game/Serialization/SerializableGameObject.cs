@@ -161,6 +161,8 @@ namespace DaggerfallWorkshop.Game.Serialization
         public DFCareer careerTemplate;
         public PlayerReflexes reflexes;
         public string name;
+        public int age;
+        public int birthday;
         public int level;
         public DaggerfallStats stats;
         public DaggerfallSkills skills;

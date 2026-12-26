@@ -253,7 +253,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             base.Update();
 
             if (Input.GetKeyDown(KeyCode.Return))
+            {
+                AcceptBirthday();
                 AcceptName();
+            }
         }
 
         void AcceptBirthday()

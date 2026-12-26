@@ -111,6 +111,8 @@ namespace DaggerfallWorkshop.Game.Serialization
             data.playerEntity.reflexes = entity.Reflexes;
             data.playerEntity.careerTemplate = entity.Career;
             data.playerEntity.name = entity.Name;
+            data.playerEntity.age = entity.Age;
+            data.playerEntity.birthday = entity.Birthday;
             data.playerEntity.level = entity.Level;
             data.playerEntity.stats = entity.Stats;
             data.playerEntity.skills = entity.Skills;
@@ -280,6 +282,10 @@ namespace DaggerfallWorkshop.Game.Serialization
             entity.Reflexes = data.playerEntity.reflexes;
             entity.Career = data.playerEntity.careerTemplate;
             entity.Name = data.playerEntity.name;
+            if (data.playerEntity.age > 0)
+                entity.Age = data.playerEntity.age;
+            if (data.playerEntity.birthday != 0)
+                entity.Birthday = data.playerEntity.birthday;
             entity.Level = data.playerEntity.level;
             entity.Stats = data.playerEntity.stats;
             entity.Skills = data.playerEntity.skills;

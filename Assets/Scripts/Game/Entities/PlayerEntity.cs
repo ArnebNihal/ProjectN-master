@@ -154,8 +154,8 @@ namespace DaggerfallWorkshop.Game.Entity
         public Races Race { get { return (Races)RaceTemplate.ID; } }
         public RaceTemplate RaceTemplate { get { return GetLiveRaceTemplate(); } }
         public RaceTemplate BirthRaceTemplate { get { return raceTemplate; } set { raceTemplate = value; } }
-        public int Age { get { return age; } }
-        public int Birthday { get { return birthday; } }
+        public int Age { get { return age; } set { age = value; } }
+        public int Birthday { get { return birthday; } set { birthday = value; } }
         public int FaceIndex { get { return faceIndex; } set { faceIndex = value; } }
         public StartGameBehaviour.StartLocation StartingState { get { return startingState; } set { startingState = value; } }
         public PlayerReflexes Reflexes { get { return reflexes; } set { reflexes = value; } }
@@ -844,8 +844,8 @@ namespace DaggerfallWorkshop.Game.Entity
             this.level = character.level;
             this.gender = character.gender;
             this.raceTemplate = character.raceTemplate;
-            this.age = character.age;
-            this.birthday = character.birthday;
+            this.age = character.age > 0 ? character.age : 30;
+            this.birthday = character.birthday != 0 ? character.birthday : 100375;
             this.career = character.career;
             this.name = character.name;
             this.faceIndex = character.faceIndex;
