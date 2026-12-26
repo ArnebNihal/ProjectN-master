@@ -969,6 +969,7 @@ namespace DaggerfallWorkshop.Game.Serialization
                 return;
 
             DaggerfallUnity.Instance.WorldTime.DaggerfallDateTime.FromSeconds(dateTimeData.gameTime);
+            DaggerfallUnity.Instance.WorldTime.SyncTimeTrackers();
         }
 
         void RestoreDungeonData(DungeonData_v1 dungeonData)
