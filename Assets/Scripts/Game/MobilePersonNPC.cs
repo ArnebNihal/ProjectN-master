@@ -28,6 +28,9 @@ namespace DaggerfallWorkshop.Game
     {
         #region Fields
 
+        bool pendingIdentity;
+        int pendingFaceVariant;
+
         const int numPersonOutfitVariants = 4;  // there are 4 outfit variants per climate 
         const int numPersonFaceVariants = 24;   // there are 24 face variants per outfit variant
 
@@ -147,6 +150,13 @@ namespace DaggerfallWorkshop.Game
 
         private void Start()
         {
+            EnsureInitialized();
+        }
+
+        private void EnsureInitialized()
+        {
+            if (playerGPS != null)
+                return;
             playerGPS = GameManager.Instance.PlayerGPS;
 
             populationRaces = WorldData.WorldSetting.regionRaces[playerGPS.CurrentRegionIndex];
@@ -165,6 +175,37 @@ namespace DaggerfallWorkshop.Game
         /// <param name="race">Entity race of NPC in current location.</param>
         public void RandomiseNPC()
         {
+            EnsureInitialized();
+            BeginRandomiseNPC();
+            if (Asset is MobilePersonBillboard)
+            {
+                TryFinishRandomiseNPC();
+                return;
+            }
+            SetPerson();
+            pendingIdentity = false;
+        }
+
+        /// <summary>
+        /// Randomize and apply this NPC. Returns false while its custom mobile
+        /// archive is still being prepared; keep the pooled object inactive and
+        /// retry later.
+        /// </summary>
+        public bool TryRandomiseNPC()
+        {
+            EnsureInitialized();
+            if (!pendingIdentity)
+                BeginRandomiseNPC();
+            if (Asset is MobilePersonBillboard)
+                return TryFinishRandomiseNPC();
+            SetPerson();
+            pendingIdentity = false;
+            return true;
+        }
+
+        private void BeginRandomiseNPC()
+        {
+            pendingIdentity = false;
             // Randomly set guards
             if (UnityEngine.Random.Range(0, 32) == 0)
             {
@@ -192,8 +233,43 @@ namespace DaggerfallWorkshop.Game
             }
             // Set race (set current race before calling this function with property Race)
             SetRace(GetEntityRace());
-            // Set remaining fields and update billboards
-            SetPerson();
+            AssignRandomName();
+            pendingFaceVariant = UnityEngine.Random.Range(0, numPersonFaceVariants);
+            pendingIdentity = true;
+        }
+
+        private void AssignRandomName()
+        {
+            NameHelper.BankTypes nameBankType = NameHelper.BankTypes.Breton;
+            if (GameManager.Instance.PlayerGPS.CurrentRegionIndex > -1)
+                nameBankType = ConvertRaceToBankType(race);
+            this.nameNPC = DaggerfallUnity.Instance.NameHelper.FullName(nameBankType, gender);
+        }
+
+        public void ResetPendingState()
+        {
+            pendingIdentity = false;
+            MobilePersonBillboard billboard = Asset as MobilePersonBillboard;
+            if (billboard != null)
+                billboard.CancelPendingPerson();
+        }
+
+        private bool TryFinishRandomiseNPC()
+        {
+            MobilePersonBillboard billboard = Asset as MobilePersonBillboard;
+            if (billboard == null)
+                return false;
+            int faceId;
+            int variant = personOutfitVariant;
+            if (!billboard.TrySetPerson(race, gender, ref variant, IsGuard, pendingFaceVariant, out faceId))
+            {
+                personOutfitVariant = variant;
+                return false;
+            }
+            personOutfitVariant = variant;
+            personFaceRecordId = faceId;
+            pendingIdentity = false;
+            return true;
         }
 
         public static Races GetEntityRace(int seed = -1)
@@ -423,18 +499,13 @@ namespace DaggerfallWorkshop.Game
                     break;
             }
 
-            // get correct nameBankType for this race and create name for npc
-            NameHelper.BankTypes nameBankType = NameHelper.BankTypes.Breton;
-            if (GameManager.Instance.PlayerGPS.CurrentRegionIndex > -1)
-            {
-                nameBankType = ConvertRaceToBankType(race);
-            }
-
-            this.nameNPC = DaggerfallUnity.Instance.NameHelper.FullName(nameBankType, gender);
+            if (string.IsNullOrEmpty(nameNPC))
+                AssignRandomName();
 
             // get face record id to use (randomize portrait for current person outfit variant)
-            int personFaceVariant = UnityEngine.Random.Range(0, numPersonFaceVariants);
-            // this.personFaceRecordId = recordIndices[personOutfitVariant] + personFaceVariant;
+            int personFaceVariant = pendingIdentity
+                ? pendingFaceVariant
+                : UnityEngine.Random.Range(0, numPersonFaceVariants);
 
             // set billboard to correct race, gender and outfit variant
             Asset.SetPerson(race, gender, ref personOutfitVariant, IsGuard, personFaceVariant, out this.personFaceRecordId);

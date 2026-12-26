@@ -44,9 +44,7 @@ namespace DaggerfallWorkshop.Utility
         public const uint CityGateClosedModelID = 447;
         public const uint BulletinBoardModelID = 41739;
 
-#if !UNITY_EDITOR
         private static int maxLocationCacheSize = 12;
-#endif
         private static List<KeyValuePair<ulong, DFBlock[]>> locationCache = new List<KeyValuePair<ulong, DFBlock[]>>();
 
         /// <summary>Clear the location cache. Use if block data is changed dynamically.</summary>
@@ -220,8 +218,14 @@ namespace DaggerfallWorkshop.Utility
             return go;
         }
 
+        static bool sceneryTypeInitialised;
+
         public static void InitialiseSceneryType()
         {
+            if (sceneryTypeInitialised)
+                return;
+            sceneryTypeInitialised = true;
+
             sceneryType[0] = new int[] { 1, 2, 5, 6, 7, 8, 9, 10, 11, 20, 21, 22, 23, 24, 26, 27, 29, 31 };     // Rainforest plants
             sceneryType[1] = new int[] { 4, 17, 19, 28 };                                                       // Rainforest stones
             sceneryType[2] = new int[] { 3, 12, 13, 14, 15, 16, 18, 25, 30 };                                   // Rainforest trees
@@ -303,6 +307,7 @@ namespace DaggerfallWorkshop.Utility
             InitialiseSceneryType();
 
             UnityEngine.Random.InitState(Convert.ToInt32(randSeed));
+            int natureArchive = ClimateSwaps.GetNatureArchive(climateNature, climateSeason);
             for (int y = 0; y < 16; y++)
             {
                 for (int x = 0; x < 16; x++)
@@ -318,9 +323,6 @@ namespace DaggerfallWorkshop.Utility
                         x * BlocksFile.TileDimension,
                         natureFlatsOffsetY,
                         y * BlocksFile.TileDimension + BlocksFile.TileDimension) * MeshReader.GlobalScale;
-
-                    // Get Archive
-                    int natureArchive = ClimateSwaps.GetNatureArchive(climateNature, climateSeason);
 
                     // Import custom 3d gameobject instead of flat
                     if (MeshReplacement.ImportCustomFlatGameobject(natureArchive, scenery.TextureRecord, billboardPosition, flatsParent) != null)
@@ -526,7 +528,6 @@ namespace DaggerfallWorkshop.Utility
                 }
                 counter++;
             }
-            blockData.RmbBlock.MiscFlatObjectRecords = swapObj;
         }
 
         public static (int, int, int, int) GetBillboardParameters(int archive, int record)
@@ -1343,11 +1344,12 @@ namespace DaggerfallWorkshop.Utility
 
             blocksArray = blocks.ToArray();
 
-#if !UNITY_EDITOR // Cache blocks for this location if not in editor
+            // Cache parsed blocks in Editor play mode too; otherwise terrain
+            // setup and location layout each re-deserialise every RMB JSON.
+            // WorldDataVariants calls ClearLocationCache when blocks change.
             if (locationCache.Count == maxLocationCacheSize)
                 locationCache.RemoveAt(0);
             locationCache.Add(new KeyValuePair<ulong, DFBlock[]>(mapId, blocksArray));
-#endif
 
             return blocksArray;
         }

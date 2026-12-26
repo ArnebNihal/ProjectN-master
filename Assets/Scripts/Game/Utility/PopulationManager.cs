@@ -14,6 +14,7 @@ using System.Collections.Generic;
 using DaggerfallConnect.Arena2;
 using DaggerfallConnect.Utility;
 using DaggerfallWorkshop.Utility;
+using DaggerfallWorkshop.Utility.AssetInjection;
 using DaggerfallWorkshop.Game.Entity;
 using DaggerfallConnect;
 
@@ -106,6 +107,23 @@ namespace DaggerfallWorkshop.Game.Utility
             int totalBlocks = dfLocation.Summary.BlockWidth * dfLocation.Summary.BlockHeight;
             int populationBlocks = Mathf.Clamp(totalBlocks / 16, 1, 4);
             maxPopulation = populationBlocks * populationIndexPer16Blocks;
+
+            // Instantiate the full disabled pool while the location is still
+            // being built, one object per frame. Entering town then only has to
+            // position and enable already-created NPCs.
+            StartCoroutine(PrecreatePopulationPool());
+        }
+
+        System.Collections.IEnumerator PrecreatePopulationPool()
+        {
+            while (populationPool.Count < maxPopulation)
+            {
+                yield return new WaitForEndOfFrame();
+                if (this == null)
+                    yield break;
+                if (populationPool.Count < maxPopulation)
+                    CreateNewPoolItem();
+            }
         }
 
         private void Update()
@@ -146,24 +164,30 @@ namespace DaggerfallWorkshop.Game.Utility
             if (!playerInLocationRange)
                 return;
 
-            // Get a free mobile from pool
-            int item = GetNextFreePoolItem();
-            if (item == -1)
-                return;
-
             // Get closest point on navgrid to player position in world
             DFPosition playerWorldPos = new DFPosition(playerGPS.WorldX, playerGPS.WorldZ);
             DFPosition playerGridPos = cityNavigation.WorldToNavGridPosition(playerWorldPos);
 
-            // Spawn mobile at a random position and schedule to be live
-            DFPosition spawnPosition;
-            if (cityNavigation.GetRandomSpawnPosition(playerGridPos, out spawnPosition, navGridSpawnRadius))
+            // Fill every free pool slot in this tick. Previously only one NPC
+            // was scheduled every 0.1s, so a city took many seconds to populate
+            // even when every texture was already cached.
+            int safety = 0;
+            while (safety++ < maxPopulation * 2 + 8)
             {
+                int item = GetNextFreePoolItem();
+                if (item == -1)
+                    break;
+
+                // Spawn mobile at a random position and schedule to be live
+                DFPosition spawnPosition;
+                if (!cityNavigation.GetRandomSpawnPosition(playerGridPos, out spawnPosition, navGridSpawnRadius))
+                    break;
+
                 PoolItem poolItem = populationPool[item];
 
                 // Setup spawn position
                 DFPosition worldPosition = cityNavigation.NavGridToWorldPosition(spawnPosition);
-                Vector3 scenePosition = cityNavigation.WorldToScenePosition(worldPosition);                
+                Vector3 scenePosition = cityNavigation.WorldToScenePosition(worldPosition);
                 poolItem.npc.Motor.transform.position = scenePosition;
                 if (!GameObjectHelper.AlignBillboardToGround(poolItem.npc.Motor.gameObject, new Vector2(0, 2f)))
                     poolItem.npc.Motor.transform.position = new Vector3(scenePosition.x, scenePosition.y + 1.04f, scenePosition.z);
@@ -201,40 +225,47 @@ namespace DaggerfallWorkshop.Game.Utility
                     isActivetime &&
                     !suppressPopulationSpawns)
                 {
-                    poolItem.npc.Motor.gameObject.SetActive(true);
-                    poolItem.scheduleEnable = false;
-
-                    if (MobileNPCGenerator != null)
+                    bool useBillboard = MobileNPCGenerator == null &&
+                        poolItem.npc.Asset is MobilePersonBillboard;
+                    bool ready = !useBillboard || poolItem.npc.TryRandomiseNPC();
+                    if (ready)
                     {
-                        MobileNPCGenerator(poolItem);
-                    }
-                    else
-                    {
-                        poolItem.npc.RandomiseNPC();
-                    }
-
-                    poolItem.npc.Motor.InitMotor();
-
-                    // A failed billboard setup has no usable size. Recycle it without shifting instead of burying a stale sprite.
-                    Vector2 size = poolItem.npc.Asset.GetSize();
-                    if (size.y <= 0.01f)
-                    {
-                        poolItem.npc.Motor.gameObject.SetActive(false);
-                        poolItem.active = false;
+                        poolItem.npc.Motor.gameObject.SetActive(true);
                         poolItem.scheduleEnable = false;
-                        poolItem.scheduleRecycle = false;
-                        if (poolItem.npc.Asset)
-                            poolItem.npc.Asset.transform.localPosition = Vector3.zero;
-                        populationPool[i] = poolItem;
-                        continue;
+
+                        if (MobileNPCGenerator != null)
+                        {
+                            MobileNPCGenerator(poolItem);
+                        }
+                        else if (!useBillboard)
+                        {
+                            poolItem.npc.RandomiseNPC();
+                        }
+
+                        poolItem.npc.Motor.InitMotor();
+
+                        // A failed billboard setup has no usable size. Recycle it without shifting instead of burying a stale sprite.
+                        Vector2 size = poolItem.npc.Asset.GetSize();
+                        if (size.y <= 0.01f)
+                        {
+                            poolItem.npc.Motor.gameObject.SetActive(false);
+                            poolItem.active = false;
+                            poolItem.scheduleEnable = false;
+                            poolItem.scheduleRecycle = false;
+                            if (poolItem.npc.Asset)
+                                poolItem.npc.Asset.transform.localPosition = Vector3.zero;
+                            poolItem.npc.ResetPendingState();
+                            populationPool[i] = poolItem;
+                            continue;
+                        }
+
+                        // Reset the child offset from any previous activation, then adjust for actual size.
+                        poolItem.npc.Asset.transform.localPosition = Vector3.zero;
+                        if (Mathf.Abs(size.y - 2f) > 0.1f)
+                            poolItem.npc.Asset.transform.Translate(0, (size.y - 2f) * 0.52f, 0);
+
+                        OnMobileNPCEnable?.Invoke(poolItem);
                     }
-
-                    // Reset the child offset from any previous activation, then adjust for actual size.
-                    poolItem.npc.Asset.transform.localPosition = Vector3.zero;
-                    if (Mathf.Abs(size.y - 2f) > 0.1f)
-                        poolItem.npc.Asset.transform.Translate(0, (size.y - 2f) * 0.52f, 0);
-
-                    OnMobileNPCEnable?.Invoke(poolItem);
                 }
 
                 // Mark for recycling
@@ -254,6 +285,7 @@ namespace DaggerfallWorkshop.Game.Utility
                     poolItem.scheduleRecycle = false;
                     if (poolItem.npc.Asset)
                         poolItem.npc.Asset.transform.localPosition = Vector3.zero;
+                    poolItem.npc.ResetPendingState();
 
                     OnMobileNPCDisable?.Invoke(poolItem);
                 }

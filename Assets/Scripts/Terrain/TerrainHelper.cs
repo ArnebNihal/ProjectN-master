@@ -228,13 +228,17 @@ namespace DaggerfallWorkshop
                 if (location.Loaded)
                 {
                     locationName = location.Name;
+                    #if PROJECTN_DEBUG_LOCATIONS
                     Debug.LogFormat("[LocDebug] terrain {0},{1} -> {2} loaded={3} type={4} size={5}x{6}", mapPixelX, mapPixelY, location.Name, location.Loaded, location.MapTableData.LocationType, location.Exterior.ExteriorData.Width, location.Exterior.ExteriorData.Height);
+                    #endif
                 }
                 else
                 {
                     // Marker-only placeholder: keep the travel-map marker but
                     // do not create a terrain location for it.
+                    #if PROJECTN_DEBUG_LOCATIONS
                     Debug.LogFormat("[LocDebug] terrain {0},{1} -> placeholder index {2} loaded=False", mapPixelX, mapPixelY, mapIndex);
+                    #endif
                     hasLocation = false;
                     id = 0;
                     mapIndex = -1;
@@ -304,16 +308,21 @@ namespace DaggerfallWorkshop
             int xmin = int.MaxValue, ymin = int.MaxValue;
             int xmax = 0, ymax = 0;
 
+            // Use the location building cache so terrain setup does not
+            // re-deserialise every RMB JSON on the tile-entry frame.
+            DFBlock[] locationBlocks = RMBLayout.GetLocationBuildingData(location);
+            int locationWidth = location.Exterior.ExteriorData.Width;
+
             // Iterate blocks of this location
             for (int blockY = 0; blockY < location.Exterior.ExteriorData.Height; blockY++)
             {
                 for (int blockX = 0; blockX < location.Exterior.ExteriorData.Width; blockX++)
                 {
                     // Get block data
-                    DFBlock block;
-                    string blockName = WorldMaps.GetRmbBlockName(location, blockX, blockY);
-                    if (!dfUnity.ContentReader.GetBlock(blockName, out block))
+                    int blockIndex = blockY * locationWidth + blockX;
+                    if (locationBlocks == null || blockIndex >= locationBlocks.Length)
                         continue;
+                    DFBlock block = locationBlocks[blockIndex];
 
                     // Copy ground tile info
                     for (int tileY = 0; tileY < RMBLayout.RMBTilesPerBlock; tileY++)
@@ -351,7 +360,9 @@ namespace DaggerfallWorkshop
             locationRect.yMin = ymin - extraClearance;
             locationRect.yMax = ymax + extraClearance;
             mapPixel.locationRect = locationRect;
+            #if PROJECTN_DEBUG_LOCATIONS
             Debug.LogFormat("[LocDebug] location rect {0},{1} to {2},{3} for {4}", locationRect.xMin, locationRect.yMin, locationRect.xMax, locationRect.yMax, location.Name);
+            #endif
         }
 
         #region Terrain Jobs - Schedulers
@@ -497,6 +508,20 @@ namespace DaggerfallWorkshop
                 blendLocationTerrainJob.locationRect.yMax += extraBlendSpace;
             }
             return blendLocationTerrainJob.Schedule(dependencies);
+        }
+
+        public static bool HasNeighbourBlendForTile(int mapPixelX, int mapPixelY)
+        {
+            int x = mapPixelX;
+            int y = mapPixelY;
+            return GetWestNeighbourBlend(x, y).Active ||
+                   GetEastNeighbourBlend(x, y).Active ||
+                   GetNorthNeighbourBlend(x, y).Active ||
+                   GetSouthNeighbourBlend(x, y).Active ||
+                   GetDiagonalNeighbourBlend(x - 1, y - 1, 0, 2).Active ||
+                   GetDiagonalNeighbourBlend(x + 1, y - 1, 1, 2).Active ||
+                   GetDiagonalNeighbourBlend(x - 1, y + 1, 0, 3).Active ||
+                   GetDiagonalNeighbourBlend(x + 1, y + 1, 1, 3).Active;
         }
 
         public static JobHandle ScheduleBlendNeighbourLocationTerrainJob(ref MapPixelData mapPixel, JobHandle dependencies)

@@ -50,6 +50,8 @@ namespace DaggerfallWorkshop
         // Near-shore distance is computed from this tile's own water mask with
         // a halo. Beyond the reliable radius the coarse global bake is used.
         const int DistanceHalo = 24;
+        // Small padded border used only by the per-sample shoreline bevel.
+        const int ShoreHalo = 4;
         const float LocalBlendBandMeters = 96f;
         // Low coastal land up to this height above sea is treated as water.
         // This removes one-cell land spikes/berms that otherwise poke through
@@ -102,6 +104,9 @@ namespace DaggerfallWorkshop
             // Base pass: original ProjectN heightmap only. Location flattening
             // and neighbour slope blending run on these heights before the
             // ocean pass classifies water and carves bathymetry.
+            float waterThresholdRawForTile = BaseScaledOceanElevation +
+                CoastalWaterMarginMeters / Mathf.Max(0.01f, terrainScale);
+            bool tileHasRawWater = false;
             float[,] samples = new float[hDim, hDim];
             for (int y = 0; y < hDim; y++)
             {
@@ -110,28 +115,29 @@ namespace DaggerfallWorkshop
                 {
                     float fx = (float)x / (hDim - 1);
                     float rawHeight = source.EvaluateRawScaledHeight(fx, fy, x, y);
+                    if (rawHeight < waterThresholdRawForTile)
+                        tileHasRawWater = true;
                     samples[y, x] = Mathf.Clamp01((rawHeight + VerticalRebase) / MaxTerrainHeight);
                 }
             }
             mapPixel.heightmapSamples = samples;
 
-            if (ApplyBathymetry)
+            if (ApplyBathymetry && tileHasRawWater)
             {
                 float tileWorldSize = MapsFile.WorldMapTerrainDim * MeshReader.GlobalScale;
                 mapPixel.oceanNodeScaled = BuildNodeScaledGrid(source, mapX, mapY, terrainScale, tileWorldSize);
 
-                float waterThresholdRaw = BaseScaledOceanElevation +
-                    CoastalWaterMarginMeters / Mathf.Max(0.01f, terrainScale);
-                int padDim = hDim + DistanceHalo * 2;
+                float waterThresholdRaw = waterThresholdRawForTile;
+                int padDim = hDim + ShoreHalo * 2;
                 byte[] haloWater = new byte[padDim * padDim];
                 for (int py = 0; py < padDim; py++)
                 {
-                    int sy = py - DistanceHalo;
+                    int sy = py - ShoreHalo;
                     if (sy >= 0 && sy < hDim)
                     {
                         for (int px = 0; px < padDim; px++)
                         {
-                            int sx = px - DistanceHalo;
+                            int sx = px - ShoreHalo;
                             if (sx >= 0 && sx < hDim)
                                 continue;
                             float fx = (float)sx / (hDim - 1);
@@ -145,7 +151,7 @@ namespace DaggerfallWorkshop
                         float fy = (float)sy / (hDim - 1);
                         for (int px = 0; px < padDim; px++)
                         {
-                            int sx = px - DistanceHalo;
+                            int sx = px - ShoreHalo;
                             float fx = (float)sx / (hDim - 1);
                             float h = source.EvaluateRawScaledHeight(fx, fy, sx, sy);
                             haloWater[py * padDim + px] = (byte)(h < waterThresholdRaw ? 1 : 0);
@@ -245,17 +251,20 @@ namespace DaggerfallWorkshop
                 mapPixel.nativeArrayList = new List<IDisposable>();
             mapPixel.nativeArrayList.Add(nodeScaled);
 
-            int padDim = hDim + DistanceHalo * 2;
+            int padDim = hDim + ShoreHalo * 2;
             NativeArray<byte> waterMask = new NativeArray<byte>(padDim * padDim, Allocator.TempJob);
             if (mapPixel.oceanHaloWater != null && mapPixel.oceanHaloWater.Length == padDim * padDim)
                 waterMask.CopyFrom(mapPixel.oceanHaloWater);
             mapPixel.nativeArrayList.Add(waterMask);
+            NativeArray<float> shoreDistance = new NativeArray<float>(padDim * padDim, Allocator.TempJob);
+            mapPixel.nativeArrayList.Add(shoreDistance);
 
             ApplyBathymetryJob job = new ApplyBathymetryJob
             {
                 heightmapData = mapPixel.heightmapData,
                 nodeScaled = nodeScaled,
                 waterMask = waterMask,
+                shoreDistance = shoreDistance,
                 hDim = hDim,
                 mapX = mapPixel.mapPixelX,
                 mapY = mapPixel.mapPixelY,
@@ -275,6 +284,7 @@ namespace DaggerfallWorkshop
             [ReadOnly]
             public NativeArray<float> nodeScaled;
             public NativeArray<byte> waterMask;
+            public NativeArray<float> shoreDistance;
             public int hDim;
             public int mapX;
             public int mapY;
@@ -285,14 +295,13 @@ namespace DaggerfallWorkshop
             public float verticalRebase;
             public float cellSpacing;
 
-            const int ShoreSearchRadius = 3;
             const float NearShoreLocalWaterRampMeters = 5f;
             const float NearShoreLocalLandRampMeters = 12.8f;
             const float ShoreLandLiftMeters = 0.05f;
 
             public void Execute()
             {
-                int halo = DistanceHalo;
+                int halo = ShoreHalo;
                 int padDim = hDim + halo * 2;
 
                 // Capture final post-city classification before any height edits.
@@ -312,68 +321,98 @@ namespace DaggerfallWorkshop
                 float shoreLandHeight = Mathf.Clamp01((BaseScaledOceanElevation +
                     ShoreLandLiftMeters / Mathf.Max(0.01f, terrainScale) + verticalRebase) / maxTerrainHeight);
 
+                BuildChamferDistance(padDim, true);
                 for (int y = 0; y < hDim; y++)
                 {
                     float fy = y * inv;
                     for (int x = 0; x < hDim; x++)
                     {
+                        int padded = (y + halo) * padDim + (x + halo);
+                        if (waterMask[padded] == 0)
+                            continue;
                         int idx = JobA.Idx(y, x, hDim);
-                        bool isWater = waterMask[(y + halo) * padDim + (x + halo)] != 0;
-                        if (isWater)
+                        float nodeValue = SampleNodeScaled(nodeScaled, mapX, mapY, x * inv, fy);
+                        float distCells = shoreDistance[padded];
+                        if (distCells < 1e8f)
                         {
-                            float nodeValue = SampleNodeScaled(nodeScaled, mapX, mapY, x * inv, fy);
-                            float minDistanceSq = FindNearestOpposite(x, y, halo, padDim, 0, true);
-                            if (minDistanceSq < float.MaxValue)
-                            {
-                                float minDistance = Mathf.Sqrt(minDistanceSq);
-                                float shoreMeters = Mathf.Max(0f, (minDistance - 1f) * cellSpacing);
-                                float ramp = SmootherStep01(shoreMeters / NearShoreLocalWaterRampMeters);
-                                nodeValue = Mathf.Lerp(shoreWaterScaled, nodeValue, ramp);
-                            }
-                            heightmapData[idx] = Mathf.Clamp01((nodeValue + verticalRebase) / maxTerrainHeight);
+                            float shoreMeters = Mathf.Max(0f, (distCells - 1f) * cellSpacing);
+                            float ramp = SmootherStep01(shoreMeters / NearShoreLocalWaterRampMeters);
+                            nodeValue = Mathf.Lerp(shoreWaterScaled, nodeValue, ramp);
                         }
-                        else
-                        {
-                            float height = heightmapData[idx];
-                            if (height > shoreLandMaxHeight)
-                                continue;
-                            float minDistanceSq = FindNearestOpposite(x, y, halo, padDim, 1, false);
-                            if (minDistanceSq >= float.MaxValue)
-                                continue;
-                            float minDistance = Mathf.Sqrt(minDistanceSq);
-                            float shoreMeters = Mathf.Max(0f, (minDistance - 1f) * cellSpacing);
-                            float ramp = SmootherStep01(shoreMeters / NearShoreLocalLandRampMeters);
-                            if (ramp < 1f)
-                                heightmapData[idx] = Mathf.Lerp(shoreLandHeight, height, ramp);
-                        }
+                        heightmapData[idx] = Mathf.Clamp01((nodeValue + verticalRebase) / maxTerrainHeight);
+                    }
+                }
+
+                BuildChamferDistance(padDim, false);
+                for (int y = 0; y < hDim; y++)
+                {
+                    for (int x = 0; x < hDim; x++)
+                    {
+                        int padded = (y + halo) * padDim + (x + halo);
+                        if (waterMask[padded] != 0)
+                            continue;
+                        int idx = JobA.Idx(y, x, hDim);
+                        float height = heightmapData[idx];
+                        if (height > shoreLandMaxHeight)
+                            continue;
+                        float distCells = shoreDistance[padded];
+                        if (distCells >= 1e8f)
+                            continue;
+                        float shoreMeters = Mathf.Max(0f, (distCells - 1f) * cellSpacing);
+                        float ramp = SmootherStep01(shoreMeters / NearShoreLocalLandRampMeters);
+                        if (ramp < 1f)
+                            heightmapData[idx] = Mathf.Lerp(shoreLandHeight, height, ramp);
                     }
                 }
             }
 
-            float FindNearestOpposite(int x, int y, int halo, int padDim, byte target, bool skipSelf)
+            void BuildChamferDistance(int padDim, bool sourceIsLand)
             {
-                float best = float.MaxValue;
-                for (int dy = -ShoreSearchRadius; dy <= ShoreSearchRadius; dy++)
+                int count = padDim * padDim;
+                for (int i = 0; i < count; i++)
                 {
-                    int ny = y + dy;
-                    if (ny < -halo || ny >= hDim + halo)
-                        continue;
-                    for (int dx = -ShoreSearchRadius; dx <= ShoreSearchRadius; dx++)
+                    bool isWater = waterMask[i] != 0;
+                    bool isSource = sourceIsLand ? !isWater : isWater;
+                    shoreDistance[i] = isSource ? 0f : 1e9f;
+                }
+
+                const float diag = 1.41421356f;
+                for (int y = 0; y < padDim; y++)
+                {
+                    for (int x = 0; x < padDim; x++)
                     {
-                        if (skipSelf && dx == 0 && dy == 0)
+                        int i = y * padDim + x;
+                        float v = shoreDistance[i];
+                        if (v <= 0f)
                             continue;
-                        int nx = x + dx;
-                        if (nx < -halo || nx >= hDim + halo)
-                            continue;
-                        int pidx = (ny + halo) * padDim + (nx + halo);
-                        if (waterMask[pidx] != target)
-                            continue;
-                        float dsq = dx * dx + dy * dy;
-                        if (dsq < best)
-                            best = dsq;
+                        if (x > 0) v = Mathf.Min(v, shoreDistance[i - 1] + 1f);
+                        if (y > 0)
+                        {
+                            v = Mathf.Min(v, shoreDistance[i - padDim] + 1f);
+                            if (x > 0) v = Mathf.Min(v, shoreDistance[i - padDim - 1] + diag);
+                            if (x < padDim - 1) v = Mathf.Min(v, shoreDistance[i - padDim + 1] + diag);
+                        }
+                        shoreDistance[i] = v;
                     }
                 }
-                return best;
+                for (int y = padDim - 1; y >= 0; y--)
+                {
+                    for (int x = padDim - 1; x >= 0; x--)
+                    {
+                        int i = y * padDim + x;
+                        float v = shoreDistance[i];
+                        if (v <= 0f)
+                            continue;
+                        if (x < padDim - 1) v = Mathf.Min(v, shoreDistance[i + 1] + 1f);
+                        if (y < padDim - 1)
+                        {
+                            v = Mathf.Min(v, shoreDistance[i + padDim] + 1f);
+                            if (x > 0) v = Mathf.Min(v, shoreDistance[i + padDim - 1] + diag);
+                            if (x < padDim - 1) v = Mathf.Min(v, shoreDistance[i + padDim + 1] + diag);
+                        }
+                        shoreDistance[i] = v;
+                    }
+                }
             }
 
             static float SmootherStep01(float value)

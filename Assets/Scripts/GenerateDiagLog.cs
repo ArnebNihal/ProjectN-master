@@ -235,21 +235,20 @@ namespace DaggerfallWorkshop
 
             try
             {
-                builder.AppendLine(string.Format("### START FILE CHECK ###")).AppendLine(Environment.NewLine);
+                builder.AppendLine(string.Format("### START FILE CHECK (summary only) ###")).AppendLine(Environment.NewLine);
 
+                // Listing every file in ARENA2 recursively produced a ~76 MB
+                // startup log and walked hundreds of thousands of generated
+                // files on the main thread. Keep a lightweight root overview.
                 foreach (string root in roots)
                 {
                     builder.AppendLine(string.Format("Arena2 root: {0}", root)).AppendLine(Environment.NewLine);
-                    var subDirs = Arena2Overlay.GetDirectories(root, "*", SearchOption.AllDirectories);
                     var files = GetFiles(root);
                     PrintDirectoryInfo(root, files, builder);
 
+                    var subDirs = Arena2Overlay.GetDirectories(root, "*", SearchOption.TopDirectoryOnly);
                     foreach (string subDir in subDirs)
-                    {
-                        files = GetFiles(subDir);
-                        PrintDirectoryInfo(subDir, files, builder);
-
-                    }
+                        builder.AppendLine(string.Format("Subdirectory: {0}", subDir));
                 }
             }
             catch (Exception ex)

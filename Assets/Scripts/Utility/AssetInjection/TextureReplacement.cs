@@ -93,7 +93,7 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
     /// Handles import and injection of custom textures and images with the purpose of providing modding support.
     /// Import materials from mods and textures from mods and loose files.
     /// </summary>
-    public static class TextureReplacement
+    public static partial class TextureReplacement
     {
         #region Fields
 
@@ -603,7 +603,7 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
 
                 try
                 {
-                    foreach (string filePath in Arena2Overlay.GetFiles(folderPath))
+                    foreach (string filePath in GetCustomMobileFolderFilesCached(folderPath))
                     {
                         if (Path.GetFileName(filePath).StartsWith(recordPrefix, StringComparison.OrdinalIgnoreCase))
                             return candidates[i];
@@ -632,9 +632,9 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
                 return false;
 
             List<int> metadataCandidates = new List<int>();
-            metadataCandidates.Add(archive);
-            if (!metadataCandidates.Contains(archiveFolder))
-                metadataCandidates.Add(archiveFolder);
+            metadataCandidates.Add(archiveFolder);
+            if (!metadataCandidates.Contains(archive))
+                metadataCandidates.Add(archive);
             int[] archiveCandidates = GetCustomMobileArchiveCandidates(archive);
             for (int i = 0; i < archiveCandidates.Length; i++)
             {
@@ -656,6 +656,58 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
             return false;
         }
 
+        sealed class CustomStaticBillboardAsset
+        {
+            public Material Material;
+            public Vector2 Size;
+            public Rect Rect;
+            public BillboardImportedTextures ImportedTextures;
+        }
+
+        // Share decoded frames and material across every static flat using the
+        // same custom archive/record. Previously each city object decoded its
+        // own PNGs and allocated its own material.
+        static readonly Dictionary<string, CustomStaticBillboardAsset> customStaticBillboardCache =
+            new Dictionary<string, CustomStaticBillboardAsset>();
+        static readonly HashSet<string> customStaticBillboardMissCache =
+            new HashSet<string>();
+
+        static bool TryGetCachedCustomStaticBillboard(int archive, int record, ref BillboardSummary summary, out Vector2 size, out Material material)
+        {
+            string key = archive + "|" + record;
+            CustomStaticBillboardAsset cached;
+            if (customStaticBillboardCache.TryGetValue(key, out cached))
+            {
+                size = cached.Size;
+                material = cached.Material;
+                summary.Rect = cached.Rect;
+                summary.ImportedTextures = cached.ImportedTextures;
+                return true;
+            }
+            size = Vector2.zero;
+            material = null;
+            if (customStaticBillboardMissCache.Contains(key))
+                return true;
+            return false;
+        }
+
+        static void CacheCustomStaticBillboard(int archive, int record, Material material, Vector2 size, BillboardSummary summary)
+        {
+            string key = archive + "|" + record;
+            if (material == null)
+            {
+                customStaticBillboardMissCache.Add(key);
+                return;
+            }
+            customStaticBillboardCache[key] = new CustomStaticBillboardAsset
+            {
+                Material = material,
+                Size = size,
+                Rect = summary.Rect,
+                ImportedTextures = summary.ImportedTextures,
+            };
+        }
+
         /// <summary>
         /// Gets a custom material for a static billboard that uses a custom mobile texture archive (1000-1999 / 100000+).
         /// Used for things like corpse markers for modded enemies, which are static billboards rather than mobile units.
@@ -668,6 +720,12 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
                 return null;
             if (archive < 1000 || (archive >= 2000 && archive < 100000))
                 return null;
+            if (record < 0)
+                return null;
+
+            Material cachedMaterial;
+            if (TryGetCachedCustomStaticBillboard(archive, record, ref summary, out size, out cachedMaterial))
+                return cachedMaterial;
 
             bool isMobileNPC = archive >= 100000;
             int archiveFolder;
@@ -675,9 +733,11 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
             CustomMobileTextures textureFile;
             if (!ResolveCustomMobileTexturePath(archive, out metadataPath, out archiveFolder) ||
                 !LoadCustomMobileTexture(metadataPath, out textureFile))
-                return TryGetLooseStaticBillboardMaterial(archiveFolder, archive, record, ref summary, out size);
-            if (record < 0)
-                return null;
+            {
+                Material loose = TryGetLooseStaticBillboardMaterial(archiveFolder, archive, record, ref summary, out size);
+                CacheCustomStaticBillboard(archive, record, loose, size, summary);
+                return loose;
+            }
 
             // Custom corpse textures are the extra record after the animation records, so record can equal Records
             // and may not have an entry in the animation Frames array; such records are single-frame.
@@ -688,16 +748,20 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
             List<Texture2D> albedoTextures = new List<Texture2D>();
             for (int frame = 0; frame < frameCount; frame++)
             {
-                string pngPath = ResolveCustomMobileFramePath(archiveFolder, archive, isMobileNPC, record, frame);
+                string pngPath = ResolveCustomMobileFramePathCached(archiveFolder, archive, isMobileNPC, record, frame);
                 if (pngPath == null)
                     break;
-                Texture2D texture = new Texture2D(1, 1);
-                ImageConversion.LoadImage(texture, Arena2Overlay.ReadAllBytes(pngPath));
-                texture.filterMode = FilterMode.Point;
+                Texture2D texture = LoadCustomMobileTextureCached(pngPath);
+                if (texture == null)
+                    break;
                 albedoTextures.Add(texture);
             }
             if (albedoTextures.Count == 0)
-                return TryGetLooseStaticBillboardMaterial(archiveFolder, archive, record, ref summary, out size);
+            {
+                Material loose = TryGetLooseStaticBillboardMaterial(archiveFolder, archive, record, ref summary, out size);
+                CacheCustomStaticBillboard(archive, record, loose, size, summary);
+                return loose;
+            }
 
             float width = albedoTextures[0].width;
             float height = albedoTextures[0].height;
@@ -732,6 +796,7 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
             summary.ImportedTextures.IsEmissive = isEmissive;
             summary.ImportedTextures.Albedo = albedoTextures;
             summary.ImportedTextures.Emission = isEmissive ? new List<Texture2D>(albedoTextures) : null;
+            CacheCustomStaticBillboard(archive, record, material, size, summary);
             return material;
         }
 
@@ -773,8 +838,7 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
                 if (Arena2Overlay.DirectoryExists(folder))
                 {
                     string suffix = "_" + record + "-" + frame + ".png";
-                    string[] siblingFiles = Arena2Overlay.GetFiles(folder);
-                    Array.Sort(siblingFiles, StringComparer.OrdinalIgnoreCase);
+                    string[] siblingFiles = GetCustomMobileFolderFilesCached(folder);
                     foreach (string candidate in siblingFiles)
                     {
                         string candidateName = Path.GetFileName(candidate);
@@ -793,13 +857,12 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
         private static Material TryGetLooseStaticBillboardMaterial(int archiveFolder, int archive, int record, ref BillboardSummary summary, out Vector2 size)
         {
             size = Vector2.zero;
-            string pngPath = ResolveCustomMobileFramePath(archiveFolder, archive, archive >= 100000, record, 0);
+            string pngPath = ResolveCustomMobileFramePathCached(archiveFolder, archive, archive >= 100000, record, 0);
             if (pngPath == null)
                 return null;
-            Texture2D texture = new Texture2D(1, 1);
-            if (!ImageConversion.LoadImage(texture, Arena2Overlay.ReadAllBytes(pngPath)))
+            Texture2D texture = LoadCustomMobileTextureCached(pngPath);
+            if (texture == null)
                 return null;
-            texture.filterMode = FilterMode.Point;
 
             size = new Vector2(texture.width, texture.height) * MeshReader.GlobalScale;
             Material material = MakeBillboardMaterial(null);
@@ -932,107 +995,37 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
 
         public static Material GetCustomMobileBillboardMaterial(int archive, MeshFilter meshFilter, ref MobileBillboardImportedTextures importedTextures)
         {
-            Texture2D tex, emission;
-            bool isMobileNPC = archive >= 100000;
-            // if (importedTextures.HasImportedTextures = LoadFromCacheOrImport(archive, 0, 0, true, true, out tex, out emission))
-            // {
-            string renderMode = null;
-
-            // Read xml configuration
-            // XMLManager xml;
-            // if (XMLManager.TryReadXml(ImagesPath, string.Format("{0:000}", archive), out xml))
-            // {
-            //     xml.TryGetString("renderMode", out renderMode);
-            //     importedTextures.IsEmissive = xml.GetBool("emission");
-            // }
-
-            // Make material
-            Material material = MakeBillboardMaterial(renderMode);
-
-            int archiveFolder;
-            string metadataPath;
-            CustomMobileTextures textureFile;
-            if (!ResolveCustomMobileTexturePath(archive, out metadataPath, out archiveFolder) ||
-                !LoadCustomMobileTexture(metadataPath, out textureFile))
+            CustomMobileArchiveAsset prepared;
+            if (!TryGetPreparedCustomMobileArchive(archive, out prepared))
+            {
+                // Non-deferred callers (such as mobile enemy setup) still need a
+                // material immediately. NPC activation goes through
+                // TryGetPreparedCustomMobileArchive after incremental preparation.
+                EnsureCustomMobileArchivePreparedSync(archive);
+                if (!TryGetPreparedCustomMobileArchive(archive, out prepared))
+                    return null;
+            }
+            if (prepared.Failed || !prepared.Imported.HasImportedTextures)
                 return null;
-            List<Texture2D[]> allAlbedo = new List<Texture2D[]>();
-            List<Texture2D[]> allEmission = new List<Texture2D[]>();
-
-            // Enable emission
-            ToggleEmission(material, textureFile.isEmissive);
-            importedTextures.IsEmissive = textureFile.isEmissive;
-            importedTextures.EmissionMaps = null;
-
-            for (int rec = 0; rec < textureFile.Records; rec++)
-            {
-                int frameCount = textureFile.Frames[rec];
-                if (frameCount <= 0)
-                    frameCount = 1;
-                Texture2D[] currentAlbedo = new Texture2D[frameCount];
-                Texture2D[] currentEmissiveAlbedo = new Texture2D[frameCount];
-
-                for (int frame = 0; frame < frameCount; frame++)
-                {
-                    string albedoPath = ResolveCustomMobileFramePath(archiveFolder, archive, isMobileNPC, rec, frame);
-                    if (albedoPath == null)
-                    {
-                        if (frame == 0)
-                            return null;
-                        currentAlbedo[frame] = currentAlbedo[frame - 1];
-                        if (textureFile.isEmissive)
-                            currentEmissiveAlbedo[frame] = currentEmissiveAlbedo[frame - 1];
-                        continue;
-                    }
-                    byte[] fileBytes = Arena2Overlay.ReadAllBytes(albedoPath);
-                    currentAlbedo[frame] = new Texture2D(1, 1);
-                    ImageConversion.LoadImage(currentAlbedo[frame], fileBytes);
-                    currentAlbedo[frame].filterMode = FilterMode.Point;
-                    if (textureFile.isEmissive)
-                    {
-                        string emissionPath = TextureFile.ResolveLooseFilePath(Path.ChangeExtension(albedoPath, null) + "_Emission.png");
-                        if (emissionPath == null)
-                            emissionPath = albedoPath;
-                        byte[] emissiveFileBytes = Arena2Overlay.ReadAllBytes(emissionPath);
-                        currentEmissiveAlbedo[frame] = new Texture2D(1, 1);
-                        ImageConversion.LoadImage(currentEmissiveAlbedo[frame], emissiveFileBytes);
-                        currentEmissiveAlbedo[frame].filterMode = FilterMode.Point;
-                    }
-                }
-                allAlbedo.Add(currentAlbedo);
-                if (textureFile.isEmissive)
-                    allEmission.Add(currentEmissiveAlbedo);
-
-                // if (importedTextures.IsEmissive)
-                // {
-                //     if (TryImportTexture(texturesPath, frame => GetName(archive, record, frame, TextureMap.Emission), out Texture2D[] currentEmissive))
-                //     {
-                //         allEmission.Add(currentEmissive);
-                //     }
-                //     else
-                //     {
-                //         allEmission.Add(currentAlbedo);
-                //     }
-                // }
-            }
-            importedTextures.HasImportedTextures = true;
-            importedTextures.Albedo = allAlbedo.ToArray();
-            if (textureFile.isEmissive)
-            {
-                importedTextures.IsEmissive = true;
-                importedTextures.EmissionMaps = allEmission.ToArray();
-            }
-            // }
-            return material;
+            importedTextures = prepared.Imported;
+            return CreateCustomMobileBillboardMaterial(prepared.Imported);
         }
 
         public static bool LoadCustomMobileTexture(string path, out CustomMobileTextures textureData)
         {
             textureData = default(CustomMobileTextures);
+            string resolvedPath = null;
             try
             {
-                string resolvedPath = TextureFile.ResolveLooseFilePath(path);
+                resolvedPath = TextureFile.ResolveLooseFilePath(path);
                 if (resolvedPath == null)
                     return false;
+                CustomMobileTextures cached;
+                if (customMobileMetadataCache.TryGetValue(resolvedPath, out cached))
+                {
+                    textureData = cached;
+                    return true;
+                }
                 textureData = JsonConvert.DeserializeObject<CustomMobileTextures>(Arena2Overlay.ReadAllText(resolvedPath));
             }
             catch
@@ -1074,6 +1067,8 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
                     textureData.Scale[i * 2 + 1] = swap[1];
                 }
             }
+            if (resolvedPath != null)
+                customMobileMetadataCache[resolvedPath] = textureData;
             return true;
         }
 

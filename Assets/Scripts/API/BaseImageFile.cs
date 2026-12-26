@@ -280,6 +280,10 @@ namespace DaggerfallConnect.Arena2
             // int colorIndex;
 
             Color32[] colors = texture.GetPixels32();
+            if (Application.isPlaying)
+                UnityEngine.Object.Destroy(texture);
+            else
+                UnityEngine.Object.DestroyImmediate(texture);
 
             // for (int i = 0; i < srcBitmap.Data.Length; i++)
             // {
