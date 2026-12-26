@@ -19,3 +19,19 @@ Credits:
 - carademono: RMB Resource Pack - compilation and catalog, model and sprite assets
 - podleron: Creation of the RMB Editor
 - jet082: Iliac Puddle No More
+- Gavin Clayton, Daggerfall Workshop, and Daggerfall Unity contributors: Daggerfall Unity
+- Hazelnut: Basic Roads mod (with Interkarma and Arneb), Roleplay Realism mod (Enhanced Riding, Thieves Guild, Dark Brotherhood)
+- Bob Berkebile (pixelplacement): iTween
+
+>> CODE AND LIBRARY CONTRIBUTORS
+- C# Synth Project / AudioSynthesis contributors
+- Jacob Dufault: FullSerializer
+- Ricardo Amores Hernández: INI File Parser
+- Sami Turcotte: Unity Console
+- Miguel de Icaza, Marek Safar, Ximian, Novell, and Mono compiler contributors: mcs / Mono.CSharp
+- Unity Wiki contributors: FPSDisplay.cs (FramesPerSecond example)
+
+>> FONT CONTRIBUTORS
+- SPARTAN VI and the original font authors: TES Font Pack (Planewalker, Oblivion, Kingthings Petrock, Kingthings Exeter, Morris Roman)
+- Open Sans authors / Google: Open Sans (Apache License 2.0)
+- Lohengrin and IM Fell French Canon font authors: Lohengrin, IM Fell French Canon

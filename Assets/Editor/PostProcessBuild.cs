@@ -44,6 +44,7 @@ public class PostProcessBuild : IPreprocessBuildWithReport
 
         string buildRoot = GetBuildRoot(target, report.summary.outputPath);
         PrepareAndCopyBundledArena2(buildRoot);
+        CopyAttributionFile(buildRoot);
     }
 
 #if !UNITY_2021_2_OR_NEWER
@@ -94,6 +95,7 @@ public class PostProcessBuild : IPreprocessBuildWithReport
         string requiredWorldData = Path.Combine(destinationRootArena2, "Maps", "WorldData.json");
         if (!File.Exists(requiredWorldData))
             PrepareAndCopyBundledArena2(buildRoot);
+        CopyAttributionFile(buildRoot);
 
         //// Create default mods folder
         //string modsPath = Path.Combine(pureBuildPath, defaultModsFolderName);
@@ -147,6 +149,18 @@ public class PostProcessBuild : IPreprocessBuildWithReport
             return fullPath;
 
         return Path.GetDirectoryName(fullPath);
+    }
+
+    static void CopyAttributionFile(string buildRoot)
+    {
+        string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+        string source = Path.Combine(projectRoot, "ATTRIBUTION.md");
+        if (!File.Exists(source))
+            throw new BuildFailedException("Attribution file not found: " + source);
+
+        string destination = Path.Combine(buildRoot, "ATTRIBUTION.md");
+        File.Copy(source, destination, true);
+        Debug.LogFormat("Copied ATTRIBUTION.md to `{0}`", destination);
     }
 
     static void PrepareAndCopyBundledArena2(string buildRoot)
