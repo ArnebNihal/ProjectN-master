@@ -108,6 +108,7 @@ TravelMapLocationsOutline=False
 VanillaMapAccess=True
 WorldMapSystem=0
 WorldMapMarkQuestLocations=True
+ShowThankYouScreen=True
 WorldMapShowBorders=True
 WorldMapDetailThreshold=1.0
 WorldMapShowCoordinates=False

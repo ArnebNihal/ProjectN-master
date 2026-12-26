@@ -802,8 +802,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 //    ShowSummaryPanel();
                 //    break;
                 case SetupStages.LaunchGame:
+                    DaggerfallWorkshop.Game.Utility.SceneControl.MarkSetupCompleted();
                     if (DaggerfallWorkshop.Game.Utility.ProjectNRequiredMods.AreAllInstalled())
-                        SceneManager.LoadScene(DaggerfallWorkshop.Game.Utility.SceneControl.GameSceneIndex);
+                        DaggerfallWorkshop.Game.Utility.SceneControl.ContinueToMainMenu();
                     else
                         DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiMissingModsWizard);
                     break;

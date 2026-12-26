@@ -546,6 +546,9 @@ namespace DaggerfallWorkshop.Game
                 case DaggerfallUIMessages.dfuiMissingModsWizard:
                     uiManager.PushWindow(new DaggerfallUnityMissingModsWizard(uiManager));
                     break;
+                case DaggerfallUIMessages.dfuiThankYouWizard:
+                    uiManager.PushWindow(new DaggerfallUnityThankYouWizard(uiManager));
+                    break;
                 case DaggerfallUIMessages.dfuiInitGame:
                     InitGame(splashVideo);
                     break;
