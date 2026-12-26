@@ -294,7 +294,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             SetCursor(true);
             StateManager.OnStateChange -= StateManager_OnStateChange;
-            SceneManager.LoadScene(SceneControl.GameSceneIndex);
+            SceneControl.ContinueToMainMenu();
         }
 
         void ExitButton_OnMouseClick(BaseScreenComponent sender, Vector2 position)

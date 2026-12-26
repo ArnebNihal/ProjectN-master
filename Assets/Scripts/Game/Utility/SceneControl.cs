@@ -24,6 +24,37 @@ namespace DaggerfallWorkshop.Game.Utility
         public const int GameSceneIndex = 1;
         public GameObject defaultSky = null;
 
+        static bool optionsRequested;
+        static bool setupCompleted;
+        static bool thankYouShown;
+
+        public static void MarkSetupCompleted()
+        {
+            setupCompleted = true;
+        }
+
+        /// <summary>
+        /// Continue the ProjectN startup sequence: optional thank-you page,
+        /// optional setup/options wizard, then the game scene/main menu.
+        /// </summary>
+        public static void ContinueToMainMenu()
+        {
+            if (DaggerfallUnity.Settings.ShowThankYouScreen && !thankYouShown)
+            {
+                thankYouShown = true;
+                DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiThankYouWizard);
+                return;
+            }
+
+            if (!setupCompleted && optionsRequested)
+            {
+                DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiSetupGameWizard);
+                return;
+            }
+
+            SceneManager.LoadScene(GameSceneIndex);
+        }
+
         void Start()
         {
             // Resolution
@@ -41,6 +72,10 @@ namespace DaggerfallWorkshop.Game.Utility
                     DaggerfallUnity.Settings.ResolutionHeight,
                     DaggerfallUnity.Settings.Fullscreen);
             }
+
+            optionsRequested = DaggerfallUnity.Settings.ShowOptionsAtStart || Input.anyKey;
+            setupCompleted = false;
+            thankYouShown = false;
 
             // Required-mod gate runs as early as possible: after game files are
             // valid, missing DET/RMB must be resolved before setup/options or the
@@ -60,16 +95,11 @@ namespace DaggerfallWorkshop.Game.Utility
                 // Release builds do not redistribute DET and RMB Resource Pack.
                 DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiMissingModsWizard);
             }
-            else if (DaggerfallUnity.Settings.ShowOptionsAtStart || Input.anyKey)
+            else
             {
                 if (defaultSky != null)
                     defaultSky.SetActive(true);
-
-                DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiSetupGameWizard);
-            }
-            else
-            {
-                SceneManager.LoadScene(GameSceneIndex);
+                ContinueToMainMenu();
             }
         }
 
