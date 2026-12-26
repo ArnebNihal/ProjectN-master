@@ -25,6 +25,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected Checkbox showBorders;
         protected Checkbox showOutlines;
         protected Checkbox showCoordinates;
+        protected Checkbox markQuestLocations;
         protected Checkbox vanillaMapAccess;
         protected Checkbox enableRations;
         protected Checkbox autoRations;
@@ -99,6 +100,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             showOutlines = AddCheckbox(mapPage, 160, 44, "Location outlines", DaggerfallUnity.Settings.TravelMapLocationsOutline);
             showCoordinates = AddCheckbox(mapPage, 160, 56, "Cursor coordinates", DaggerfallUnity.Settings.WorldMapShowCoordinates);
             AddInfoLabel(mapPage, "Region borders when zoomed in, province borders when zoomed out. Coordinates replace the region label.", 160, 68, 140);
+            markQuestLocations = AddCheckbox(mapPage, 160, 84, "Mark quests on map", DaggerfallUnity.Settings.WorldMapMarkQuestLocations);
+            markQuestLocations.Enabled = DaggerfallUnity.Settings.WorldMapSystem == 0;
 
             // Local map options
             AddSectionLabel(mapPage, "Local Map", 160, 100);
@@ -266,6 +269,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (!projectNMap.IsChecked)
                 projectNMap.IsChecked = true;
             explorerMap.IsChecked = false;
+            if (markQuestLocations != null)
+                markQuestLocations.Enabled = true;
         }
 
         void ExplorerMap_OnToggleState()
@@ -273,6 +278,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (!explorerMap.IsChecked)
                 explorerMap.IsChecked = true;
             projectNMap.IsChecked = false;
+            if (markQuestLocations != null)
+                markQuestLocations.Enabled = false;
         }
 
         void PerformanceDetail_OnToggleState()
@@ -316,6 +323,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 DaggerfallUnity.Settings.TravelMapLocationsOutline = showOutlines.IsChecked;
             if (showCoordinates != null)
                 DaggerfallUnity.Settings.WorldMapShowCoordinates = showCoordinates.IsChecked;
+            if (markQuestLocations != null)
+                DaggerfallUnity.Settings.WorldMapMarkQuestLocations = markQuestLocations.IsChecked;
             if (vanillaMapAccess != null)
                 DaggerfallUnity.Settings.VanillaMapAccess = vanillaMapAccess.IsChecked;
             if (enableRations != null)
