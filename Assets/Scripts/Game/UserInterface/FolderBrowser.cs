@@ -57,9 +57,15 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         string currentPath;
         bool confirmEnabled = true;
+        bool fileSelectionMode;
+        string fileSearchPattern = "*.dfmod";
+        string selectedFilePath;
 
         public delegate void OnConfirmPathHandler();
         public event OnConfirmPathHandler OnConfirmPath;
+
+        public delegate void OnConfirmFileHandler(string path);
+        public event OnConfirmFileHandler OnConfirmFile;
 
         public delegate void OnPathChangedHandler();
         public event OnPathChangedHandler OnPathChanged;
@@ -92,6 +98,44 @@ namespace DaggerfallWorkshop.Game.UserInterface
             set { confirmEnabled = value; }
         }
 
+        /// <summary>
+        /// When true, files matching FileSearchPattern are listed after folders
+        /// and selecting a file raises OnConfirmFile instead of entering it.
+        /// </summary>
+        public bool FileSelectionMode
+        {
+            get { return fileSelectionMode; }
+            set
+            {
+                if (fileSelectionMode == value)
+                    return;
+                fileSelectionMode = value;
+                selectedFilePath = null;
+                confirmButtonText = fileSelectionMode ? "Select" : "OK";
+                confirmButton.Label.Text = confirmButtonText;
+                RefreshFolders();
+            }
+        }
+
+        public string FileSearchPattern
+        {
+            get { return fileSearchPattern; }
+            set
+            {
+                fileSearchPattern = string.IsNullOrEmpty(value) ? "*.dfmod" : value;
+                if (fileSelectionMode)
+                    RefreshFolders();
+            }
+        }
+
+        /// <summary>
+        /// Full path of the last file selected in FileSelectionMode.
+        /// </summary>
+        public string SelectedFilePath
+        {
+            get { return selectedFilePath; }
+        }
+
         #endregion
 
         #region Constructors
@@ -116,7 +160,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 RefreshFolders();
             }
 
-            if (confirmEnabled)
+            if (fileSelectionMode || confirmEnabled)
                 confirmButton.BackgroundColor = confirmEnabledButtonColor;
             else
                 confirmButton.BackgroundColor = confirmDisabledButtonColor;
@@ -201,6 +245,7 @@ namespace DaggerfallWorkshop.Game.UserInterface
         {
             folders.Clear();
             folderList.ClearItems();
+            selectedFilePath = null;
             try
             {
                 string[] directoryList = Directory.GetDirectories(currentPath);
@@ -211,6 +256,31 @@ namespace DaggerfallWorkshop.Game.UserInterface
                     if ((info.Attributes & FileAttributes.Hidden) == 0)
                     {
                         string name = Path.GetFileName(directory);
+                        folders.Add(name);
+                        folderList.AddItem(name);
+                    }
+                }
+
+                if (fileSelectionMode)
+                {
+                    string[] patterns = fileSearchPattern.Split(new char[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+                    List<string> fileList = new List<string>();
+                    for (int i = 0; i < patterns.Length; i++)
+                    {
+                        string[] matches = Directory.GetFiles(currentPath, patterns[i].Trim(), SearchOption.TopDirectoryOnly);
+                        for (int j = 0; j < matches.Length; j++)
+                        {
+                            if (!fileList.Contains(matches[j]))
+                                fileList.Add(matches[j]);
+                        }
+                    }
+                    fileList.Sort(StringComparer.OrdinalIgnoreCase);
+                    foreach (string file in fileList)
+                    {
+                        FileInfo info = new FileInfo(file);
+                        if ((info.Attributes & FileAttributes.Hidden) != 0)
+                            continue;
+                        string name = Path.GetFileName(file);
                         folders.Add(name);
                         folderList.AddItem(name);
                     }
@@ -297,6 +367,24 @@ namespace DaggerfallWorkshop.Game.UserInterface
                 OnConfirmPath();
         }
 
+        void RaiseOnConfirmFileEvent()
+        {
+            if (OnConfirmFile != null)
+                OnConfirmFile(selectedFilePath);
+        }
+
+        string GetSelectedFullPath()
+        {
+            if (folderList.SelectedIndex < 0 || folderList.Count == 0)
+                return null;
+
+            string item = folderList.SelectedItem;
+            if (string.IsNullOrEmpty(item) || item == "..")
+                return null;
+
+            return Path.Combine(currentPath, item);
+        }
+
         void RaisePathChangedEvent()
         {
             if (OnPathChanged != null)
@@ -319,6 +407,17 @@ namespace DaggerfallWorkshop.Game.UserInterface
         {
             if (folderList.SelectedIndex < 0 || folderList.Count == 0)
                 return;
+
+            if (fileSelectionMode)
+            {
+                string fullPath = GetSelectedFullPath();
+                if (!string.IsNullOrEmpty(fullPath) && File.Exists(fullPath))
+                {
+                    selectedFilePath = fullPath;
+                    RaiseOnConfirmFileEvent();
+                    return;
+                }
+            }
 
             // Get new path
             string newPath = string.Empty;
@@ -365,6 +464,21 @@ namespace DaggerfallWorkshop.Game.UserInterface
 
         private void ConfirmButton_OnMouseClick(BaseScreenComponent sender, Vector2 position)
         {
+            if (fileSelectionMode)
+            {
+                string fullPath = GetSelectedFullPath();
+                if (!string.IsNullOrEmpty(fullPath) && File.Exists(fullPath))
+                {
+                    selectedFilePath = fullPath;
+                    RaiseOnConfirmFileEvent();
+                }
+                else
+                {
+                    FolderList_OnUseSelectedItem();
+                }
+                return;
+            }
+
             if (confirmEnabled)
                 RaiseOnConfirmPathEvent();
             else
