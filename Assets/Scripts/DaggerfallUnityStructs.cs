@@ -402,6 +402,23 @@ namespace DaggerfallWorkshop
 
         [HideInInspector, NonSerialized]
         public List<IDisposable> nativeArrayList;   // List of temp working native arrays (unmanaged memory) for disposal when jobs complete
+
+        [HideInInspector, NonSerialized]
+        public float[] oceanNodeScaled;             // Precomputed ocean bathymetry node field for post-location carving.
+        [HideInInspector, NonSerialized]
+        public byte[] oceanHaloWater;               // Original raw water mask for the padded tile halo.
+        [HideInInspector, NonSerialized]
+        public float oceanWaterThreshold;
+        [HideInInspector, NonSerialized]
+        public float oceanShoreLandMaxHeight;
+        [HideInInspector, NonSerialized]
+        public float oceanTerrainScale;
+        [HideInInspector, NonSerialized]
+        public float oceanMaxTerrainHeight;
+        [HideInInspector, NonSerialized]
+        public float oceanVerticalRebase;
+        [HideInInspector, NonSerialized]
+        public bool hasOceanBathymetry;
     }
 
     /// <summary>

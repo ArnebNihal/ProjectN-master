@@ -49,6 +49,7 @@ namespace DaggerfallWorkshop
         {
             public float TargetHeight;
             public Rect Rect;
+            public float BlendMargin;
         }
 
         public struct NeighbourBlend
@@ -57,6 +58,7 @@ namespace DaggerfallWorkshop
             public byte Side;
             public byte Side2;
             public float TargetHeight;
+            public float BlendMargin;
             public float OrthMin;
             public float OrthMax;
             public float OrthMin2;
@@ -76,10 +78,18 @@ namespace DaggerfallWorkshop
                 return;
 
             int key = mapPixel.mapPixelX + mapPixel.mapPixelY * MapsFile.MaxMapPixelX;
+            float blendSamples = 24f;
+            DFRegion.LocationTypes locationType = (DFRegion.LocationTypes)mapPixel.LocationType;
+            if (locationType == DFRegion.LocationTypes.TownCity)
+                blendSamples = 64f;
+            else if (locationType == DFRegion.LocationTypes.TownVillage || locationType == DFRegion.LocationTypes.TownHamlet)
+                blendSamples = 40f;
+            int hDim = DaggerfallUnity.Instance.TerrainSampler.HeightmapDimension;
             locationBlendCache[key] = new LocationBlendInfo
             {
                 TargetHeight = mapPixel.averageHeight,
                 Rect = mapPixel.locationRect,
+                BlendMargin = blendSamples / Mathf.Max(1, hDim - 1),
             };
         }
 
@@ -112,6 +122,7 @@ namespace DaggerfallWorkshop
             blend.Side = side;
             blend.Side2 = 255;
             blend.TargetHeight = info.TargetHeight;
+            blend.BlendMargin = info.BlendMargin;
             blend.OrthMin = edgeMin;
             blend.OrthMax = edgeMax;
             return blend;
@@ -133,6 +144,7 @@ namespace DaggerfallWorkshop
             blend.Side = sideA;
             blend.Side2 = sideB;
             blend.TargetHeight = info.TargetHeight;
+            blend.BlendMargin = info.BlendMargin;
             blend.OrthMin = 0f;
             blend.OrthMax = 1f;
             blend.OrthMin2 = 0f;
@@ -349,8 +361,6 @@ namespace DaggerfallWorkshop
         {
             public NativeArray<float> heightmapData;
             public int hDim;
-            public float margin;
-            public float oceanElevation;
             public NeighbourBlend west;
             public NeighbourBlend east;
             public NeighbourBlend north;
@@ -371,9 +381,6 @@ namespace DaggerfallWorkshop
                         float u = x * inv;
                         int idx = JobA.Idx(y, x, hDim);
                         float height = heightmapData[idx];
-                        // Do not raise or reshape carved seabed while blending neighbouring locations.
-                        if (height <= oceanElevation)
-                            continue;
                         height = Apply(height, u, v, west);
                         height = Apply(height, u, v, east);
                         height = Apply(height, u, v, north);
@@ -403,20 +410,29 @@ namespace DaggerfallWorkshop
                     float du = Mathf.Abs(u - cornerU);
                     float dv = Mathf.Abs(v - cornerV);
                     float d = Mathf.Max(du, dv);
+                    float margin = blend.BlendMargin;
+                    if (margin <= 0f)
+                        return height;
                     if (d < margin)
                     {
-                        float t = Mathf.Clamp01(d / margin);
-                        t = t * t * (3f - 2f * t);
+                        float t = SmootherStep01(d / margin);
                         height = blend.TargetHeight + (height - blend.TargetHeight) * t;
                     }
                     return height;
                 }
 
-                return ApplySide(height, u, v, blend.Side, blend.OrthMin, blend.OrthMax, blend.TargetHeight);
+                return ApplySide(height, u, v, blend);
             }
 
-            float ApplySide(float height, float u, float v, byte side, float orthMin, float orthMax, float targetHeight)
+            float ApplySide(float height, float u, float v, NeighbourBlend blend)
             {
+                byte side = blend.Side;
+                float orthMin = blend.OrthMin;
+                float orthMax = blend.OrthMax;
+                float targetHeight = blend.TargetHeight;
+                float margin = blend.BlendMargin;
+                if (margin <= 0f)
+                    return height;
                 float d;
                 float orth;
                 switch (side)
@@ -437,15 +453,14 @@ namespace DaggerfallWorkshop
                 // the seam and create visible terrain gaps.
                 float orthStrength;
                 if (orth < orthMin)
-                    orthStrength = orthMin > 0f ? orth / orthMin : 1f;
+                    orthStrength = orthMin > 0f ? SmootherStep01(orth / orthMin) : 1f;
                 else if (orth > orthMax)
-                    orthStrength = orthMax < 1f ? (1f - orth) / (1f - orthMax) : 1f;
+                    orthStrength = orthMax < 1f ? SmootherStep01((1f - orth) / (1f - orthMax)) : 1f;
                 else
                     orthStrength = 1f;
                 orthStrength = Mathf.Clamp01(orthStrength);
 
-                float t = Mathf.Clamp01(d / margin);
-                t = t * t * (3f - 2f * t);
+                float t = SmootherStep01(d / margin);
                 float weight = (1f - t) * orthStrength;
                 return height + (targetHeight - height) * weight;
             }
@@ -457,7 +472,9 @@ namespace DaggerfallWorkshop
             {
                 heightmapData = mapPixel.heightmapData,
                 avgMaxHeight = mapPixel.avgMaxHeight,
-                oceanElevation = DaggerfallUnity.Instance.TerrainSampler.OceanElevation / DaggerfallUnity.Instance.TerrainSampler.MaxTerrainHeight,
+                waterThreshold = mapPixel.hasOceanBathymetry
+                    ? mapPixel.oceanWaterThreshold
+                    : DaggerfallUnity.Instance.TerrainSampler.OceanElevation / DaggerfallUnity.Instance.TerrainSampler.MaxTerrainHeight,
             };
             return calcAvgMaxHeightJob.Schedule(dependencies);
         }
@@ -470,7 +487,6 @@ namespace DaggerfallWorkshop
                 avgMaxHeight = mapPixel.avgMaxHeight,
                 hDim = DaggerfallUnity.Instance.TerrainSampler.HeightmapDimension,
                 locationRect = mapPixel.locationRect,
-                oceanElevation = DaggerfallUnity.Instance.TerrainSampler.OceanElevation / DaggerfallUnity.Instance.TerrainSampler.MaxTerrainHeight,
             };
             int extraBlendSpace = ExtraBlendSpace(mapPixel.LocationType);
             if (extraBlendSpace > 0)
@@ -511,8 +527,6 @@ namespace DaggerfallWorkshop
             {
                 heightmapData = mapPixel.heightmapData,
                 hDim = hDim,
-                margin = 24f / (hDim - 1f),
-                oceanElevation = DaggerfallUnity.Instance.TerrainSampler.OceanElevation / DaggerfallUnity.Instance.TerrainSampler.MaxTerrainHeight,
                 west = west,
                 east = east,
                 north = north,
@@ -551,7 +565,7 @@ namespace DaggerfallWorkshop
             public NativeArray<float> heightmapData;
 
             public NativeArray<float> avgMaxHeight;
-            public float oceanElevation;
+            public float waterThreshold;
 
             public void Execute()
             {
@@ -560,17 +574,14 @@ namespace DaggerfallWorkshop
                 for (int i = 0; i < heightmapData.Length; i++)
                 {
                     float height = heightmapData[i];
-                    // Location flattening is a land operation. Exclude the
-                    // carved seabed so coastal locations are not pulled down
-                    // toward abyssal depths.
-                    if (height <= oceanElevation)
+                    if (height <= waterThreshold)
                         continue;
                     sum += height;
                     count++;
                     if (height > avgMaxHeight[maxHeightIdx])
                         avgMaxHeight[maxHeightIdx] = height;
                 }
-                avgMaxHeight[avgHeightIdx] = count > 0 ? sum / count : oceanElevation;
+                avgMaxHeight[avgHeightIdx] = count > 0 ? sum / count : waterThreshold;
             }
         }
 
@@ -584,7 +595,6 @@ namespace DaggerfallWorkshop
 
             public int hDim;
             public Rect locationRect;
-            public float oceanElevation;
 
             public void Execute()
             {
@@ -617,28 +627,26 @@ namespace DaggerfallWorkshop
                         if (insideX || insideY)
                         {
                             if (insideY && u <= xMin)
-                                strength = u * leftScale;
+                                strength = SmootherStep01(u * leftScale);
                             else if (insideY && u >= xMax)
-                                strength = (1 - u) * rightScale;
+                                strength = SmootherStep01((1 - u) * rightScale);
                             else if (insideX && v <= yMin)
-                                strength = v * topScale;
+                                strength = SmootherStep01(v * topScale);
                             else if (insideX && v >= yMax)
-                                strength = (1 - v) * bottomScale;
+                                strength = SmootherStep01((1 - v) * bottomScale);
                         }
                         else
                         {
                             float xs = 0, ys = 0;
                             if (u <= xMin) xs = u * leftScale; else if (u >= xMax) xs = (1 - u) * rightScale;
                             if (v <= yMin) ys = v * topScale; else if (v >= yMax) ys = (1 - v) * bottomScale;
-                            strength = TerrainHelper.BilinearInterpolator(0, 0, 0, 1, xs, ys);
+                            // Smooth product avoids the diagonal crease the old
+                            // linear xs*ys corner blend produced.
+                            strength = SmootherStep01(xs) * SmootherStep01(ys);
                         }
 
                         int idx = JobA.Idx(y, x, hDim);
                         float height = heightmapData[idx];
-                        // Never flatten or raise carved seabed back into land.
-                        if (height <= oceanElevation)
-                            continue;
-
                         if (insideX && insideY)
                             height = targetHeight;
                         else
@@ -854,6 +862,12 @@ namespace DaggerfallWorkshop
         #region Helper Methods
 
         // Bilinear interpolation of values
+        static float SmootherStep01(float value)
+        {
+            float t = Mathf.Clamp01(value);
+            return t * t * t * (t * (t * 6f - 15f) + 10f);
+        }
+
         public static float BilinearInterpolator(float valx0y0, float valx0y1, float valx1y0, float valx1y1, float u, float v)
         {
             float result =

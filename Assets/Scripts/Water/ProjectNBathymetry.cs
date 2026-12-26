@@ -55,20 +55,15 @@ namespace DaggerfallWorkshop
         // (no rebake). Only shorten the bake's DistanceScaleMeters if you also
         // shorten this to match (ramp <= 255 * scale).
         //
-        // Minimum depth of ANY carved water, including right at the carve
-        // edge. Entering the swim state from standing needs a column deeper
-        // than ~1.1m (the swim check point = transform + 0.30 must dip below
-        // ocean + 0.10 with a standing controller); anything shallower is an
-        // unswimmable wading bowl — water you're "in" but can neither swim
-        // nor stand clear of. 1.6m guarantees swimmability everywhere there
-        // is carved water; the vertical step this creates at the carve edge
-        // is bridged by the seafloor mesh's shore skirt. 2.7m = 1.5x player
-        // height, so the player can always fully submerge and swim — and at
-        // grazing view angles the water column is long enough that the
-        // surface shader's depth occlusion goes opaque instead of showing a
-        // pale seabed strip at the horizon.
-        // (Was 0.25 — "no visible step" — which produced unswimmable bowls.)
+        // Navigable shelf depth where the existing offshore ramp begins.
+        // The shoreline now starts shallower at ShoreStartDepth and eases up
+        // to this value over NearShoreShelfMeters, adding a gentle wadeable
+        // lead-in instead of an immediate 2.7m drop at the waterline.
         internal const float ShelfMinDepth      = 2.7f;
+        // Shallow wadeable lead-in at the shoreline: eases from ShoreStartDepth
+        // up to ShelfMinDepth before the existing navigable-depth ramp begins.
+        internal const float ShoreStartDepth    = 0.25f;
+        internal const float NearShoreShelfMeters = 64f;
         // ProjectN full-world scale: one map pixel is 819.2 m, so the original
         // 360 m / 2700 m numbers were only 0.4 / 3.3 cells. Re-authored at
         // 4 px / 32 px so the continental shelf is representable at 1x.
@@ -269,13 +264,27 @@ namespace DaggerfallWorkshop
         private static float ComputeMinimumNavigableDepth(float distanceToCoastMeters, float userMaxDepth)
         {
             float effectiveShelfMin = Mathf.Min(ShelfMinDepth, userMaxDepth * 0.4f);
+            float startDepth = Mathf.Min(ShoreStartDepth, effectiveShelfMin);
+            float shelfT = Mathf.Clamp01(distanceToCoastMeters / NearShoreShelfMeters);
+            if (distanceToCoastMeters < NearShoreShelfMeters)
+                return Mathf.Lerp(startDepth, effectiveShelfMin, SmootherStep01(shelfT));
+
             float noStandDepth = Mathf.Min(MinimumOffshoreNavigableDepthMeters, userMaxDepth);
             if (noStandDepth <= effectiveShelfMin)
                 return effectiveShelfMin;
 
-            float t = Mathf.Clamp01(distanceToCoastMeters / NoStandDepthRampMeters);
+            // Resume the existing ramp after the shallow lead-in so the total
+            // shore transition is longer without changing the offshore curve.
+            float rampDistance = distanceToCoastMeters - NearShoreShelfMeters;
+            float t = Mathf.Clamp01(rampDistance / NoStandDepthRampMeters);
             float smooth = t * t * (3f - 2f * t);
             return Mathf.Lerp(effectiveShelfMin, noStandDepth, smooth);
+        }
+
+        private static float SmootherStep01(float value)
+        {
+            float t = Mathf.Clamp01(value);
+            return t * t * t * (t * (t * 6f - 15f) + 10f);
         }
 
         private static float ComputeNearShoreRelief01(float distanceToCoastMeters)
@@ -344,6 +353,21 @@ namespace DaggerfallWorkshop
         // interpolation between its end depths, so transitions have visibly
         // gentle inflection rather than sharp kinks.
         private static float ComputeShelfDepth(float climateBase, float distanceToCoastMeters)
+        {
+            if (distanceToCoastMeters <= 0f)
+                return ShoreStartDepth;
+
+            if (distanceToCoastMeters < NearShoreShelfMeters)
+            {
+                float shelfEnd = ComputeShelfDepthBase(climateBase, NearShoreShelfMeters);
+                return Mathf.Lerp(ShoreStartDepth, shelfEnd,
+                    SmootherStep01(distanceToCoastMeters / NearShoreShelfMeters));
+            }
+
+            return ComputeShelfDepthBase(climateBase, distanceToCoastMeters);
+        }
+
+        private static float ComputeShelfDepthBase(float climateBase, float distanceToCoastMeters)
         {
             if (distanceToCoastMeters <= 0f)
                 return ShelfMinDepth;
