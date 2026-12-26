@@ -2,6 +2,7 @@
 // Shaders are derived from Deep Waters / Iliac Puddle No More (MIT, jet082).
 
 using DaggerfallConnect.Arena2;
+using DaggerfallWorkshop.Game;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -34,6 +35,8 @@ namespace DaggerfallWorkshop
         static readonly int SrcBlendId = Shader.PropertyToID("_SrcBlend");
         static readonly int DstBlendId = Shader.PropertyToID("_DstBlend");
         static readonly int ZWriteId = Shader.PropertyToID("_ZWrite");
+        static readonly int PlayerPositionId = Shader.PropertyToID("_DeepWatersPlayerPosition");
+        static readonly int SceneTintId = Shader.PropertyToID("_DeepWatersSceneTint");
 
         static Material topMaterial;
         static Material undersideMaterial;
@@ -41,13 +44,15 @@ namespace DaggerfallWorkshop
         static Texture2D waterTexture;
         static bool installed;
 
-        static readonly Color SurfaceTint = new Color(0.16f, 0.38f, 0.46f, 0.42f);
-        static readonly Color WaterFogColor = new Color(0.035f, 0.085f, 0.10f, 1f);
-        const float VisionDistance = 70f;
-        const float WaterDepthSetting = 200f;
-        const float FogDistanceMultiplier = 0.8f;
-        const float TopAlpha = 0.36f;
-        const float BottomAlpha = 0.25f;
+        // Current ProjectN daytime tint at the DarkerSurfaceWater midpoint.
+        static readonly Color SurfaceTint = new Color(0.16f, 0.38f, 0.46f, 1f);
+        static readonly Color NightSurfaceTint = new Color(0.055f, 0.105f, 0.12f, 1f);
+        static readonly Color LightSurfaceTint = new Color(0.622f, 0.721f, 0.757f, 1f);
+        static readonly Color DarkSurfaceTint = new Color(0.088f, 0.209f, 0.253f, 1f);
+        const float NightTopSurfaceAlphaBoost = 0.18f;
+        const float MaximumUndersideVisionDistance = 36f;
+        const float OpaqueTopSurfaceVisionDistance = 10000f;
+        const float NearOpaqueTopSurfaceAlpha = 0.95f;
 
         public static void Install()
         {
@@ -191,19 +196,15 @@ namespace DaggerfallWorkshop
             if (m.HasProperty(DstBlendId)) m.SetInt(DstBlendId, (int)BlendMode.OneMinusSrcAlpha);
             if (m.HasProperty(ZWriteId)) m.SetInt(ZWriteId, 0);
 
-            Color tint = SurfaceTint;
-            tint.a = top ? TopAlpha : 1f;
-            if (m.HasProperty(ColorId)) m.SetColor(ColorId, tint);
-            if (m.HasProperty(UndersideAlphaId)) m.SetFloat(UndersideAlphaId, BottomAlpha);
-            if (m.HasProperty(FogColorId)) m.SetColor(FogColorId, WaterFogColor);
-            if (m.HasProperty(HorizonColorId)) m.SetColor(HorizonColorId, WaterFogColor);
-            if (m.HasProperty(ColumnDepthId)) m.SetFloat(ColumnDepthId, WaterDepthSetting);
-            if (m.HasProperty(FogDepthId)) m.SetFloat(FogDepthId, Mathf.Max(2f, WaterDepthSetting * FogDistanceMultiplier));
-            if (m.HasProperty(FogStrengthId)) m.SetFloat(FogStrengthId, 1f);
-            if (m.HasProperty(VisionDistanceId)) m.SetFloat(VisionDistanceId, VisionDistance);
-            if (m.HasProperty(OpaqueStartId)) m.SetFloat(OpaqueStartId, 0f);
-            if (m.HasProperty(OpaqueEndId)) m.SetFloat(OpaqueEndId, VisionDistance * 0.55f);
+            Color fogColor = ProjectNWaterConfig.GetUnderwaterFogColor();
+            if (m.HasProperty(FogColorId)) m.SetColor(FogColorId, fogColor);
+            if (m.HasProperty(HorizonColorId)) m.SetColor(HorizonColorId, fogColor);
             if (m.HasProperty(DepthValidId)) m.SetFloat(DepthValidId, 1f);
+            ApplySharedWaterProperties(m);
+            if (top)
+                ApplyDynamicTopSettings(m);
+            else
+                ApplyDynamicUndersideSettings(m);
 
             // Do not use Daggerfall's archive-302 ocean texture. ProjectN
             // generates its own small ripple texture so the sea no longer reads
@@ -254,8 +255,185 @@ namespace DaggerfallWorkshop
 
         public static void SetHorizonColor(Color color)
         {
-            if (undersideMaterial != null && undersideMaterial.HasProperty(HorizonColorId))
+            if (undersideMaterial == null)
+                return;
+            if (undersideMaterial.HasProperty(HorizonColorId))
                 undersideMaterial.SetColor(HorizonColorId, color);
+            ApplyDynamicUndersideSettings(undersideMaterial);
+        }
+
+        /// <summary>
+        /// Per-frame surface presentation: daylight/night tint, top and
+        /// underside opacity, shallow-water horizon fade, and the above-water
+        /// scene tint global used by underwater billboards.
+        /// </summary>
+        public static void UpdatePresentation()
+        {
+            if (topMaterial == null && undersideMaterial == null)
+                return;
+            if (!GameManager.HasInstance)
+            {
+                Shader.SetGlobalColor(SceneTintId, new Color(1f, 1f, 1f, 0f));
+                return;
+            }
+
+            ApplyDynamicTopSettings(topMaterial);
+            ApplyDynamicUndersideSettings(undersideMaterial);
+            ApplySceneTintGlobal();
+        }
+
+        static void ApplySharedWaterProperties(Material material)
+        {
+            if (material == null)
+                return;
+
+            if (material.HasProperty(FogColorId))
+                material.SetColor(FogColorId, ProjectNWaterConfig.GetUnderwaterFogColor());
+            if (material.HasProperty(ColumnDepthId))
+                material.SetFloat(ColumnDepthId, Mathf.Max(1f, ProjectNWaterConfig.WaterDepth));
+            if (material.HasProperty(FogDepthId))
+                material.SetFloat(FogDepthId, Mathf.Max(2f,
+                    ProjectNWaterConfig.WaterDepth * ProjectNWaterConfig.FogDistanceMultiplier));
+            if (material.HasProperty(FogStrengthId))
+                material.SetFloat(FogStrengthId, Mathf.Clamp01(ProjectNWaterConfig.UnderwaterFogStrength));
+            if (material.HasProperty(PlayerPositionId))
+                material.SetVector(PlayerPositionId, GetPlayerPositionForShader());
+        }
+
+        static void ApplyDynamicTopSettings(Material material)
+        {
+            if (material == null)
+                return;
+
+            ApplySharedWaterProperties(material);
+
+            if (material.HasProperty(ColorId))
+            {
+                Color color = GetTimeAdjustedSurfaceTint();
+                color.a = GetTimeAdjustedTopSurfaceAlpha();
+                material.SetColor(ColorId, color);
+            }
+            if (material.HasProperty(ZWriteId))
+                material.SetInt(ZWriteId, IsTopSurfaceNearOpaque() ? 1 : 0);
+            if (material.HasProperty(VisionDistanceId))
+                material.SetFloat(VisionDistanceId, GetTopSurfaceVisionDistanceForMaterial());
+            if (material.HasProperty(OpaqueStartId))
+                material.SetFloat(OpaqueStartId, 0f);
+            if (material.HasProperty(OpaqueEndId))
+                material.SetFloat(OpaqueEndId, GetTopSurfaceOpaqueFadeEnd());
+        }
+
+        static void ApplyDynamicUndersideSettings(Material material)
+        {
+            if (material == null)
+                return;
+
+            ApplySharedWaterProperties(material);
+
+            if (material.HasProperty(ColorId))
+            {
+                Color color = GetTimeAdjustedSurfaceTint();
+                color.a = 1f;
+                material.SetColor(ColorId, color);
+            }
+            if (material.HasProperty(UndersideAlphaId))
+                material.SetFloat(UndersideAlphaId, Mathf.Clamp01(ProjectNWaterConfig.WaterSurfaceBottomAlpha));
+
+            // Near shore, pull the opaque horizon curtain outward so it does
+            // not read as a hard dark strip at the waterline.
+            float shallow = GetPlayerShallowWaterFactor();
+            float curtainVision = GetTopSurfaceVisionDistance();
+            if (material.HasProperty(OpaqueStartId))
+                material.SetFloat(OpaqueStartId, curtainVision * Mathf.Lerp(1.7f, 4.0f, shallow));
+            if (material.HasProperty(OpaqueEndId))
+                material.SetFloat(OpaqueEndId, curtainVision * Mathf.Lerp(3.8f, 8.0f, shallow));
+        }
+
+        static float GetPlayerShallowWaterFactor()
+        {
+            GameManager gameManager = GameManager.HasInstance ? GameManager.Instance : null;
+            if (gameManager == null || gameManager.PlayerObject == null)
+                return 0f;
+
+            Vector3 position = gameManager.PlayerObject.transform.position;
+            ProjectNWaterColumn column;
+            if (!ProjectNWaterWorld.TryGetWaterColumn(position.x, position.z, out column))
+                return 0f;
+
+            return 1f - Mathf.InverseLerp(3f, 12f, column.Depth);
+        }
+
+        static Color GetBaseSurfaceTint()
+        {
+            float d = Mathf.Clamp01(ProjectNWaterConfig.DarkerSurfaceWater);
+            return d <= 0.5f
+                ? Color.Lerp(LightSurfaceTint, SurfaceTint, d / 0.5f)
+                : Color.Lerp(SurfaceTint, DarkSurfaceTint, (d - 0.5f) / 0.5f);
+        }
+
+        static Color GetTimeAdjustedSurfaceTint()
+        {
+            return Color.Lerp(NightSurfaceTint, GetBaseSurfaceTint(), ProjectNWaterConfig.GetDaylightFactor());
+        }
+
+        static float GetTimeAdjustedTopSurfaceAlpha()
+        {
+            return Mathf.Clamp01(ProjectNWaterConfig.WaterSurfaceTopAlpha +
+                (1f - ProjectNWaterConfig.GetDaylightFactor()) * NightTopSurfaceAlphaBoost);
+        }
+
+        static float GetTopSurfaceVisionDistance()
+        {
+            return Mathf.Min(ProjectNWaterConfig.UnderwaterVisionDistance, MaximumUndersideVisionDistance);
+        }
+
+        static float GetTopSurfaceVisionDistanceForMaterial()
+        {
+            if (IsTopSurfaceNearOpaque())
+                return OpaqueTopSurfaceVisionDistance;
+            return ProjectNWaterConfig.UnderwaterVisionDistance;
+        }
+
+        static float GetTopSurfaceOpaqueFadeEnd()
+        {
+            return Mathf.Max(1f, ProjectNWaterConfig.UnderwaterVisionDistance * 0.55f);
+        }
+
+        static Vector4 GetPlayerPositionForShader()
+        {
+            GameManager gameManager = GameManager.HasInstance ? GameManager.Instance : null;
+            Vector3 position;
+            if (gameManager != null && gameManager.PlayerObject != null)
+            {
+                position = gameManager.PlayerObject.transform.position;
+            }
+            else
+            {
+                Camera camera = Camera.main;
+                position = camera != null ? camera.transform.position : Vector3.zero;
+            }
+            return new Vector4(position.x, position.y, position.z, 1f);
+        }
+
+        static bool IsTopSurfaceNearOpaque()
+        {
+            return GetTimeAdjustedTopSurfaceAlpha() >= NearOpaqueTopSurfaceAlpha;
+        }
+
+        static void ApplySceneTintGlobal()
+        {
+            Color tint = new Color(1f, 1f, 1f, 0f);
+            GameManager gameManager = GameManager.HasInstance ? GameManager.Instance : null;
+            Camera camera = gameManager != null ? gameManager.MainCamera : null;
+            float oceanY;
+            if (gameManager != null && gameManager.IsPlayingGame() && camera != null &&
+                ProjectNWaterWorld.TryGetCachedOceanSurfaceWorldY(out oceanY) &&
+                camera.transform.position.y > oceanY)
+            {
+                tint = GetTimeAdjustedSurfaceTint();
+                tint.a = 1f;
+            }
+            Shader.SetGlobalColor(SceneTintId, tint);
         }
 
         // Keep the depth texture and above/below flag current for any camera

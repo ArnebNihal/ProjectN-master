@@ -23,6 +23,7 @@ namespace DeepWaters
 
         void LateUpdate()
         {
+            ProjectNWaterSurface.UpdatePresentation();
             GameManager gm = GameManager.Instance;
             if (gm == null || gm.MainCamera == null)
             {

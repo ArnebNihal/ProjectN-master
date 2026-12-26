@@ -249,7 +249,20 @@ namespace DaggerfallWorkshop
             // WorldMaps.WorldMap, so rebuild the 3x3 cache whenever the player's tile changes
             // (each 64-pixel tile, not only every other 128-pixel boundary).
             DFPosition mapPixel = LocalPlayerGPS.CurrentMapPixel;
-            if (mapPixel.X != MapPixelX || mapPixel.Y != MapPixelY)
+            bool mapPixelChanged = mapPixel.X != MapPixelX || mapPixel.Y != MapPixelY;
+
+            // Never start another terrain update while the current one is
+            // still waiting on jobs. Reusing DaggerfallTerrain.MapData from two
+            // overlapping updates leaves job-owned NativeArrays undisposed and
+            // can make CompleteMapPixelDataUpdate read arrays an active job is
+            // still writing.
+            if ((mapPixelChanged || init) && terrainUpdateRunning)
+            {
+                updateLocations = true;
+                return;
+            }
+
+            if (mapPixelChanged)
             {
                 if (mapPixel.X / MapsFile.TileDim != MapPixelX / MapsFile.TileDim ||
                     mapPixel.Y / MapsFile.TileDim != MapPixelY / MapsFile.TileDim)
@@ -265,9 +278,7 @@ namespace DaggerfallWorkshop
                 LocalPlayerGPS.UpdateWorldInfo();
             }
 
-            if (mapPixel.X != MapPixelX ||
-                mapPixel.Y != MapPixelY ||
-                init)
+            if (mapPixelChanged || init)
             {
                 Debug.Log(string.Format("Entering new map pixel X={0}, Y={1}", mapPixel.X, mapPixel.Y));
                 prevMapPixel = new DFPosition(MapPixelX, MapPixelY);
