@@ -32,7 +32,7 @@ namespace DeepWaters
         // MaxLiveFish setting; density below it is set by the frequency setting.
         private const int FishAttemptsPerPixel = 90;
         private const float PassiveFishFrequencyAtMidpoint = 3.0f;
-		private const float MinimumFishColumnDepth = 8f;
+		private const float MinimumFishColumnDepth = 4f;
 		private const float FishSeafloorClearance = 1.2f;
 		private const float FishSurfaceClearance = 1.4f;
 		private const float SchoolMemberMinRadius = 1.2f;
@@ -42,6 +42,13 @@ namespace DeepWaters
 		private const float DeepFishFloorBiasStart = 0.55f;
 		private const float DeepFishFloorBandMeters = 35f;
 		private const int MaxPendingFishSpawnsPerFrame = 5;
+		// Most schools in the player's current water pixel are scattered around
+		// the player rather than uniformly across the whole 819m pixel. Fish
+		// renderers are culled beyond underwater vision range, so uniform tile
+		// scatter left almost every fish permanently out of sight.
+		private const float LocalFishSampleFraction = 0.30f;
+		private const float LocalFishMinRadius = 24f;
+		private const float LocalFishMaxRadius = 260f;
 
         private sealed class PixelFishGroup
         {
@@ -67,6 +74,10 @@ namespace DeepWaters
         private static bool installed;
 		private static int liveCount;
 		private static FieldInfo remoteTargetIconPanelField;
+		private static bool loggedFirstFishSpawn;
+		private static bool loggedFishItemFailure;
+		private static bool loggedFishPopulationStart;
+		private static bool loggedNoFishPositions;
 
         internal static void Install()
         {
@@ -180,6 +191,13 @@ namespace DeepWaters
             {
                 group = new PixelFishGroup { AttemptsRemaining = ScaledAttemptsPerPixel() };
                 pixelGroups[key] = group;
+                if (!loggedFishPopulationStart)
+                {
+                    loggedFishPopulationStart = true;
+                    Debug.Log("[ProjectN Water] Passive fish population started on pixel " +
+                        dfTerrain.MapPixelX + "," + dfTerrain.MapPixelY +
+                        " with " + group.AttemptsRemaining + " attempts.");
+                }
             }
 
             if (group.AttemptsRemaining <= 0)
@@ -188,6 +206,23 @@ namespace DeepWaters
             int liveCap = EffectiveFishCap();
             Vector3 origin = dfTerrain.transform.position;
             float tileSize = DeepWaterWorld.TileWorldSize;
+
+            // Bias the tile the player is currently in toward the player's
+            // position when the player is actually in water. Other pixels keep
+            // the original whole-pixel scatter for ambient ocean life.
+            Vector3 playerPos = Vector3.zero;
+            bool biasNearPlayer = false;
+            if (DeepWaterWorld.TryGetPlayerPosition(out playerPos) &&
+                playerPos.x >= origin.x && playerPos.x <= origin.x + tileSize &&
+                playerPos.z >= origin.z && playerPos.z <= origin.z + tileSize)
+            {
+                DeepWaterColumn playerColumn;
+                biasNearPlayer = DeepWaterWorld.TryGetWaterColumn(playerPos.x, playerPos.z, out playerColumn) &&
+                                 playerColumn.Depth >= MinimumFishColumnDepth;
+            }
+
+            float minRadiusSq = LocalFishMinRadius * LocalFishMinRadius;
+            float maxRadiusSq = LocalFishMaxRadius * LocalFishMaxRadius;
 
             while (attemptBudget > 0 && group.AttemptsRemaining > 0)
             {
@@ -200,8 +235,20 @@ namespace DeepWaters
                 attemptBudget--;
                 group.AttemptsRemaining--;
 
-                float worldX = origin.x + Random.value * tileSize;
-                float worldZ = origin.z + Random.value * tileSize;
+                float worldX;
+                float worldZ;
+                if (biasNearPlayer && Random.value < LocalFishSampleFraction)
+                {
+                    float angle = Random.value * Mathf.PI * 2f;
+                    float radius = Mathf.Sqrt(Mathf.Lerp(minRadiusSq, maxRadiusSq, Random.value));
+                    worldX = playerPos.x + Mathf.Cos(angle) * radius;
+                    worldZ = playerPos.z + Mathf.Sin(angle) * radius;
+                }
+                else
+                {
+                    worldX = origin.x + Random.value * tileSize;
+                    worldZ = origin.z + Random.value * tileSize;
+                }
 
                 int climateIndex;
                 float depthFraction;
@@ -224,6 +271,13 @@ namespace DeepWaters
 				}
 
 				SpawnSchool(worldPos, parent, species, schoolSize, liveCap, group);
+            }
+
+            if (group.AttemptsRemaining <= 0 && group.LiveOrPendingCount == 0 && !loggedNoFishPositions)
+            {
+                loggedNoFishPositions = true;
+                Debug.LogWarning("[ProjectN Water] Passive fish population found no valid spawn positions on pixel " +
+                    dfTerrain.MapPixelX + "," + dfTerrain.MapPixelY + ".");
             }
         }
 
@@ -282,7 +336,14 @@ namespace DeepWaters
 
 			DaggerfallUnityItem fishItem;
 			if (!PassiveFishResources.TryCreateFishItem(species, out fishItem))
+			{
+				if (!loggedFishItemFailure)
+				{
+					loggedFishItemFailure = true;
+					Debug.LogWarning("[ProjectN Water] Passive fish spawn rejected: could not create fish item for " + species.ItemName + ".");
+				}
 				return null;
+			}
 
 			GameObject go = new GameObject("DeepWaters " + fishItem.shortName);
 			if (parent != null)
@@ -332,6 +393,12 @@ namespace DeepWaters
 				school,
 				species.FleeDartHoldMin,
 				species.FleeDartHoldMax);
+
+			if (!loggedFirstFishSpawn)
+			{
+				loggedFirstFishSpawn = true;
+				Debug.Log("[ProjectN Water] Passive fish spawning active: first fish spawned is " + species.ItemName + ".");
+			}
 
 			return go;
 		}
@@ -498,7 +565,15 @@ namespace DeepWaters
 			float lo = Mathf.Max(bandShallow, availShallow);
 			float hi = Mathf.Min(bandDeep, availDeep);
 			if (hi <= lo)
-				return false;
+			{
+				// Preferred band is deeper than this column. Soft depth
+				// preference must not make fish impossible in coastal water;
+				// use the full available water column instead.
+				lo = availShallow;
+				hi = availDeep;
+				if (hi <= lo)
+					return false;
+			}
 
 			float depth = Random.Range(lo, hi);
 			float columnDepthFraction = Mathf.Clamp01(availDeep / maxOceanDepth);

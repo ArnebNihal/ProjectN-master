@@ -162,6 +162,26 @@ namespace DaggerfallWorkshop.Game.Items
             }
         }
 
+        /// <summary>
+        /// Registers a full custom item template so custom items resolve their
+        /// TemplateIndex, name and texture fields instead of falling back to
+        /// an empty default template.
+        /// </summary>
+        public bool RegisterCustomItemTemplate(ItemTemplate template)
+        {
+            if (template.index <= LastDFTemplate)
+                throw new Exception("RegisterCustomItemTemplate: Template index must not be of an existing DF item.");
+
+            for (int i = 0; i < itemTemplates.Count; i++)
+            {
+                if (itemTemplates[i].index == template.index)
+                    return false;
+            }
+
+            itemTemplates.Add(template);
+            return true;
+        }
+
         public bool GetCustomItemClass(int templateIndex, out Type itemClassType)
         {
             return customItemTypes.TryGetValue(templateIndex, out itemClassType);

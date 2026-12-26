@@ -864,18 +864,13 @@ namespace DeepWaters
             if (dfu == null || dfu.ItemHelper == null)
                 return;
 
-            int[] indices = PassiveFishSpeciesCatalog.CustomItemTemplateIndices;
-            for (int i = 0; i < indices.Length; i++)
+            try
             {
-                try
-                {
-                    dfu.ItemHelper.RegisterCustomItem(indices[i], PassiveFishSpeciesCatalog.FishItemGroup);
-                }
-                catch (Exception ex)
-                {
-                    Debug.LogWarning("[ProjectN Water] Fish item registration failed for " +
-                        indices[i] + ": " + ex.Message);
-                }
+                PassiveFishResources.RegisterFishItemTemplates();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[ProjectN Water] Fish item registration failed: " + ex.Message);
             }
         }
     }
