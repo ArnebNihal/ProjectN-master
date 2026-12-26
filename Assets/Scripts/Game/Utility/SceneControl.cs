@@ -42,14 +42,29 @@ namespace DaggerfallWorkshop.Game.Utility
                     DaggerfallUnity.Settings.Fullscreen);
             }
 
-            // Check arena2 path is validated OK, otherwise start game setup
-            if (!DaggerfallUnity.Instance.IsPathValidated || DaggerfallUnity.Settings.ShowOptionsAtStart || Input.anyKey)
+            // Required-mod gate runs as early as possible: after game files are
+            // valid, missing DET/RMB must be resolved before setup/options or the
+            // main menu can be reached.
+            if (!DaggerfallUnity.Instance.IsPathValidated)
             {
-                // Enable sky for test models
                 if (defaultSky != null)
                     defaultSky.SetActive(true);
 
-                // Post message to launch game setup
+                DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiSetupGameWizard);
+            }
+            else if (!ProjectNRequiredMods.AreAllInstalled())
+            {
+                if (defaultSky != null)
+                    defaultSky.SetActive(true);
+
+                // Release builds do not redistribute DET and RMB Resource Pack.
+                DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiMissingModsWizard);
+            }
+            else if (DaggerfallUnity.Settings.ShowOptionsAtStart || Input.anyKey)
+            {
+                if (defaultSky != null)
+                    defaultSky.SetActive(true);
+
                 DaggerfallUI.PostMessage(DaggerfallUIMessages.dfuiSetupGameWizard);
             }
             else
