@@ -1,7 +1,7 @@
 Credits:
 >> HORIZONS TEAM
 - Arneb_Nihal: Lead developer; character creation system, world framework
-- thenewflesh33: Climate and political map design, location research
+- thenewflesh33: Climate and political map design, location research, Custom building RMB's and settlement locations
 - IbissKB: Climate and political map tweaks, location handplacing,
 - SPLATPLAYS: Bug fixing, heightmap tweaks
 
