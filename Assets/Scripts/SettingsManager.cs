@@ -247,6 +247,7 @@ namespace DaggerfallWorkshop
         public bool TravelMapLocationsOutline { get; set; }
         public bool VanillaMapAccess { get; set; }
         public int WorldMapSystem { get; set; }
+        public bool WorldMapMarkQuestLocations { get; set; }
         public bool WorldMapShowBorders { get; set; }
         public float WorldMapDetailThreshold { get; set; }
         public bool WorldMapShowCoordinates { get; set; }
@@ -500,6 +501,7 @@ namespace DaggerfallWorkshop
             TravelMapLocationsOutline = GetBool(sectionGUI, "TravelMapLocationsOutline");
             VanillaMapAccess = GetBool(sectionGUI, "VanillaMapAccess");
             WorldMapSystem = GetInt(sectionGUI, "WorldMapSystem", 0, 1);
+            WorldMapMarkQuestLocations = GetBool(sectionGUI, "WorldMapMarkQuestLocations", true);
             WorldMapShowBorders = GetBool(sectionGUI, "WorldMapShowBorders", true);
             string detailThreshold = GetData(sectionGUI, "WorldMapDetailThreshold");
             WorldMapDetailThreshold = string.IsNullOrEmpty(detailThreshold)
@@ -700,6 +702,7 @@ namespace DaggerfallWorkshop
             SetBool(sectionGUI, "TravelMapLocationsOutline", TravelMapLocationsOutline);
             SetBool(sectionGUI, "VanillaMapAccess", VanillaMapAccess);
             SetInt(sectionGUI, "WorldMapSystem", WorldMapSystem);
+            SetBool(sectionGUI, "WorldMapMarkQuestLocations", WorldMapMarkQuestLocations);
             SetBool(sectionGUI, "WorldMapShowBorders", WorldMapShowBorders);
             SetFloat(sectionGUI, "WorldMapDetailThreshold", WorldMapDetailThreshold);
             SetBool(sectionGUI, "WorldMapShowCoordinates", WorldMapShowCoordinates);

@@ -700,6 +700,7 @@ namespace DaggerfallWorkshop.Game.Questing
             
             quests.Add(quest.UID, quest);            
 
+            MarkQuestLocationsOnWorldMap(quest);
             RaiseOnQuestStartedEvent(quest);
 
             // Assign QuestResourceBehaviour to questor NPC - this will be last NPC clicked
@@ -707,6 +708,47 @@ namespace DaggerfallWorkshop.Game.Questing
             if (LastNPCClicked != null)
             {
                 LastNPCClicked.AssignQuestResourceBehaviour();
+            }
+        }
+
+        /// <summary>
+        /// In ProjectN map mode, add a quest's place resources to the player's
+        /// discovered locations so accepting a quest marks its destinations on
+        /// the world map. Explorer mode shows every location already.
+        /// </summary>
+        void MarkQuestLocationsOnWorldMap(Quest quest)
+        {
+            if (quest == null ||
+                DaggerfallUnity.Settings.WorldMapSystem != 0 ||
+                !DaggerfallUnity.Settings.WorldMapMarkQuestLocations)
+                return;
+
+            GameManager gameManager = GameManager.Instance;
+            if (gameManager == null || gameManager.PlayerGPS == null)
+                return;
+
+            QuestResource[] places = quest.GetAllResources(typeof(Place));
+            if (places == null)
+                return;
+
+            for (int i = 0; i < places.Length; i++)
+            {
+                Place place = places[i] as Place;
+                if (place == null)
+                    continue;
+
+                SiteDetails site = place.SiteDetails;
+                if (string.IsNullOrEmpty(site.regionName) || string.IsNullOrEmpty(site.locationName))
+                    continue;
+
+                try
+                {
+                    gameManager.PlayerGPS.DiscoverLocation(site.regionName, site.locationName);
+                }
+                catch (Exception ex)
+                {
+                    LogFormat("Could not mark quest location {0}/{1} on world map: {2}", site.regionName, site.locationName, ex.Message);
+                }
             }
         }
 
@@ -1786,6 +1828,7 @@ namespace DaggerfallWorkshop.Game.Questing
                     quest.RestoreSaveData(questData);
                     quests.Add(quest.UID, quest);
                     quest.ReassignLegacyQuestMarkers();
+                    MarkQuestLocationsOnWorldMap(quest);
                 }
                 catch (Exception ex)
                 {

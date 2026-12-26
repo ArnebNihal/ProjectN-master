@@ -107,6 +107,7 @@ DungeonExitWagonPrompt=True
 TravelMapLocationsOutline=False
 VanillaMapAccess=True
 WorldMapSystem=0
+WorldMapMarkQuestLocations=True
 WorldMapShowBorders=True
 WorldMapDetailThreshold=1.0
 WorldMapShowCoordinates=False
