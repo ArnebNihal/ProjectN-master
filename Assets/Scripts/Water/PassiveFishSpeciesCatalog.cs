@@ -4,6 +4,7 @@
 using System.Collections.Generic;
 using System.Reflection;
 using DaggerfallConnect.Arena2;
+using DaggerfallConnect.FallExe;
 using DaggerfallConnect.Utility;
 using DaggerfallWorkshop;
 using DaggerfallWorkshop.Game;
@@ -426,6 +427,44 @@ namespace DeepWaters
 		private static FieldInfo itemImagesField;
 		private static float nextFishItemGroupMigrationTime;
 
+		internal static void RegisterFishItemTemplates()
+		{
+			DaggerfallUnity dfUnity = DaggerfallUnity.Instance;
+			if (dfUnity == null || dfUnity.ItemHelper == null)
+				return;
+
+			PassiveFishSpecies[] speciesTable = PassiveFishSpeciesCatalog.All;
+			for (int i = 0; i < speciesTable.Length; i++)
+				RegisterFishItemTemplate(dfUnity.ItemHelper, speciesTable[i]);
+		}
+
+		private static void RegisterFishItemTemplate(ItemHelper itemHelper, PassiveFishSpecies species)
+		{
+			if (itemHelper == null || species == null)
+				return;
+
+			ItemTemplate template = new ItemTemplate
+			{
+				index = species.TemplateIndex,
+				name = species.ItemName,
+				baseWeight = 0.5f,
+				basePrice = 1,
+				worldTextureArchive = species.TextureArchive,
+				worldTextureRecord = species.TextureRecord,
+				playerTextureArchive = species.TextureArchive,
+				playerTextureRecord = species.TextureRecord,
+			};
+			itemHelper.RegisterCustomItemTemplate(template);
+			try
+			{
+				itemHelper.RegisterCustomItem(species.TemplateIndex, PassiveFishSpeciesCatalog.FishItemGroup);
+			}
+			catch
+			{
+				// Group was already registered; the template above is what matters.
+			}
+		}
+
 		internal static bool TryCreateFishItem(PassiveFishSpecies species, out DaggerfallUnityItem item)
 		{
 			if (species == null)
@@ -435,6 +474,14 @@ namespace DeepWaters
 			}
 
 			item = ItemBuilder.CreateItem(PassiveFishSpeciesCatalog.FishItemGroup, species.TemplateIndex);
+			if (item == null || item.TemplateIndex != species.TemplateIndex)
+			{
+				// Covers late fish setup or a freshly created ItemHelper: without
+				// a real ItemTemplate, TemplateIndex resolves to 0 and the item
+				// was silently rejected, preventing any fish from spawning.
+				RegisterFishItemTemplate(DaggerfallUnity.Instance != null ? DaggerfallUnity.Instance.ItemHelper : null, species);
+				item = ItemBuilder.CreateItem(PassiveFishSpeciesCatalog.FishItemGroup, species.TemplateIndex);
+			}
 			CacheInventoryIcons();
 			return item != null && item.TemplateIndex == species.TemplateIndex;
 		}
