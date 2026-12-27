@@ -1030,6 +1030,25 @@ namespace DaggerfallWorkshop
                     if (df == null || !df.ActiveUpdateJobHandle.IsCompleted)
                         continue;
 
+                    if (df.HasPendingUpdateContinuation)
+                    {
+                        try
+                        {
+                            JobHandle continuedHandle = df.ResumeMapPixelDataUpdate(dfUnity.TerrainTexturing, df.ActiveUpdateJobHandle);
+                            df.ActiveUpdateJobHandle = continuedHandle;
+                            if (!continuedHandle.IsCompleted)
+                                continue;
+                        }
+                        catch (Exception ex)
+                        {
+                            Debug.LogException(ex);
+                            df.AbortUpdate();
+                            terrainArray[idx].updateData = false;
+                            inFlight.RemoveAt(k);
+                            continue;
+                        }
+                    }
+
                     bool ok = CompleteUpdateTerrainDataJobs(terrainArray[idx], df, df.ActiveUpdateJobHandle);
                     terrainArray[idx].updateData = false;
                     if (ok && terrainArray[idx].hasLocation)
@@ -1695,6 +1714,12 @@ namespace DaggerfallWorkshop
         {
             try
             {
+                if (dfTerrain.HasPendingUpdateContinuation)
+                {
+                    updateTerrainDataJobHandle = dfTerrain.ResumeMapPixelDataUpdate(dfUnity.TerrainTexturing, updateTerrainDataJobHandle);
+                    dfTerrain.ActiveUpdateJobHandle = updateTerrainDataJobHandle;
+                }
+
                 // Ensure jobs have completed.
                 updateTerrainDataJobHandle.Complete();
                 dfTerrain.ActiveUpdateJobHandle = default(JobHandle);
@@ -1732,7 +1757,27 @@ namespace DaggerfallWorkshop
 
             JobHandle updateTerrainDataJobHandle = dfTerrain.BeginMapPixelDataUpdate(dfUnity.TerrainTexturing);
             dfTerrain.ActiveUpdateJobHandle = updateTerrainDataJobHandle;
-            yield return new WaitUntil(() => updateTerrainDataJobHandle.IsCompleted);
+            while (true)
+            {
+                yield return new WaitUntil(() => updateTerrainDataJobHandle.IsCompleted);
+                if (!dfTerrain.HasPendingUpdateContinuation)
+                    break;
+                bool resumeFailed = false;
+                try
+                {
+                    updateTerrainDataJobHandle = dfTerrain.ResumeMapPixelDataUpdate(dfUnity.TerrainTexturing, updateTerrainDataJobHandle);
+                    dfTerrain.ActiveUpdateJobHandle = updateTerrainDataJobHandle;
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogException(ex);
+                    dfTerrain.AbortUpdate();
+                    terrainDesc.updateData = false;
+                    resumeFailed = true;
+                }
+                if (resumeFailed)
+                    yield break;
+            }
 
             CompleteUpdateTerrainDataJobs(terrainDesc, dfTerrain, updateTerrainDataJobHandle);
         }

@@ -12,6 +12,7 @@ using System.Security.Cryptography;
 using System.Text;
 using DaggerfallConnect.Arena2;
 using DaggerfallWorkshop.Game;
+using Unity.Burst;
 using Unity.Collections;
 using Unity.Jobs;
 using UnityEngine;
@@ -53,11 +54,6 @@ namespace DaggerfallWorkshop
         public static string LastError { get; private set; }
         public static int MaskWidth { get { return maskWidth; } }
         public static int MaskHeight { get { return maskHeight; } }
-
-        static ProjectNWodTerrain()
-        {
-            LastError = string.Empty;
-        }
 
         public static void Reset()
         {
@@ -242,11 +238,12 @@ namespace DaggerfallWorkshop
         /// (u = mapX - 1 + fx, v = mapY - fy) to ProjectN raw output height.
         /// </summary>
         internal static float EvaluateRawForJob(float projectNRawBase, float u, float v,
-            float outputSpanRaw, NativeArray<byte> mask, int width, int height)
+            float outputSpanRaw, NativeArray<byte> mask, int width, int height,
+            float worldWidth, float worldHeight)
         {
             float wLand = Mathf.Clamp01((projectNRawBase - ScaledOceanElevation) / BaseHeightNormalizer);
             Vector2 pos = new Vector2(u * HeightmapCells, v * HeightmapCells);
-            Vector2 worldUv = new Vector2(u / MapsFile.WorldWidth, 1f - v / MapsFile.WorldHeight);
+            Vector2 worldUv = new Vector2(u / worldWidth, 1f - v / worldHeight);
             float wodNorm = EvaluateWodNorm(pos, worldUv, wLand, mask, width, height);
             return ScaledOceanElevation + (wodNorm - WodOceanNorm) * outputSpanRaw;
         }
@@ -267,7 +264,7 @@ namespace DaggerfallWorkshop
             NativeArray<byte> mask, int width, int height, out float extraHeight, out float bumps)
         {
             BiomeWeights w = GetBiomeWeights(worldUv, wLand, mask, width, height);
-            Color colorVar = ColorPerlin(MakePerlin(colorVarDef, pos));
+            Vector4 colorVar = ColorPerlin(MakePerlin(colorVarDef, pos));
 
             SwissParams landVarParams = MakeSwiss(swissCellDef, pos);
             float landVar = Mathf.Abs(SwissCellNoise(landVarParams)) *
@@ -282,7 +279,7 @@ namespace DaggerfallWorkshop
             w.hills *= (1f - w.mountain) * (1f - w.desert);
             float hillNoiseFactor = Saturate(w.hills / 0.1f);
 
-            float plateauWeight = Mathf.Max(colorVar.a, w.desert) * (1f - w.mountainBase);
+            float plateauWeight = Mathf.Max(colorVar.w, w.desert) * (1f - w.mountainBase);
 
             float baseHeightMax = Mathf.Lerp(BaseHeightMax, BaseHeightHill, w.hills);
             baseHeightMax = Mathf.Lerp(baseHeightMax, BaseHeightMountain, w.mountain);
@@ -339,7 +336,7 @@ namespace DaggerfallWorkshop
 
             SwissParams faultParams = MakeSwiss(swissFaultsDef, pos);
             float subtraction = 1f - SwissTime(faultParams);
-            subtraction *= Saturate((colorVar.g * colorVar.b) * 2f - 1f) * w.mountain;
+            subtraction *= Saturate((colorVar.y * colorVar.z) * 2f - 1f) * w.mountain;
 
             extraHeight = Saturate(mnt + hill) - landVar * (10f / NewHeight);
             extraHeight -= subtraction *
@@ -419,6 +416,7 @@ namespace DaggerfallWorkshop
         /// ProjectN normalized heightmap samples (written directly to
         /// heightmapData) plus the interior raw-coast mask.
         /// </summary>
+        [BurstCompile]
         public struct WodTileJob : IJobParallelFor
         {
             [ReadOnly] public NativeArray<float> rawBasePad;
@@ -437,6 +435,8 @@ namespace DaggerfallWorkshop
             public float waterThresholdRaw;
             public float verticalRebase;
             public float maxTerrainHeight;
+            public float worldWidth;
+            public float worldHeight;
 
             public void Execute(int index)
             {
@@ -446,7 +446,8 @@ namespace DaggerfallWorkshop
                 float rawBase = rawBasePad[(y + halo) * padDim + (x + halo)];
                 float u = (mapX - 1f) + x * inv;
                 float v = mapY - y * inv;
-                float raw = EvaluateRawForJob(rawBase, u, v, outputSpanRaw, mask, maskWidth, maskHeight);
+                float raw = EvaluateRawForJob(rawBase, u, v, outputSpanRaw, mask, maskWidth, maskHeight,
+                    worldWidth, worldHeight);
                 if (raw < waterThresholdRaw)
                     rawWaterMask[(y + halo) * padDim + (x + halo)] = 1;
                 heightmapData[index] = Mathf.Clamp01((raw + verticalRebase) / maxTerrainHeight);
@@ -454,6 +455,7 @@ namespace DaggerfallWorkshop
         }
 
         /// <summary>Scans the interior raw-coast bits and sets the coastal flag.</summary>
+        [BurstCompile]
         public struct WodCoastFlagJob : IJob
         {
             [ReadOnly] public NativeArray<byte> rawWaterMask;
@@ -482,6 +484,7 @@ namespace DaggerfallWorkshop
         }
 
         /// <summary>Evaluates the padded coastline halo ring in parallel.</summary>
+        [BurstCompile]
         public struct WodHaloJob : IJobParallelFor
         {
             [ReadOnly] public NativeArray<float> rawBasePad;
@@ -498,6 +501,8 @@ namespace DaggerfallWorkshop
             public int padDim;
             public float outputSpanRaw;
             public float waterThresholdRaw;
+            public float worldWidth;
+            public float worldHeight;
 
             public void Execute(int index)
             {
@@ -515,7 +520,7 @@ namespace DaggerfallWorkshop
                 float u = (mapX - 1f) + fx;
                 float v = mapY - fy;
                 float raw = EvaluateRawForJob(rawBasePad[index], u, v,
-                    outputSpanRaw, mask, maskWidth, maskHeight);
+                    outputSpanRaw, mask, maskWidth, maskHeight, worldWidth, worldHeight);
                 byte isWater = (byte)(raw < waterThresholdRaw ? 1 : 0);
                 haloWater[index] = isWater;
                 if (isWater != 0)
@@ -524,6 +529,7 @@ namespace DaggerfallWorkshop
         }
 
         /// <summary>Evaluates the 65x65 WOD node grid in parallel, writing initial land/water distances.</summary>
+        [BurstCompile]
         public struct WodNodeEvalJob : IJobParallelFor
         {
             [ReadOnly] public NativeArray<float> rawNodeBase;
@@ -537,6 +543,8 @@ namespace DaggerfallWorkshop
             public float outputSpanRaw;
             public float waterThresholdRaw;
             public float maxNodeDistance;
+            public float worldWidth;
+            public float worldHeight;
 
             public void Execute(int index)
             {
@@ -551,12 +559,13 @@ namespace DaggerfallWorkshop
                 float u = (mapX - 1f) + fx;
                 float v = mapY - fy;
                 float raw = EvaluateRawForJob(rawNodeBase[index], u, v,
-                    outputSpanRaw, mask, maskWidth, maskHeight);
+                    outputSpanRaw, mask, maskWidth, maskHeight, worldWidth, worldHeight);
                 nodeDistance[index] = raw < waterThresholdRaw ? maxNodeDistance : 0f;
             }
         }
 
         /// <summary>Chamfer distance + depth conversion for the node grid.</summary>
+        [BurstCompile]
         public struct WodNodeFinishJob : IJob
         {
             public const int NodeRadius = 32;
@@ -572,6 +581,8 @@ namespace DaggerfallWorkshop
             public float terrainScale;
             public float tileWorldSize;
             public float baseScaledOceanElevation;
+            public float userMaxDepth;
+            public float maxDepthMeters;
 
             public void Execute()
             {
@@ -627,9 +638,9 @@ namespace DaggerfallWorkshop
                         float shore = Mathf.Max(nodeDistance[i], nodeCoarseDistance[i]);
                         float depth = ProjectNBathymetry.SampleDepthMeters(
                             nodeX * tileWorldSize, nodeSouthY * tileWorldSize,
-                            nodeClimateBaseDepth[i], shore);
+                            nodeClimateBaseDepth[i], shore, userMaxDepth);
                         depth = Mathf.Clamp(depth, ProjectNBathymetry.ShoreStartDepth,
-                            ProjectNBathymetry.MaxDepthMeters);
+                            maxDepthMeters);
                         nodeScaled[i] = baseScaledOceanElevation - depth / terrainScale;
                     }
                 }
@@ -869,7 +880,7 @@ namespace DaggerfallWorkshop
             return Saturate(sum * 0.5f + 0.5f) * (p.maxHeight / NewHeight);
         }
 
-        private static Color ColorPerlin(PerlinParams p)
+        private static Vector4 ColorPerlin(PerlinParams p)
         {
             float r = 0f, g = 0f, b = 0f, a = 0f;
             Vector2 offR = p.offset;
@@ -895,7 +906,7 @@ namespace DaggerfallWorkshop
 
             float pf = Saturate(p.maxHeight / NewHeight);
             float power = Mathf.Lerp(1f, 5f, pf);
-            return new Color(Mathf.Pow(r, power), Mathf.Pow(g, power),
+            return new Vector4(Mathf.Pow(r, power), Mathf.Pow(g, power),
                 Mathf.Pow(b, power), Mathf.Pow(a, power));
         }
 

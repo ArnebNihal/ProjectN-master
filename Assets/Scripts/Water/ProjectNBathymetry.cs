@@ -158,7 +158,20 @@ namespace DaggerfallWorkshop
             float climateBaseDepth,
             float distanceToCoastMeters)
         {
-            float userMax = ResolveUserMaxDepth();
+            return SampleDepthMeters(worldX, worldZ, climateBaseDepth,
+                distanceToCoastMeters, ResolveUserMaxDepth());
+        }
+
+        // Job-safe overload: callers pass the resolved maximum depth instead of
+        // reading the mutable static setting (which Burst cannot access).
+        internal static float SampleDepthMeters(
+            float worldX,
+            float worldZ,
+            float climateBaseDepth,
+            float distanceToCoastMeters,
+            float userMaxDepth)
+        {
+            float userMax = Mathf.Clamp(userMaxDepth, 1f, MaxAbsoluteDepth);
             float minimumDepth = ComputeMinimumNavigableDepth(distanceToCoastMeters, userMax);
             float scale = userMax / 200f;
             float deepOcean = ComputeDeepOcean01(distanceToCoastMeters);

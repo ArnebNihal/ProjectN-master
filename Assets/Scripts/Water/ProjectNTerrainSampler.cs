@@ -365,8 +365,6 @@ namespace DaggerfallWorkshop
             int mapY = mapPixel.mapPixelY;
             int halo = ShoreHalo;
             int padDim = hDim + halo * 2;
-            int nodeDim = ProjectNWodTerrain.WodNodeFinishJob.NodeDim;
-            int nodeRadius = ProjectNWodTerrain.WodNodeFinishJob.NodeRadius;
             if (mapPixel.nativeArrayList == null)
                 mapPixel.nativeArrayList = new List<IDisposable>();
 
@@ -374,6 +372,8 @@ namespace DaggerfallWorkshop
             float outputSpanRaw = ProjectNWodTerrain.OutputSpanRaw(terrainScale);
             float waterThresholdRaw = BaseScaledOceanElevation + CoastalWaterMarginMeters / terrainScale;
             float tileWorldSize = MapsFile.WorldMapTerrainDim * MeshReader.GlobalScale;
+            float worldWidth = MapsFile.WorldWidth;
+            float worldHeight = MapsFile.WorldHeight;
             SourceCache source = new SourceCache(mapX, mapY);
 
             Stopwatch gatherTimer = Stopwatch.StartNew();
@@ -390,6 +390,120 @@ namespace DaggerfallWorkshop
                     rawPad[py * padDim + px] = source.EvaluateBaseRawHeight(fx, fy, sx, sy);
                 }
             });
+            gatherTimer.Stop();
+
+            NativeArray<byte> rawWaterMask = new NativeArray<byte>(padDim * padDim, Allocator.Persistent, NativeArrayOptions.ClearMemory);
+            NativeArray<int> waterFlag = new NativeArray<int>(1, Allocator.Persistent, NativeArrayOptions.ClearMemory);
+            mapPixel.nativeArrayList.Add(rawWaterMask);
+            mapPixel.nativeArrayList.Add(waterFlag);
+
+            ProjectNWodTerrain.WodTileJob tileJob = new ProjectNWodTerrain.WodTileJob
+            {
+                rawBasePad = rawPad,
+                mask = ProjectNWodTerrain.BiomeMaskNative,
+                heightmapData = mapPixel.heightmapData,
+                rawWaterMask = rawWaterMask,
+                maskWidth = ProjectNWodTerrain.MaskWidth,
+                maskHeight = ProjectNWodTerrain.MaskHeight,
+                mapX = mapX,
+                mapY = mapY,
+                hDim = hDim,
+                halo = halo,
+                padDim = padDim,
+                outputSpanRaw = outputSpanRaw,
+                waterThresholdRaw = waterThresholdRaw,
+                verticalRebase = VerticalRebase,
+                maxTerrainHeight = MaxTerrainHeight,
+                worldWidth = worldWidth,
+                worldHeight = worldHeight,
+            };
+            JobHandle tileHandle = tileJob.Schedule(hDim * hDim, 64);
+
+            mapPixel.oceanRawPadNative = rawPad;
+            mapPixel.oceanRawWaterMaskNative = rawWaterMask;
+            mapPixel.oceanAnyWaterNative = waterFlag;
+            mapPixel.oceanWodMaskNative = ProjectNWodTerrain.BiomeMaskNative;
+            mapPixel.oceanWodMaskWidth = ProjectNWodTerrain.MaskWidth;
+            mapPixel.oceanWodMaskHeight = ProjectNWodTerrain.MaskHeight;
+            mapPixel.oceanTerrainScale = terrainScale;
+            mapPixel.oceanMaxTerrainHeight = MaxTerrainHeight;
+            mapPixel.oceanVerticalRebase = VerticalRebase;
+            mapPixel.hasOceanBathymetry = false;
+            mapPixel.hasDeferredWodOcean = false;
+            mapPixel.oceanAuxJobHandle = default(JobHandle);
+
+            if (ApplyBathymetry)
+            {
+                // Location averaging and fog checks run before the coast
+                // continuation; keep the same ocean metadata the old single
+                // phase set for every WOD tile.
+                mapPixel.hasOceanBathymetry = true;
+                mapPixel.oceanWaterThreshold = (waterThresholdRaw + VerticalRebase) / MaxTerrainHeight;
+                mapPixel.oceanShoreLandMaxHeight = (BaseScaledOceanElevation +
+                    WodShoreLandMaxHeightMeters / terrainScale + VerticalRebase) / MaxTerrainHeight;
+                mapPixel.oceanShoreWaterRampMeters = WodShoreWaterRampMeters;
+                mapPixel.oceanShoreLandRampMeters = WodShoreLandRampMeters;
+                mapPixel.oceanContinuousShoreRamp = true;
+            }
+
+            JobHandle resultHandle = tileHandle;
+            if (ApplyBathymetry)
+            {
+                ProjectNWodTerrain.WodCoastFlagJob flagJob = new ProjectNWodTerrain.WodCoastFlagJob
+                {
+                    rawWaterMask = rawWaterMask,
+                    waterFlag = waterFlag,
+                    hDim = hDim,
+                    halo = halo,
+                    padDim = padDim,
+                };
+                resultHandle = flagJob.Schedule(tileHandle);
+                mapPixel.hasPendingWodCoastPhase = true;
+            }
+            else
+            {
+                mapPixel.hasPendingWodCoastPhase = false;
+            }
+
+            int wodTileNumber = Interlocked.Increment(ref wodTileLogCounter);
+            if (wodTileNumber <= 5 || wodTileNumber % 25 == 0)
+            {
+                Debug.Log("[ProjectN WOD] tile " + mapX + "," + mapY +
+                          " queued gather=" + gatherTimer.ElapsedMilliseconds + " ms (async) tile#=" + wodTileNumber + ".");
+            }
+            return resultHandle;
+        }
+
+        /// <summary>
+        /// Phase two for coastal WOD tiles: the phase-one handle has completed
+        /// and waterFlag[0] != 0, so gather the 65x65 node raw-base window and
+        /// schedule halo/node evaluation plus the deferred ocean fields.
+        /// Inland tiles never call this and skip these gathers/allocations.
+        /// </summary>
+        public static JobHandle ScheduleWodCoastContinuationJobs(ref MapPixelData mapPixel, JobHandle dependencies)
+        {
+            int hDim = DaggerfallUnity.Instance.TerrainSampler.HeightmapDimension;
+            int mapX = mapPixel.mapPixelX;
+            int mapY = mapPixel.mapPixelY;
+            int halo = ShoreHalo;
+            int padDim = hDim + halo * 2;
+            int nodeDim = ProjectNWodTerrain.WodNodeFinishJob.NodeDim;
+            int nodeRadius = ProjectNWodTerrain.WodNodeFinishJob.NodeRadius;
+            if (mapPixel.nativeArrayList == null)
+                mapPixel.nativeArrayList = new List<IDisposable>();
+
+            float terrainScale = Mathf.Max(0.01f, mapPixel.oceanTerrainScale);
+            float outputSpanRaw = ProjectNWodTerrain.OutputSpanRaw(terrainScale);
+            float waterThresholdRaw = BaseScaledOceanElevation + CoastalWaterMarginMeters / terrainScale;
+            float tileWorldSize = MapsFile.WorldMapTerrainDim * MeshReader.GlobalScale;
+            float worldWidth = MapsFile.WorldWidth;
+            float worldHeight = MapsFile.WorldHeight;
+            float userMaxDepth = ProjectNBathymetry.MaxDepthMeters;
+            float maxTerrainHeight = mapPixel.oceanMaxTerrainHeight;
+            NativeArray<byte> wodMask = mapPixel.oceanWodMaskNative;
+            int wodMaskWidth = mapPixel.oceanWodMaskWidth;
+            int wodMaskHeight = mapPixel.oceanWodMaskHeight;
+            SourceCache source = new SourceCache(mapX, mapY);
 
             NativeArray<float> rawNode = new NativeArray<float>(nodeDim * nodeDim, Allocator.Persistent);
             mapPixel.nativeArrayList.Add(rawNode);
@@ -427,27 +541,27 @@ namespace DaggerfallWorkshop
             }
             mapPixel.nativeArrayList.Add(nodeClimateDepth);
             mapPixel.nativeArrayList.Add(nodeCoarseDistance);
-            gatherTimer.Stop();
 
-            NativeArray<byte> rawWaterMask = new NativeArray<byte>(padDim * padDim, Allocator.Persistent, NativeArrayOptions.ClearMemory);
             NativeArray<byte> haloWater = new NativeArray<byte>(padDim * padDim, Allocator.Persistent, NativeArrayOptions.ClearMemory);
             NativeArray<float> nodeScaled = new NativeArray<float>(nodeDim * nodeDim, Allocator.Persistent);
-            NativeArray<int> waterFlag = new NativeArray<int>(1, Allocator.Persistent, NativeArrayOptions.ClearMemory);
             NativeArray<float> nodeDistance = new NativeArray<float>(nodeDim * nodeDim, Allocator.Persistent);
-            mapPixel.nativeArrayList.Add(rawWaterMask);
             mapPixel.nativeArrayList.Add(haloWater);
             mapPixel.nativeArrayList.Add(nodeScaled);
-            mapPixel.nativeArrayList.Add(waterFlag);
             mapPixel.nativeArrayList.Add(nodeDistance);
 
-            ProjectNWodTerrain.WodTileJob tileJob = new ProjectNWodTerrain.WodTileJob
+            NativeArray<float> rawPad = mapPixel.oceanRawPadNative;
+            NativeArray<byte> rawWaterMask = mapPixel.oceanRawWaterMaskNative;
+            NativeArray<int> waterFlag = mapPixel.oceanAnyWaterNative;
+
+            ProjectNWodTerrain.WodHaloJob haloJob = new ProjectNWodTerrain.WodHaloJob
             {
                 rawBasePad = rawPad,
-                mask = ProjectNWodTerrain.BiomeMaskNative,
-                heightmapData = mapPixel.heightmapData,
+                mask = wodMask,
+                waterFlag = waterFlag,
+                haloWater = haloWater,
                 rawWaterMask = rawWaterMask,
-                maskWidth = ProjectNWodTerrain.MaskWidth,
-                maskHeight = ProjectNWodTerrain.MaskHeight,
+                maskWidth = wodMaskWidth,
+                maskHeight = wodMaskHeight,
                 mapX = mapX,
                 mapY = mapY,
                 hDim = hDim,
@@ -455,105 +569,62 @@ namespace DaggerfallWorkshop
                 padDim = padDim,
                 outputSpanRaw = outputSpanRaw,
                 waterThresholdRaw = waterThresholdRaw,
-                verticalRebase = VerticalRebase,
-                maxTerrainHeight = MaxTerrainHeight,
+                worldWidth = worldWidth,
+                worldHeight = worldHeight,
             };
-            JobHandle tileHandle = tileJob.Schedule(hDim * hDim, 64);
+            JobHandle haloHandle = haloJob.Schedule(padDim * padDim, 128, dependencies);
 
-            if (ApplyBathymetry)
+            ProjectNWodTerrain.WodNodeEvalJob nodeEvalJob = new ProjectNWodTerrain.WodNodeEvalJob
             {
-                ProjectNWodTerrain.WodCoastFlagJob flagJob = new ProjectNWodTerrain.WodCoastFlagJob
-                {
-                    rawWaterMask = rawWaterMask,
-                    waterFlag = waterFlag,
-                    hDim = hDim,
-                    halo = halo,
-                    padDim = padDim,
-                };
-                JobHandle flagHandle = flagJob.Schedule(tileHandle);
+                rawNodeBase = rawNode,
+                mask = wodMask,
+                waterFlag = waterFlag,
+                nodeDistance = nodeDistance,
+                maskWidth = wodMaskWidth,
+                maskHeight = wodMaskHeight,
+                mapX = mapX,
+                mapY = mapY,
+                outputSpanRaw = outputSpanRaw,
+                waterThresholdRaw = waterThresholdRaw,
+                maxNodeDistance = nodeRadius * tileWorldSize,
+                worldWidth = worldWidth,
+                worldHeight = worldHeight,
+            };
+            JobHandle nodeEvalHandle = nodeEvalJob.Schedule(nodeDim * nodeDim, 64, dependencies);
 
-                ProjectNWodTerrain.WodHaloJob haloJob = new ProjectNWodTerrain.WodHaloJob
-                {
-                    rawBasePad = rawPad,
-                    mask = ProjectNWodTerrain.BiomeMaskNative,
-                    waterFlag = waterFlag,
-                    haloWater = haloWater,
-                    rawWaterMask = rawWaterMask,
-                    maskWidth = ProjectNWodTerrain.MaskWidth,
-                    maskHeight = ProjectNWodTerrain.MaskHeight,
-                    mapX = mapX,
-                    mapY = mapY,
-                    hDim = hDim,
-                    halo = halo,
-                    padDim = padDim,
-                    outputSpanRaw = outputSpanRaw,
-                    waterThresholdRaw = waterThresholdRaw,
-                };
-                JobHandle haloHandle = haloJob.Schedule(padDim * padDim, 128, flagHandle);
-
-                ProjectNWodTerrain.WodNodeEvalJob nodeEvalJob = new ProjectNWodTerrain.WodNodeEvalJob
-                {
-                    rawNodeBase = rawNode,
-                    mask = ProjectNWodTerrain.BiomeMaskNative,
-                    waterFlag = waterFlag,
-                    nodeDistance = nodeDistance,
-                    maskWidth = ProjectNWodTerrain.MaskWidth,
-                    maskHeight = ProjectNWodTerrain.MaskHeight,
-                    mapX = mapX,
-                    mapY = mapY,
-                    outputSpanRaw = outputSpanRaw,
-                    waterThresholdRaw = waterThresholdRaw,
-                    maxNodeDistance = nodeRadius * tileWorldSize,
-                };
-                JobHandle nodeEvalHandle = nodeEvalJob.Schedule(nodeDim * nodeDim, 64, flagHandle);
-
-                ProjectNWodTerrain.WodNodeFinishJob nodeFinishJob = new ProjectNWodTerrain.WodNodeFinishJob
-                {
-                    nodeClimateBaseDepth = nodeClimateDepth,
-                    nodeCoarseDistance = nodeCoarseDistance,
-                    waterFlag = waterFlag,
-                    nodeDistance = nodeDistance,
-                    nodeScaled = nodeScaled,
-                    mapX = mapX,
-                    mapY = mapY,
-                    terrainScale = terrainScale,
-                    tileWorldSize = tileWorldSize,
-                    baseScaledOceanElevation = BaseScaledOceanElevation,
-                };
-                JobHandle nodeFinishHandle = nodeFinishJob.Schedule(nodeEvalHandle);
-                JobHandle auxHandle = JobHandle.CombineDependencies(haloHandle, nodeFinishHandle);
-
-                mapPixel.hasOceanBathymetry = true;
-                mapPixel.hasDeferredWodOcean = true;
-                mapPixel.oceanAuxJobHandle = auxHandle;
-                mapPixel.oceanNodeScaledNative = nodeScaled;
-                mapPixel.oceanHaloWaterNative = haloWater;
-                mapPixel.oceanRawWaterMaskNative = rawWaterMask;
-                mapPixel.oceanAnyWaterNative = waterFlag;
-                mapPixel.oceanWaterThreshold = (waterThresholdRaw + VerticalRebase) / MaxTerrainHeight;
-                mapPixel.oceanShoreLandMaxHeight = (BaseScaledOceanElevation +
-                    WodShoreLandMaxHeightMeters / terrainScale + VerticalRebase) / MaxTerrainHeight;
-                mapPixel.oceanTerrainScale = terrainScale;
-                mapPixel.oceanMaxTerrainHeight = MaxTerrainHeight;
-                mapPixel.oceanVerticalRebase = VerticalRebase;
-                mapPixel.oceanShoreWaterRampMeters = WodShoreWaterRampMeters;
-                mapPixel.oceanShoreLandRampMeters = WodShoreLandRampMeters;
-                mapPixel.oceanContinuousShoreRamp = true;
-            }
-            else
+            ProjectNWodTerrain.WodNodeFinishJob nodeFinishJob = new ProjectNWodTerrain.WodNodeFinishJob
             {
-                mapPixel.hasOceanBathymetry = false;
-                mapPixel.hasDeferredWodOcean = false;
-                mapPixel.oceanAuxJobHandle = default(JobHandle);
-            }
+                nodeClimateBaseDepth = nodeClimateDepth,
+                nodeCoarseDistance = nodeCoarseDistance,
+                waterFlag = waterFlag,
+                nodeDistance = nodeDistance,
+                nodeScaled = nodeScaled,
+                mapX = mapX,
+                mapY = mapY,
+                terrainScale = terrainScale,
+                tileWorldSize = tileWorldSize,
+                baseScaledOceanElevation = BaseScaledOceanElevation,
+                userMaxDepth = userMaxDepth,
+                maxDepthMeters = userMaxDepth,
+            };
+            JobHandle nodeFinishHandle = nodeFinishJob.Schedule(nodeEvalHandle);
+            JobHandle auxHandle = JobHandle.CombineDependencies(haloHandle, nodeFinishHandle);
 
-            int wodTileNumber = Interlocked.Increment(ref wodTileLogCounter);
-            if (wodTileNumber <= 5 || wodTileNumber % 25 == 0)
-            {
-                Debug.Log("[ProjectN WOD] tile " + mapX + "," + mapY +
-                          " queued gather=" + gatherTimer.ElapsedMilliseconds + " ms (async) tile#=" + wodTileNumber + ".");
-            }
-            return tileHandle;
+            mapPixel.hasOceanBathymetry = true;
+            mapPixel.hasDeferredWodOcean = true;
+            mapPixel.oceanAuxJobHandle = auxHandle;
+            mapPixel.oceanNodeScaledNative = nodeScaled;
+            mapPixel.oceanHaloWaterNative = haloWater;
+            mapPixel.oceanWaterThreshold = (waterThresholdRaw + VerticalRebase) / maxTerrainHeight;
+            mapPixel.oceanShoreLandMaxHeight = (BaseScaledOceanElevation +
+                WodShoreLandMaxHeightMeters / terrainScale + VerticalRebase) / maxTerrainHeight;
+            mapPixel.oceanTerrainScale = terrainScale;
+            mapPixel.oceanMaxTerrainHeight = maxTerrainHeight;
+            mapPixel.oceanVerticalRebase = VerticalRebase;
+            mapPixel.oceanShoreWaterRampMeters = WodShoreWaterRampMeters;
+            mapPixel.oceanShoreLandRampMeters = WodShoreLandRampMeters;
+            mapPixel.oceanContinuousShoreRamp = true;
+            return auxHandle;
         }
 
         /// <summary>
@@ -732,7 +803,10 @@ namespace DaggerfallWorkshop
                         if (distCells < 1e8f)
                         {
                             float shoreMeters = ShoreMetersFromBoundary(distCells, cellSpacing);
-                            float ramp = SmootherStep01(shoreMeters / Mathf.Max(0.01f, nearShoreWaterRampMeters));
+                            // Linear ramp: smoothstep-style easing has zero slope at
+                            // the boundary, which clamps the first sample into a flat
+                            // shelf just below the waterline.
+                            float ramp = Mathf.Clamp01(shoreMeters / Mathf.Max(0.01f, nearShoreWaterRampMeters));
                             nodeValue = Mathf.Lerp(shoreWaterScaled, nodeValue, ramp);
                         }
                         heightmapData[idx] = Mathf.Clamp01((nodeValue + verticalRebase) / maxTerrainHeight);
@@ -764,7 +838,7 @@ namespace DaggerfallWorkshop
                         if (distCells >= 1e8f)
                             continue;
                         float shoreMeters = ShoreMetersFromBoundary(distCells, cellSpacing);
-                        float ramp = SmootherStep01(shoreMeters / Mathf.Max(0.01f, nearShoreLandRampMeters));
+                        float ramp = Mathf.Clamp01(shoreMeters / Mathf.Max(0.01f, nearShoreLandRampMeters));
                         if (ramp < 1f)
                             heightmapData[idx] = Mathf.Lerp(shoreLandHeight, height, ramp);
                     }
@@ -837,12 +911,6 @@ namespace DaggerfallWorkshop
                 // its original (distCells - 1) formula.
                 float cells = distCells - (continuousShoreRamp ? 0.5f : 1f);
                 return Mathf.Max(0f, cells * cellSpacing);
-            }
-
-            static float SmootherStep01(float value)
-            {
-                float t = Mathf.Clamp01(value);
-                return t * t * t * (t * (t * 6f - 15f) + 10f);
             }
         }
 

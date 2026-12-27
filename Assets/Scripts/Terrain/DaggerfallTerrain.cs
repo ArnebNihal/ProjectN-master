@@ -87,6 +87,11 @@ namespace DaggerfallWorkshop
         [NonSerialized]
         public JobHandle ActiveUpdateJobHandle;
 
+        [NonSerialized]
+        bool awaitingWodContinuation;
+
+        public bool HasPendingUpdateContinuation { get { return awaitingWodContinuation; } }
+
         // Dispose any native memory if class is destroyed.
         ~DaggerfallTerrain()
         {
@@ -113,6 +118,7 @@ namespace DaggerfallWorkshop
                 // A failed job must not leave streaming wedged or leak native buffers.
             }
             ActiveUpdateJobHandle = default(JobHandle);
+            awaitingWodContinuation = false;
             DisposeNativeMemory();
         }
 
@@ -228,6 +234,18 @@ namespace DaggerfallWorkshop
             // Blend the edge of this tile toward any adjacent flattened location.
             JobHandle neighbourBlendJobHandle = TerrainHelper.ScheduleBlendNeighbourLocationTerrainJob(ref MapData, blendLocationTerrainJobHandle);
 
+            // WOD phase 1 only knows whether the tile is coastal after the tile
+            // and coast-flag jobs complete. Defer coast node gather/allocations
+            // and texturing until ResumeMapPixelDataUpdate so inland tiles skip
+            // the 65x65 node work entirely.
+            if (MapData.hasPendingWodCoastPhase)
+            {
+                awaitingWodContinuation = true;
+                JobHandle.ScheduleBatchedJobs();
+                return neighbourBlendJobHandle;
+            }
+            awaitingWodContinuation = false;
+
             // Classify water and carve ocean bathymetry after location shaping.
             JobHandle oceanBathymetryJobHandle = ProjectNTerrainSampler.ScheduleApplyBathymetryJob(ref MapData, neighbourBlendJobHandle);
 
@@ -248,6 +266,41 @@ namespace DaggerfallWorkshop
             JobHandle updateTileMapJobHandle = TerrainHelper.ScheduleUpdateTileMapDataJob(ref MapData, assignTilesJobHandle);
             JobHandle.ScheduleBatchedJobs();
             
+            return updateTileMapJobHandle;
+        }
+
+        /// <summary>
+        /// Resumes a WOD terrain update after the phase-one job chain completes.
+        /// Coastal tiles gather/schedule the coast node chain; inland tiles skip
+        /// it. Both then schedule texturing and tilemap data.
+        /// </summary>
+        public JobHandle ResumeMapPixelDataUpdate(ITerrainTexturing terrainTexturing, JobHandle baseHandle)
+        {
+            if (!awaitingWodContinuation)
+                return baseHandle;
+
+            awaitingWodContinuation = false;
+            baseHandle.Complete();
+            MapData.hasPendingWodCoastPhase = false;
+
+            bool coastal = MapData.oceanAnyWaterNative.IsCreated &&
+                           MapData.oceanAnyWaterNative[0] != 0;
+            JobHandle oceanDependencies = baseHandle;
+            if (coastal)
+            {
+                JobHandle auxHandle = ProjectNTerrainSampler.ScheduleWodCoastContinuationJobs(ref MapData, baseHandle);
+                ActiveUpdateJobHandle = auxHandle;
+                oceanDependencies = ProjectNTerrainSampler.ScheduleApplyBathymetryJob(ref MapData, baseHandle);
+                ActiveUpdateJobHandle = oceanDependencies;
+            }
+
+            JobHandle assignTilesJobHandle = terrainTexturing == null
+                ? oceanDependencies
+                : terrainTexturing.ScheduleAssignTilesJob(dfUnity.TerrainSampler, ref MapData, oceanDependencies);
+            ActiveUpdateJobHandle = assignTilesJobHandle;
+            JobHandle updateTileMapJobHandle = TerrainHelper.ScheduleUpdateTileMapDataJob(ref MapData, assignTilesJobHandle);
+            ActiveUpdateJobHandle = updateTileMapJobHandle;
+            JobHandle.ScheduleBatchedJobs();
             return updateTileMapJobHandle;
         }
 
@@ -336,11 +389,16 @@ namespace DaggerfallWorkshop
             MapData.oceanContinuousShoreRamp = false;
             MapData.hasOceanBathymetry = false;
             MapData.hasDeferredWodOcean = false;
+            MapData.hasPendingWodCoastPhase = false;
             MapData.oceanAuxJobHandle = default(JobHandle);
             MapData.oceanNodeScaledNative = default(NativeArray<float>);
             MapData.oceanHaloWaterNative = default(NativeArray<byte>);
             MapData.oceanRawWaterMaskNative = default(NativeArray<byte>);
             MapData.oceanAnyWaterNative = default(NativeArray<int>);
+            MapData.oceanRawPadNative = default(NativeArray<float>);
+            MapData.oceanWodMaskNative = default(NativeArray<byte>);
+            MapData.oceanWodMaskWidth = 0;
+            MapData.oceanWodMaskHeight = 0;
         }
 
         /// <summary>

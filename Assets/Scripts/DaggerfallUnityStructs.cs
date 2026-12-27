@@ -444,6 +444,16 @@ namespace DaggerfallWorkshop
         public NativeArray<byte> oceanRawWaterMaskNative;
         [HideInInspector, NonSerialized]
         public NativeArray<int> oceanAnyWaterNative;
+        [HideInInspector, NonSerialized]
+        public NativeArray<float> oceanRawPadNative;
+        [HideInInspector, NonSerialized]
+        public NativeArray<byte> oceanWodMaskNative;
+        [HideInInspector, NonSerialized]
+        public int oceanWodMaskWidth;
+        [HideInInspector, NonSerialized]
+        public int oceanWodMaskHeight;
+        [HideInInspector, NonSerialized]
+        public bool hasPendingWodCoastPhase;
     }
 
     /// <summary>
