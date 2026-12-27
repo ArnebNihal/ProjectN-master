@@ -408,6 +408,8 @@ namespace DaggerfallWorkshop
         [HideInInspector, NonSerialized]
         public byte[] oceanHaloWater;               // Original raw water mask for the padded tile halo.
         [HideInInspector, NonSerialized]
+        public byte[] oceanRawWaterMask;            // WOD raw coast mask (tile + halo) used for consistent shore distance.
+        [HideInInspector, NonSerialized]
         public float oceanWaterThreshold;
         [HideInInspector, NonSerialized]
         public float oceanShoreLandMaxHeight;
@@ -417,6 +419,10 @@ namespace DaggerfallWorkshop
         public float oceanMaxTerrainHeight;
         [HideInInspector, NonSerialized]
         public float oceanVerticalRebase;
+        [HideInInspector, NonSerialized]
+        public float oceanShoreWaterRampMeters;
+        [HideInInspector, NonSerialized]
+        public float oceanShoreLandRampMeters;
         [HideInInspector, NonSerialized]
         public bool hasOceanBathymetry;
     }

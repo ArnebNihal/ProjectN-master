@@ -286,11 +286,14 @@ namespace DaggerfallWorkshop
                 MapData.tileMap.Dispose();
             MapData.oceanNodeScaled = null;
             MapData.oceanHaloWater = null;
+            MapData.oceanRawWaterMask = null;
             MapData.oceanWaterThreshold = 0f;
             MapData.oceanShoreLandMaxHeight = 0f;
             MapData.oceanTerrainScale = 0f;
             MapData.oceanMaxTerrainHeight = 0f;
             MapData.oceanVerticalRebase = 0f;
+            MapData.oceanShoreWaterRampMeters = 0f;
+            MapData.oceanShoreLandRampMeters = 0f;
             MapData.hasOceanBathymetry = false;
         }
 

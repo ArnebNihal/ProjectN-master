@@ -14,6 +14,8 @@ using System;
 using System.Collections;
 using System.Linq;
 using System.IO;
+using System.Globalization;
+using System.Text;
 using DaggerfallConnect;
 using DaggerfallConnect.Utility;
 using DaggerfallConnect.Arena2;
@@ -3533,6 +3535,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     ConsoleCommandsDatabase.RegisterCommand(RevealLocation.name, RevealLocation.description, RevealLocation.usage, RevealLocation.Execute);
                     ConsoleCommandsDatabase.RegisterCommand(WaterStatus.name, WaterStatus.description, WaterStatus.usage, WaterStatus.Execute);
                     ConsoleCommandsDatabase.RegisterCommand(WaterEdge.name, WaterEdge.description, WaterEdge.usage, WaterEdge.Execute);
+                    ConsoleCommandsDatabase.RegisterCommand(TileEdges.name, TileEdges.description, TileEdges.usage, TileEdges.Execute);
                 }
                 catch (System.Exception ex)
                 {
@@ -3586,6 +3589,146 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     col = Mathf.Clamp(col, 0, cols - 1);
                     return terrain.transform.position.y +
                            df.MapData.heightmapSamples[row, col] * terrain.terrainData.size.y;
+                }
+            }
+
+            private static class TileEdges
+            {
+                public static readonly string name = "tile_edges";
+                public static readonly string description = "Exports all four tile edges and bordering neighbor edge points to CSV";
+                public static readonly string usage = "tile_edges <x> <y>";
+
+                public static string Execute(params string[] args)
+                {
+                    if (args == null || args.Length < 2)
+                        return HelpCommand.Execute(TileEdges.name);
+                    int x, y;
+                    if (!int.TryParse(args[0], out x) || !int.TryParse(args[1], out y))
+                        return "usage: " + usage;
+
+                    DaggerfallTerrain targetDf;
+                    Terrain targetTerrain;
+                    if (!ProjectNWaterWorld.TryGetTerrainByPixel(x, y, out targetDf, out targetTerrain))
+                        return "tile_edges: terrain " + x + "," + y + " is not loaded";
+
+                    string[] sides = { "south", "east", "north", "west" };
+                    int[] neighborDx = { 0, 1, 0, -1 };
+                    int[] neighborDy = { 1, 0, -1, 0 };
+                    string[] neighborSides = { "north", "west", "south", "east" };
+
+                    int rows = targetDf.MapData.heightmapSamples.GetLength(0);
+                    int cols = targetDf.MapData.heightmapSamples.GetLength(1);
+                    int maxPoints = Math.Max(rows, cols);
+                    StringBuilder csv = new StringBuilder();
+                    StringBuilder missing = new StringBuilder();
+                    csv.AppendLine("side,index,tile_x,tile_y,map_pixel_x,map_pixel_y,local_x,local_z,height_in_tile,world_x,world_y,world_z,neighbor_tile_x,neighbor_tile_y,neighbor_side,neighbor_index,neighbor_world_x,neighbor_world_y,neighbor_world_z,delta_x,delta_y,delta_z");
+
+                    int pointCount = 0;
+                    for (int s = 0; s < sides.Length; s++)
+                    {
+                        int nx = x + neighborDx[s];
+                        int ny = y + neighborDy[s];
+                        DaggerfallTerrain neighborDf;
+                        Terrain neighborTerrain;
+                        bool hasNeighbor = ProjectNWaterWorld.TryGetTerrainByPixel(nx, ny, out neighborDf, out neighborTerrain);
+                        if (!hasNeighbor)
+                            missing.Append((missing.Length > 0 ? ", " : "") + nx + "," + ny);
+
+                        int sidePoints = (s == 0 || s == 2) ? cols : rows;
+                        for (int i = 0; i < sidePoints; i++)
+                        {
+                            int row, col;
+                            GetSideSample(s, i, rows, cols, out row, out col);
+
+                            Vector3 world;
+                            float localX, localZ, heightInTile;
+                            GetPoint(targetDf, targetTerrain, row, col, out world, out localX, out localZ, out heightInTile);
+
+                            float fx = cols > 1 ? col / (float)(cols - 1) : 0f;
+                            float fy = rows > 1 ? row / (float)(rows - 1) : 0f;
+                            double mapPixelX = (x - 1) + fx;
+                            double mapPixelY = y - fy;
+
+                            string line = sides[s] + "," + i + "," + x + "," + y + "," +
+                                mapPixelX.ToString("F6", CultureInfo.InvariantCulture) + "," +
+                                mapPixelY.ToString("F6", CultureInfo.InvariantCulture) + "," +
+                                localX.ToString("F4", CultureInfo.InvariantCulture) + "," +
+                                localZ.ToString("F4", CultureInfo.InvariantCulture) + "," +
+                                heightInTile.ToString("F4", CultureInfo.InvariantCulture) + "," +
+                                world.x.ToString("F4", CultureInfo.InvariantCulture) + "," +
+                                world.y.ToString("F4", CultureInfo.InvariantCulture) + "," +
+                                world.z.ToString("F4", CultureInfo.InvariantCulture);
+
+                            if (hasNeighbor)
+                            {
+                                int nRows = neighborDf.MapData.heightmapSamples.GetLength(0);
+                                int nCols = neighborDf.MapData.heightmapSamples.GetLength(1);
+                                int nRow, nCol;
+                                GetSideSample((s + 2) % 4, i, nRows, nCols, out nRow, out nCol);
+                                Vector3 nWorld;
+                                float nLocalX, nLocalZ, nHeight;
+                                GetPoint(neighborDf, neighborTerrain, nRow, nCol, out nWorld, out nLocalX, out nLocalZ, out nHeight);
+                                Vector3 delta = nWorld - world;
+                                line += "," + nx + "," + ny + "," + neighborSides[s] + "," + i + "," +
+                                    nWorld.x.ToString("F4", CultureInfo.InvariantCulture) + "," +
+                                    nWorld.y.ToString("F4", CultureInfo.InvariantCulture) + "," +
+                                    nWorld.z.ToString("F4", CultureInfo.InvariantCulture) + "," +
+                                    delta.x.ToString("F5", CultureInfo.InvariantCulture) + "," +
+                                    delta.y.ToString("F5", CultureInfo.InvariantCulture) + "," +
+                                    delta.z.ToString("F5", CultureInfo.InvariantCulture);
+                            }
+                            else
+                            {
+                                line += "," + nx + "," + ny + "," + neighborSides[s] + "," + i + ",,,,,,";
+                            }
+
+                            csv.AppendLine(line);
+                            pointCount++;
+                        }
+                    }
+
+                    string path;
+                    try
+                    {
+                        path = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "tile_edges_" + x + "_" + y + ".csv"));
+                        File.WriteAllText(path, csv.ToString());
+                    }
+                    catch (Exception ex)
+                    {
+                        return "tile_edges: write failed: " + ex.Message;
+                    }
+
+                    string msg = "tile_edges: wrote " + pointCount + " points for " + x + "," + y + " to " + path;
+                    if (missing.Length > 0)
+                        msg += " (neighbor terrain not loaded: " + missing + ")";
+                    Debug.Log("[ProjectN WOD] " + msg);
+                    return msg;
+                }
+
+                static void GetSideSample(int side, int index, int rows, int cols, out int row, out int col)
+                {
+                    switch (side)
+                    {
+                        case 0: row = 0; col = index; break;              // south edge, west -> east
+                        case 1: row = index; col = cols - 1; break;        // east edge, south -> north
+                        case 2: row = rows - 1; col = index; break;        // north edge, west -> east
+                        default: row = index; col = 0; break;              // west edge, south -> north
+                    }
+                }
+
+                static void GetPoint(DaggerfallTerrain df, Terrain terrain, int row, int col,
+                    out Vector3 world, out float localX, out float localZ, out float heightInTile)
+                {
+                    int rows = df.MapData.heightmapSamples.GetLength(0);
+                    int cols = df.MapData.heightmapSamples.GetLength(1);
+                    Vector3 size = terrain.terrainData.size;
+                    float fx = cols > 1 ? col / (float)(cols - 1) : 0f;
+                    float fz = rows > 1 ? row / (float)(rows - 1) : 0f;
+                    float normalizedHeight = df.MapData.heightmapSamples[row, col];
+                    heightInTile = normalizedHeight * size.y;
+                    localX = fx * size.x;
+                    localZ = fz * size.z;
+                    world = terrain.transform.TransformPoint(new Vector3(localX, heightInTile, localZ));
                 }
             }
 

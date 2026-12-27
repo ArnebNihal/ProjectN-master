@@ -4,6 +4,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.Threading;
+using Stopwatch = System.Diagnostics.Stopwatch;
+using System.Threading.Tasks;
 using DaggerfallConnect;
 using DaggerfallConnect.Arena2;
 using DaggerfallWorkshop.Game;
@@ -73,10 +76,17 @@ namespace DaggerfallWorkshop
 
         const float DefaultFarDistanceMeters = 26214.4f; // full shelf ramp
         const float ShoreFadeMeters = 64f;
+        // WOD's reconstructed lowlands rise faster right at the waterline than
+        // the original ProjectN heightfield. Give its coast a wider, gentler
+        // bevel so the first few cells do not read as a shelf or lip.
+        const float WodShoreLandMaxHeightMeters = 16f;
+        const float WodShoreWaterRampMeters = 8f;
+        const float WodShoreLandRampMeters = 25.6f;
 
         public override int Version { get { return 2; } }
 
         public bool ApplyBathymetry = true;
+        static int wodTileLogCounter;
 
         public ProjectNTerrainSampler()
         {
@@ -108,16 +118,64 @@ namespace DaggerfallWorkshop
                 CoastalWaterMarginMeters / Mathf.Max(0.01f, terrainScale);
             bool tileHasRawWater = false;
             float[,] samples = new float[hDim, hDim];
-            for (int y = 0; y < hDim; y++)
+            int shorePadDim = hDim + ShoreHalo * 2;
+            byte[] rawWaterMask = (ApplyBathymetry && ProjectNWodTerrain.Enabled)
+                ? new byte[shorePadDim * shorePadDim]
+                : null;
+            if (ProjectNWodTerrain.Enabled)
             {
-                float fy = (float)y / (hDim - 1);
-                for (int x = 0; x < hDim; x++)
+                Stopwatch wodTimer = Stopwatch.StartNew();
+                // WOD's CPU noise stack is independent per sample and dominates
+                // tile generation cost, so fan out rows while keeping the
+                // shared ProjectN source window synchronised in SourceCache.
+                Parallel.For(0, hDim, y =>
                 {
-                    float fx = (float)x / (hDim - 1);
-                    float rawHeight = source.EvaluateRawScaledHeight(fx, fy, x, y);
-                    if (rawHeight < waterThresholdRawForTile)
-                        tileHasRawWater = true;
-                    samples[y, x] = Mathf.Clamp01((rawHeight + VerticalRebase) / MaxTerrainHeight);
+                    float fy = (float)y / (hDim - 1);
+                    for (int x = 0; x < hDim; x++)
+                    {
+                        float fx = (float)x / (hDim - 1);
+                        float rawHeight = source.EvaluateRawScaledHeight(fx, fy, x, y);
+                        if (rawWaterMask != null && rawHeight < waterThresholdRawForTile)
+                            rawWaterMask[(y + ShoreHalo) * shorePadDim + (x + ShoreHalo)] = 1;
+                        samples[y, x] = Mathf.Clamp01((rawHeight + VerticalRebase) / MaxTerrainHeight);
+                    }
+                });
+
+                float waterThresholdNormalized = (waterThresholdRawForTile + VerticalRebase) / MaxTerrainHeight;
+                int waterSamples = 0;
+                for (int y = 0; y < hDim; y++)
+                {
+                    for (int x = 0; x < hDim; x++)
+                    {
+                        if (samples[y, x] < waterThresholdNormalized)
+                            waterSamples++;
+                    }
+                }
+                tileHasRawWater = waterSamples > 0;
+
+                wodTimer.Stop();
+                int wodTileNumber = Interlocked.Increment(ref wodTileLogCounter);
+                if (wodTileNumber <= 5 || wodTileNumber % 25 == 0)
+                {
+                    Debug.Log("[ProjectN WOD] tile " + mapX + "," + mapY +
+                              " base samples in " + wodTimer.ElapsedMilliseconds + " ms" +
+                              " water=" + waterSamples + "/" + (hDim * hDim) +
+                              " tile#=" + wodTileNumber + ".");
+                }
+            }
+            else
+            {
+                for (int y = 0; y < hDim; y++)
+                {
+                    float fy = (float)y / (hDim - 1);
+                    for (int x = 0; x < hDim; x++)
+                    {
+                        float fx = (float)x / (hDim - 1);
+                        float rawHeight = source.EvaluateRawScaledHeight(fx, fy, x, y);
+                        if (rawHeight < waterThresholdRawForTile)
+                            tileHasRawWater = true;
+                        samples[y, x] = Mathf.Clamp01((rawHeight + VerticalRebase) / MaxTerrainHeight);
+                    }
                 }
             }
             mapPixel.heightmapSamples = samples;
@@ -130,53 +188,90 @@ namespace DaggerfallWorkshop
                 float waterThresholdRaw = waterThresholdRawForTile;
                 int padDim = hDim + ShoreHalo * 2;
                 byte[] haloWater = new byte[padDim * padDim];
-                for (int py = 0; py < padDim; py++)
+                if (ProjectNWodTerrain.Enabled)
                 {
-                    int sy = py - ShoreHalo;
-                    if (sy >= 0 && sy < hDim)
+                    Parallel.For(0, padDim, py =>
                     {
-                        for (int px = 0; px < padDim; px++)
-                        {
-                            int sx = px - ShoreHalo;
-                            if (sx >= 0 && sx < hDim)
-                                continue;
-                            float fx = (float)sx / (hDim - 1);
-                            float fy = (float)sy / (hDim - 1);
-                            float h = source.EvaluateRawScaledHeight(fx, fy, sx, sy);
-                            haloWater[py * padDim + px] = (byte)(h < waterThresholdRaw ? 1 : 0);
-                        }
-                    }
-                    else
-                    {
+                        int sy = py - ShoreHalo;
+                        bool insideY = sy >= 0 && sy < hDim;
                         float fy = (float)sy / (hDim - 1);
                         for (int px = 0; px < padDim; px++)
                         {
                             int sx = px - ShoreHalo;
+                            if (insideY && sx >= 0 && sx < hDim)
+                                continue;
                             float fx = (float)sx / (hDim - 1);
                             float h = source.EvaluateRawScaledHeight(fx, fy, sx, sy);
-                            haloWater[py * padDim + px] = (byte)(h < waterThresholdRaw ? 1 : 0);
+                            byte isWater = (byte)(h < waterThresholdRaw ? 1 : 0);
+                            haloWater[py * padDim + px] = isWater;
+                            if (rawWaterMask != null && isWater != 0)
+                                rawWaterMask[py * padDim + px] = 1;
+                        }
+                    });
+                }
+                else
+                {
+                    for (int py = 0; py < padDim; py++)
+                    {
+                        int sy = py - ShoreHalo;
+                        if (sy >= 0 && sy < hDim)
+                        {
+                            for (int px = 0; px < padDim; px++)
+                            {
+                                int sx = px - ShoreHalo;
+                                if (sx >= 0 && sx < hDim)
+                                    continue;
+                                float fx = (float)sx / (hDim - 1);
+                                float fy = (float)sy / (hDim - 1);
+                                float h = source.EvaluateRawScaledHeight(fx, fy, sx, sy);
+                                haloWater[py * padDim + px] = (byte)(h < waterThresholdRaw ? 1 : 0);
+                            }
+                        }
+                        else
+                        {
+                            float fy = (float)sy / (hDim - 1);
+                            for (int px = 0; px < padDim; px++)
+                            {
+                                int sx = px - ShoreHalo;
+                                float fx = (float)sx / (hDim - 1);
+                                float h = source.EvaluateRawScaledHeight(fx, fy, sx, sy);
+                                haloWater[py * padDim + px] = (byte)(h < waterThresholdRaw ? 1 : 0);
+                            }
                         }
                     }
                 }
 
                 mapPixel.oceanHaloWater = haloWater;
+                mapPixel.oceanRawWaterMask = rawWaterMask;
+                float shoreLandMaxMeters = ProjectNWodTerrain.Enabled
+                    ? WodShoreLandMaxHeightMeters
+                    : CoastalWaterMarginMeters + 2f;
                 mapPixel.oceanWaterThreshold = (waterThresholdRaw + VerticalRebase) / MaxTerrainHeight;
                 mapPixel.oceanShoreLandMaxHeight = (BaseScaledOceanElevation +
-                    (CoastalWaterMarginMeters + 2f) / Mathf.Max(0.01f, terrainScale) + VerticalRebase) / MaxTerrainHeight;
+                    shoreLandMaxMeters / Mathf.Max(0.01f, terrainScale) + VerticalRebase) / MaxTerrainHeight;
                 mapPixel.oceanTerrainScale = terrainScale;
                 mapPixel.oceanMaxTerrainHeight = MaxTerrainHeight;
                 mapPixel.oceanVerticalRebase = VerticalRebase;
+                mapPixel.oceanShoreWaterRampMeters = ProjectNWodTerrain.Enabled
+                    ? WodShoreWaterRampMeters
+                    : 5f;
+                mapPixel.oceanShoreLandRampMeters = ProjectNWodTerrain.Enabled
+                    ? WodShoreLandRampMeters
+                    : 12.8f;
                 mapPixel.hasOceanBathymetry = true;
             }
             else
             {
                 mapPixel.oceanNodeScaled = null;
                 mapPixel.oceanHaloWater = null;
+                mapPixel.oceanRawWaterMask = null;
                 mapPixel.oceanWaterThreshold = 0f;
                 mapPixel.oceanShoreLandMaxHeight = 0f;
                 mapPixel.oceanTerrainScale = terrainScale;
                 mapPixel.oceanMaxTerrainHeight = MaxTerrainHeight;
                 mapPixel.oceanVerticalRebase = VerticalRebase;
+                mapPixel.oceanShoreWaterRampMeters = 0f;
+                mapPixel.oceanShoreLandRampMeters = 0f;
                 mapPixel.hasOceanBathymetry = false;
             }
         }
@@ -259,11 +354,20 @@ namespace DaggerfallWorkshop
             NativeArray<float> shoreDistance = new NativeArray<float>(padDim * padDim, Allocator.TempJob);
             mapPixel.nativeArrayList.Add(shoreDistance);
 
+            NativeArray<byte> rawShoreMask = default(NativeArray<byte>);
+            if (mapPixel.oceanRawWaterMask != null && mapPixel.oceanRawWaterMask.Length == padDim * padDim)
+            {
+                rawShoreMask = new NativeArray<byte>(padDim * padDim, Allocator.TempJob);
+                rawShoreMask.CopyFrom(mapPixel.oceanRawWaterMask);
+                mapPixel.nativeArrayList.Add(rawShoreMask);
+            }
+
             ApplyBathymetryJob job = new ApplyBathymetryJob
             {
                 heightmapData = mapPixel.heightmapData,
                 nodeScaled = nodeScaled,
                 waterMask = waterMask,
+                rawWaterMask = rawShoreMask,
                 shoreDistance = shoreDistance,
                 hDim = hDim,
                 mapX = mapPixel.mapPixelX,
@@ -274,6 +378,8 @@ namespace DaggerfallWorkshop
                 maxTerrainHeight = mapPixel.oceanMaxTerrainHeight,
                 verticalRebase = mapPixel.oceanVerticalRebase,
                 cellSpacing = (MapsFile.WorldMapTerrainDim * MeshReader.GlobalScale) / (hDim - 1),
+                nearShoreWaterRampMeters = mapPixel.oceanShoreWaterRampMeters > 0f ? mapPixel.oceanShoreWaterRampMeters : 5f,
+                nearShoreLandRampMeters = mapPixel.oceanShoreLandRampMeters > 0f ? mapPixel.oceanShoreLandRampMeters : 12.8f,
             };
             return job.Schedule(dependencies);
         }
@@ -284,6 +390,8 @@ namespace DaggerfallWorkshop
             [ReadOnly]
             public NativeArray<float> nodeScaled;
             public NativeArray<byte> waterMask;
+            [ReadOnly]
+            public NativeArray<byte> rawWaterMask;
             public NativeArray<float> shoreDistance;
             public int hDim;
             public int mapX;
@@ -294,9 +402,9 @@ namespace DaggerfallWorkshop
             public float maxTerrainHeight;
             public float verticalRebase;
             public float cellSpacing;
+            public float nearShoreWaterRampMeters;
+            public float nearShoreLandRampMeters;
 
-            const float NearShoreLocalWaterRampMeters = 5f;
-            const float NearShoreLocalLandRampMeters = 12.8f;
             const float ShoreLandLiftMeters = 0.05f;
 
             public void Execute()
@@ -336,7 +444,7 @@ namespace DaggerfallWorkshop
                         if (distCells < 1e8f)
                         {
                             float shoreMeters = Mathf.Max(0f, (distCells - 1f) * cellSpacing);
-                            float ramp = SmootherStep01(shoreMeters / NearShoreLocalWaterRampMeters);
+                            float ramp = SmootherStep01(shoreMeters / Mathf.Max(0.01f, nearShoreWaterRampMeters));
                             nodeValue = Mathf.Lerp(shoreWaterScaled, nodeValue, ramp);
                         }
                         heightmapData[idx] = Mathf.Clamp01((nodeValue + verticalRebase) / maxTerrainHeight);
@@ -359,7 +467,7 @@ namespace DaggerfallWorkshop
                         if (distCells >= 1e8f)
                             continue;
                         float shoreMeters = Mathf.Max(0f, (distCells - 1f) * cellSpacing);
-                        float ramp = SmootherStep01(shoreMeters / NearShoreLocalLandRampMeters);
+                        float ramp = SmootherStep01(shoreMeters / Mathf.Max(0.01f, nearShoreLandRampMeters));
                         if (ramp < 1f)
                             heightmapData[idx] = Mathf.Lerp(shoreLandHeight, height, ramp);
                     }
@@ -369,9 +477,10 @@ namespace DaggerfallWorkshop
             void BuildChamferDistance(int padDim, bool sourceIsLand)
             {
                 int count = padDim * padDim;
+                bool useRawShoreMask = rawWaterMask.IsCreated;
                 for (int i = 0; i < count; i++)
                 {
-                    bool isWater = waterMask[i] != 0;
+                    bool isWater = (useRawShoreMask ? rawWaterMask[i] : waterMask[i]) != 0;
                     bool isSource = sourceIsLand ? !isWater : isWater;
                     shoreDistance[i] = isSource ? 0f : 1e9f;
                 }
@@ -520,20 +629,42 @@ namespace DaggerfallWorkshop
             float threshold = BaseScaledOceanElevation +
                 CoastalWaterMarginMeters / Mathf.Max(0.01f, terrainScale);
 
-            for (int iy = 0; iy < NodeDim; iy++)
+            if (ProjectNWodTerrain.Enabled)
             {
-                int dy = iy - NodeRadius;
-                float fy = 0.5f - dy;
-                int sy = 64 - dy * 128;
-                for (int ix = 0; ix < NodeDim; ix++)
+                Parallel.For(0, NodeDim, iy =>
                 {
-                    int dx = ix - NodeRadius;
-                    float fx = 0.5f + dx;
-                    int sx = 64 + dx * 128;
-                    float h = source.EvaluateRawScaledHeight(fx, fy, sx, sy);
-                    bool isWater = h < threshold;
-                    water[iy * NodeDim + ix] = isWater;
-                    distance[iy * NodeDim + ix] = isWater ? maxNodeDistance : 0f;
+                    int dy = iy - NodeRadius;
+                    float fy = 0.5f - dy;
+                    int sy = 64 - dy * 128;
+                    for (int ix = 0; ix < NodeDim; ix++)
+                    {
+                        int dx = ix - NodeRadius;
+                        float fx = 0.5f + dx;
+                        int sx = 64 + dx * 128;
+                        float h = source.EvaluateRawScaledHeight(fx, fy, sx, sy);
+                        bool isWater = h < threshold;
+                        water[iy * NodeDim + ix] = isWater;
+                        distance[iy * NodeDim + ix] = isWater ? maxNodeDistance : 0f;
+                    }
+                });
+            }
+            else
+            {
+                for (int iy = 0; iy < NodeDim; iy++)
+                {
+                    int dy = iy - NodeRadius;
+                    float fy = 0.5f - dy;
+                    int sy = 64 - dy * 128;
+                    for (int ix = 0; ix < NodeDim; ix++)
+                    {
+                        int dx = ix - NodeRadius;
+                        float fx = 0.5f + dx;
+                        int sx = 64 + dx * 128;
+                        float h = source.EvaluateRawScaledHeight(fx, fy, sx, sy);
+                        bool isWater = h < threshold;
+                        water[iy * NodeDim + ix] = isWater;
+                        distance[iy * NodeDim + ix] = isWater ? maxNodeDistance : 0f;
+                    }
                 }
             }
 
@@ -766,9 +897,14 @@ namespace DaggerfallWorkshop
                 float lowFreq = TerrainHelper.GetNoise(noisex, noisey, 0.3f, 0.5f, 0.5f, 1);
                 float highFreq = TerrainHelper.GetNoise(noisex, noisey, 0.9f, 0.5f, 0.5f, 1);
 
-                return baseHeight * BaseHeightScale +
-                       noiseHeight * NoiseMapScale +
-                       lowFreq * highFreq * ExtraNoiseScale;
+                float rawHeight = baseHeight * BaseHeightScale +
+                                  noiseHeight * NoiseMapScale +
+                                  lowFreq * highFreq * ExtraNoiseScale;
+
+                if (ProjectNWodTerrain.Enabled)
+                    rawHeight = ProjectNWodTerrain.EvaluateRaw(rawHeight, mapX, mapY, fx, fy);
+
+                return rawHeight;
             }
 
             float Small(int px, int py)
@@ -807,13 +943,16 @@ namespace DaggerfallWorkshop
             byte[,] LargeAtPixel(int px, int py)
             {
                 long key = ((long)px << 32) ^ (uint)py;
-                byte[,] data;
-                if (!largeCache.TryGetValue(key, out data))
+                lock (largeCache)
                 {
-                    data = WoodsLargeData.GetLargeMapData(px, py);
-                    largeCache[key] = data;
+                    byte[,] data;
+                    if (!largeCache.TryGetValue(key, out data))
+                    {
+                        data = WoodsLargeData.GetLargeMapData(px, py);
+                        largeCache[key] = data;
+                    }
+                    return data;
                 }
-                return data;
             }
 
             float LargeSub(int i, int j)

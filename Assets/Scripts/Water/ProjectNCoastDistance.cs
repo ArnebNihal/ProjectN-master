@@ -29,6 +29,17 @@ namespace DaggerfallWorkshop
 
         public static bool IsLoaded { get { return loaded; } }
 
+        public static void Reset()
+        {
+            loaded = false;
+            distanceCells = null;
+            widthCells = 0;
+            heightCells = 0;
+            subCellsX = 0;
+            subCellsY = 0;
+            distanceScaleMeters = 0f;
+        }
+
 
         /// <summary>
         /// Streams only the header and distance grid from disk instead of

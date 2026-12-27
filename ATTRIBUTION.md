@@ -19,6 +19,7 @@ Credits:
 - Mothsbee: Tamriel Atelier, RMB Resource Pack - object sprites
 - carademono: RMB Resource Pack - compilation and catalog, model and sprite assets
 - podleron: Creation of the RMB Editor
+- monobelisk, Freak2121, carademono, Ninelan: World of Daggerfall - Terrain (terrain generation adapted with permission; based on Interesting Terrains)
 - jet082: Iliac Puddle No More
 - Gavin Clayton, Daggerfall Workshop, and Daggerfall Unity contributors: Daggerfall Unity
 - Hazelnut: Basic Roads mod (with Interkarma and Arneb), Roleplay Realism mod (Enhanced Riding, Thieves Guild, Dark Brotherhood)

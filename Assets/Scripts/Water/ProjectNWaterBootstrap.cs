@@ -31,8 +31,21 @@ namespace DaggerfallWorkshop
                 dfu.TerrainSampler = Sampler;
             }
 
-            if (!ProjectNCoastDistance.IsLoaded)
+            ProjectNWodTerrain.Initialize();
+            if (ProjectNWodTerrain.Enabled)
+            {
+                // The existing bake describes ProjectN's old coastline. Until a
+                // WOD-conditioned bake exists, keep the provider-based coast
+                // fallback instead of blending to a stale shelf field.
+                ProjectNCoastDistance.Reset();
+                Debug.Log("[ProjectN Water] Coarse coast bake disabled while WOD terrain is active.");
+            }
+            else if (!ProjectNCoastDistance.IsLoaded)
+            {
                 LoadCoastDistance(dfu);
+            }
+
+            ProjectNWaterWorld.ClearCaches();
             ProjectNWaterDriver.Install();
 
             if (Initialized)
@@ -45,7 +58,8 @@ namespace DaggerfallWorkshop
                       " oceanElevation=" + dfu.TerrainSampler.OceanElevation.ToString("F2") +
                       " maxHeight=" + dfu.TerrainSampler.MaxTerrainHeight.ToString("F2") +
                       " verticalRebase=" + ProjectNTerrainSampler.VerticalRebase.ToString("F1") +
-                      " coastBake=" + ProjectNCoastDistance.IsLoaded + ".");
+                      " coastBake=" + ProjectNCoastDistance.IsLoaded +
+                      " wod=" + ProjectNWodTerrain.Enabled + ".");
         }
 
         static void LoadCoastDistance(DaggerfallUnity dfu)

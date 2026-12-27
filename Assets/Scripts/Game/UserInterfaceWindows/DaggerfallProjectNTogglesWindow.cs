@@ -33,6 +33,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected Checkbox vanillaTime;
         protected Checkbox realTime;
         protected Checkbox enableTemperature;
+        protected Checkbox useWodTerrain;
 
         public DaggerfallProjectNTogglesWindow(IUserInterfaceManager uiManager, IUserInterfaceWindow previousWindow = null)
             : base(uiManager, previousWindow)
@@ -136,6 +137,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             AddSectionLabel(climatePage, "Temperature", 10, 18);
             enableTemperature = AddCheckbox(climatePage, 10, 32, "Enable Temperature Effects", DaggerfallUnity.Settings.EnableTemperatureEffects);
             AddInfoLabel(climatePage, "Enables temperature fatigue, cold/heat attribute debuffs, and exposure damage. Temperature-caused exhaustion is lethal. Off disables these effects; weather visuals and seasons still apply.", 10, 46, 280);
+
+            // Terrain provider (applies on next world load / new game)
+            AddSectionLabel(climatePage, "Terrain", 10, 78);
+            useWodTerrain = AddCheckbox(climatePage, 10, 92, "WOD terrain (restart)", DaggerfallUnity.Settings.UseWodTerrain);
+            AddInfoLabel(climatePage, "Uses World of Daggerfall terrain generation for land heights. Takes effect after restarting the game or pressing Play again in the Editor.", 10, 106, 280);
 
             enableRations.OnToggleState += EnableRations_OnToggleState;
             EnableRations_OnToggleState();
@@ -345,6 +351,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             }
             if (enableTemperature != null)
                 DaggerfallUnity.Settings.EnableTemperatureEffects = enableTemperature.IsChecked;
+            if (useWodTerrain != null)
+                DaggerfallUnity.Settings.UseWodTerrain = useWodTerrain.IsChecked;
 
             DaggerfallUnity.Settings.SaveSettings();
         }
