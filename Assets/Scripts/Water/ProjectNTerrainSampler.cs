@@ -1257,7 +1257,7 @@ namespace DaggerfallWorkshop
         /// arbitrary tile-local fractions (including a small halo outside the
         /// tile). The world mapping is continuous across tile seams.
         /// </summary>
-        sealed class SourceCache
+        internal sealed class SourceCache
         {
             const int CacheRadius = 35;
             const int CacheDim = CacheRadius * 2 + 1;

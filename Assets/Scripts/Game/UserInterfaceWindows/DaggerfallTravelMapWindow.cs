@@ -3537,6 +3537,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     ConsoleCommandsDatabase.RegisterCommand(WaterEdge.name, WaterEdge.description, WaterEdge.usage, WaterEdge.Execute);
                     ConsoleCommandsDatabase.RegisterCommand(TileEdges.name, TileEdges.description, TileEdges.usage, TileEdges.Execute);
                     ConsoleCommandsDatabase.RegisterCommand(TileGrid.name, TileGrid.description, TileGrid.usage, TileGrid.Execute);
+                    ConsoleCommandsDatabase.RegisterCommand(WodLocationSweep.name, WodLocationSweep.description, WodLocationSweep.usage, WodLocationSweep.Execute);
                 }
                 catch (System.Exception ex)
                 {
@@ -3794,6 +3795,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     string msg = "tile_grid: wrote " + (rows * cols) + " points for " + x + "," + y + " to " + path;
                     Debug.Log("[ProjectN WOD] " + msg);
                     return msg;
+                }
+            }
+
+            private static class WodLocationSweep
+            {
+                public static readonly string name = "wod_location_sweep";
+                public static readonly string description = "Evaluates WOD target/water cells at every canonical location (dev diagnostic)";
+                public static readonly string usage = "wod_location_sweep";
+
+                public static string Execute(params string[] args)
+                {
+                    return ProjectNWodLocationSweep.Run();
                 }
             }
 

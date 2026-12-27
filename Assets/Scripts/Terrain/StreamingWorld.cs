@@ -112,6 +112,10 @@ namespace DaggerfallWorkshop
         int worldGeneration;
         int preloadTotal;
         int preloadCompleted;
+        bool pendingProviderFallback;
+        string pendingProviderFallbackReason = string.Empty;
+        Func<bool> preventSaveCondition;
+        SaveLoadManager registeredSaveLoadManager;
         int lastLocationBlockFrame = -1;
         bool updateLocations;
         int lastSeasonRefreshDay = -1;
@@ -246,6 +250,38 @@ namespace DaggerfallWorkshop
             StartGameBehaviour.OnNewGame += StartGameBehaviour_OnNewGame;
         }
 
+        private void Start()
+        {
+            if (preventSaveCondition == null && GameManager.Instance != null &&
+                GameManager.Instance.SaveLoadManager != null)
+            {
+                registeredSaveLoadManager = GameManager.Instance.SaveLoadManager;
+                preventSaveCondition = StreamingBlocksSave;
+                registeredSaveLoadManager.RegisterPreventSaveCondition(preventSaveCondition);
+            }
+        }
+
+        private void OnDestroy()
+        {
+            SaveLoadManager.OnStartLoad -= SaveLoadManager_OnStartLoad;
+            StartGameBehaviour.OnNewGame -= StartGameBehaviour_OnNewGame;
+            if (preventSaveCondition != null && registeredSaveLoadManager != null)
+                registeredSaveLoadManager.UnregisterPreventSaveCondition(preventSaveCondition);
+            preventSaveCondition = null;
+            registeredSaveLoadManager = null;
+        }
+
+        bool StreamingBlocksSave()
+        {
+            if (init || preloadActive || terrainUpdateRunning)
+                return true;
+            // Narrow window after a batch ends and before Update applies a
+            // pending whole-world fallback; interiors are safe to save.
+            return pendingProviderFallback && !suppressWorld &&
+                   (GameManager.Instance.PlayerEnterExit == null ||
+                    !GameManager.Instance.PlayerEnterExit.IsPlayerInside);
+        }
+
         void Update()
         {
             // A dungeon/interior load can suppress the exterior world while a
@@ -260,6 +296,18 @@ namespace DaggerfallWorkshop
                     if (GameManager.IsGamePaused)
                         GameManager.Instance.PauseGame(false);
                 }
+            }
+
+            // A failed WOD tile disables the provider for the session and
+            // rebuilds the whole exterior with the ProjectN provider once the
+            // active batch has finished. Never mix providers on live tiles.
+            if (pendingProviderFallback && !terrainUpdateRunning && !suppressWorld &&
+                (GameManager.Instance.PlayerEnterExit == null ||
+                 !GameManager.Instance.PlayerEnterExit.IsPlayerInside))
+            {
+                pendingProviderFallback = false;
+                ApplyWholeWorldProviderFallback();
+                return;
             }
 
             // Cannot proceed until ready and player is set
@@ -830,11 +878,23 @@ namespace DaggerfallWorkshop
                 return false;
             }
 
-            bool centerReady = UpdateTerrainData(terrainArray[playerTerrainIndex]);
+            bool centerReady = false;
+            for (int attempt = 0; attempt <= MaxTileBuildRetries && !centerReady; attempt++)
+            {
+                centerReady = UpdateTerrainData(terrainArray[playerTerrainIndex]);
+                if (!centerReady && attempt < MaxTileBuildRetries)
+                {
+                    Debug.LogWarning("StreamingWorld: central terrain " + MapPixelX + "," + MapPixelY +
+                        " failed to build; retrying (" + (attempt + 1) + "/" + MaxTileBuildRetries + ").");
+                }
+            }
             terrainArray[playerTerrainIndex].updateData = false;
             if (!centerReady)
             {
-                Debug.LogError("StreamingWorld: central terrain " + MapPixelX + "," + MapPixelY + " failed to build.");
+                Debug.LogError("StreamingWorld: central terrain " + MapPixelX + "," + MapPixelY +
+                    " failed to build after " + (MaxTileBuildRetries + 1) + " attempts.");
+                if (ProjectNWodTerrain.Enabled)
+                    RequestProviderFallback("central terrain " + MapPixelX + "," + MapPixelY + " failed to build");
                 return false;
             }
 
@@ -887,7 +947,7 @@ namespace DaggerfallWorkshop
                 if (terrainArray[i].active && terrainArray[i].updateData && terrainArray[i].hasLocation)
                     pending.Add(i);
             yield return StartCoroutine(UpdateTerrainDataBatch(pending, generation));
-            if (generation != worldGeneration)
+            if (generation != worldGeneration || pendingProviderFallback)
                 yield break;
 
             pending.Clear();
@@ -895,7 +955,7 @@ namespace DaggerfallWorkshop
                 if (terrainArray[i].active && terrainArray[i].updateData)
                     pending.Add(i);
             yield return StartCoroutine(UpdateTerrainDataBatch(pending, generation));
-            if (generation != worldGeneration)
+            if (generation != worldGeneration || pendingProviderFallback)
                 yield break;
 
             for (int i = 0; i < terrainArray.Length; i++)
@@ -927,7 +987,7 @@ namespace DaggerfallWorkshop
                 DaggerfallGC.ThrottledUnloadUnusedAssets();
             }
 
-            if (generation != worldGeneration)
+            if (generation != worldGeneration || pendingProviderFallback)
                 yield break;
 
             // Set terrain neighbours
@@ -960,6 +1020,7 @@ namespace DaggerfallWorkshop
             const int maxInFlight = 6;
             const int maxStartsPerFrame = 2;
             List<int> inFlight = new List<int>();
+            Dictionary<int, int> retryCounts = new Dictionary<int, int>();
             int next = 0;
 
             try
@@ -990,7 +1051,12 @@ namespace DaggerfallWorkshop
                         continue;
                     DaggerfallTerrain df = terrainArray[idx].terrainObject.GetComponent<DaggerfallTerrain>();
                     if (df == null)
+                    {
+                        HandleTileFailure(idx, "locate", null, indices, retryCounts, out _);
+                        if (pendingProviderFallback)
+                            yield break;
                         continue;
+                    }
                     try
                     {
                         df.AbortUpdate();
@@ -1005,9 +1071,13 @@ namespace DaggerfallWorkshop
                     }
                     catch (Exception ex)
                     {
-                        Debug.LogException(ex);
                         df.AbortUpdate();
-                        terrainArray[idx].updateData = false;
+                        HandleTileFailure(idx, "begin", ex, indices, retryCounts, out bool retried);
+                        if (pendingProviderFallback)
+                            yield break;
+                        // Retried tiles are appended to indices and start on a later frame.
+                        if (retried)
+                            continue;
                     }
                 }
 
@@ -1041,19 +1111,31 @@ namespace DaggerfallWorkshop
                         }
                         catch (Exception ex)
                         {
-                            Debug.LogException(ex);
                             df.AbortUpdate();
-                            terrainArray[idx].updateData = false;
                             inFlight.RemoveAt(k);
+                            HandleTileFailure(idx, "resume", ex, indices, retryCounts, out _);
+                            if (pendingProviderFallback)
+                                yield break;
                             continue;
                         }
                     }
 
                     bool ok = CompleteUpdateTerrainDataJobs(terrainArray[idx], df, df.ActiveUpdateJobHandle);
-                    terrainArray[idx].updateData = false;
-                    if (ok && terrainArray[idx].hasLocation)
-                        MarkNeighbourTerrainsForBlendUpdate(terrainArray[idx].mapPixelX, terrainArray[idx].mapPixelY);
                     inFlight.RemoveAt(k);
+                    if (!ok)
+                    {
+                        HandleTileFailure(idx, "complete", null, indices, retryCounts, out bool retried);
+                        if (pendingProviderFallback)
+                            yield break;
+                        if (retried)
+                            continue;
+                    }
+                    else
+                    {
+                        terrainArray[idx].updateData = false;
+                        if (terrainArray[idx].hasLocation)
+                            MarkNeighbourTerrainsForBlendUpdate(terrainArray[idx].mapPixelX, terrainArray[idx].mapPixelY);
+                    }
                     if (preloadActive)
                         preloadCompleted++;
                 }
@@ -1076,6 +1158,76 @@ namespace DaggerfallWorkshop
                 }
                 inFlight.Clear();
             }
+        }
+
+        const int MaxTileBuildRetries = 2;
+
+        /// <summary>
+        /// Bounded retry for a failed tile. After the retry budget is spent, a
+        /// WOD failure requests a whole-world fallback to the ProjectN provider
+        /// rather than leaving a hole or mixing providers on adjacent tiles.
+        /// </summary>
+        bool HandleTileFailure(int idx, string stage, Exception ex,
+            List<int> indices, Dictionary<int, int> retryCounts, out bool retried)
+        {
+            retried = false;
+            string tile = terrainArray[idx].mapPixelX + "," + terrainArray[idx].mapPixelY;
+            if (ex != null)
+                Debug.LogException(ex);
+
+            int attempts;
+            retryCounts.TryGetValue(idx, out attempts);
+            if (attempts < MaxTileBuildRetries)
+            {
+                retryCounts[idx] = attempts + 1;
+                if (terrainArray[idx].terrainObject != null)
+                {
+                    DaggerfallTerrain df = terrainArray[idx].terrainObject.GetComponent<DaggerfallTerrain>();
+                    if (df != null)
+                        df.AbortUpdate();
+                }
+                terrainArray[idx].updateData = true;
+                indices.Add(idx);
+                retried = true;
+                Debug.LogWarning("StreamingWorld: tile " + tile + " failed during " + stage +
+                    "; retrying (" + (attempts + 1) + "/" + MaxTileBuildRetries + ").");
+                return true;
+            }
+
+            Debug.LogError("StreamingWorld: tile " + tile + " failed permanently during " + stage +
+                " after " + (MaxTileBuildRetries + 1) + " attempts.");
+            terrainArray[idx].updateData = false;
+            if (ProjectNWodTerrain.Enabled)
+            {
+                RequestProviderFallback("tile " + tile + " failed during " + stage +
+                    (ex != null ? " (" + ex.GetType().Name + ")" : string.Empty));
+            }
+            return false;
+        }
+
+        void RequestProviderFallback(string reason)
+        {
+            if (pendingProviderFallback)
+                return;
+            pendingProviderFallback = true;
+            pendingProviderFallbackReason = reason ?? "terrain provider failure";
+            ProjectNWodTerrain.DisableForSession(pendingProviderFallbackReason);
+        }
+
+        void ApplyWholeWorldProviderFallback()
+        {
+            Debug.LogWarning("StreamingWorld: rebuilding the current world with the ProjectN terrain provider. Reason: " +
+                pendingProviderFallbackReason);
+
+            Vector3 recoverPos = LocalPlayerGPS != null ? LocalPlayerGPS.transform.position : Vector3.zero;
+            autoRepositionOffset = new Vector3(recoverPos.x, 0f, recoverPos.z);
+            autoRepositionMethod = RepositionMethods.Offset;
+
+            // Drop the failed world and re-enter through the normal init/preload
+            // path; ProjectNWodTerrain is already disabled for this session.
+            preloadActive = false;
+            init = false;
+            InitWorld();
         }
 
         private void UpdateLocations()
@@ -1692,22 +1844,33 @@ namespace DaggerfallWorkshop
         // Update terrain data.
         public bool UpdateTerrainData(TerrainDesc terrainDesc)
         {
-            // Instantiate Daggerfall terrain
-            DaggerfallTerrain dfTerrain = terrainDesc.terrainObject.GetComponent<DaggerfallTerrain>();
-            if (!dfTerrain)
+            DaggerfallTerrain dfTerrain = null;
+            try
+            {
+                // Instantiate Daggerfall terrain
+                dfTerrain = terrainDesc.terrainObject.GetComponent<DaggerfallTerrain>();
+                if (!dfTerrain)
+                    return false;
+
+                dfTerrain.AbortUpdate();
+                dfTerrain.TerrainScale = TerrainScale;
+                dfTerrain.MapPixelX = terrainDesc.mapPixelX;
+                dfTerrain.MapPixelY = terrainDesc.mapPixelY;
+                dfTerrain.InstantiateTerrain();
+
+                // Update data for terrain
+                JobHandle updateTerrainDataJobHandle = dfTerrain.BeginMapPixelDataUpdate(dfUnity.TerrainTexturing);
+                dfTerrain.ActiveUpdateJobHandle = updateTerrainDataJobHandle;
+
+                return CompleteUpdateTerrainDataJobs(terrainDesc, dfTerrain, updateTerrainDataJobHandle);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogException(ex);
+                if (dfTerrain != null)
+                    dfTerrain.AbortUpdate();
                 return false;
-
-            dfTerrain.AbortUpdate();
-            dfTerrain.TerrainScale = TerrainScale;
-            dfTerrain.MapPixelX = terrainDesc.mapPixelX;
-            dfTerrain.MapPixelY = terrainDesc.mapPixelY;
-            dfTerrain.InstantiateTerrain();
-
-            // Update data for terrain
-            JobHandle updateTerrainDataJobHandle = dfTerrain.BeginMapPixelDataUpdate(dfUnity.TerrainTexturing);
-            dfTerrain.ActiveUpdateJobHandle = updateTerrainDataJobHandle;
-
-            return CompleteUpdateTerrainDataJobs(terrainDesc, dfTerrain, updateTerrainDataJobHandle);
+            }
         }
 
         private bool CompleteUpdateTerrainDataJobs(TerrainDesc terrainDesc, DaggerfallTerrain dfTerrain, JobHandle updateTerrainDataJobHandle)

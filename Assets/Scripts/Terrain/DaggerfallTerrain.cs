@@ -213,16 +213,17 @@ namespace DaggerfallWorkshop
             JobHandle blendLocationTerrainJobHandle;
             if (MapData.hasLocation)
             {
+                // Set location tiles and locationRect before scheduling the
+                // height job: the WOD robust target samples inside locationRect.
+                TerrainHelper.SetLocationTiles(ref MapData);
+
                 // Schedule job to calc average & max heights.
                 JobHandle calcAvgMaxHeightJobHandle = TerrainHelper.ScheduleCalcAvgMaxHeightJob(ref MapData, generateHeightmapSamplesJobHandle);
                 JobHandle.ScheduleBatchedJobs();
 
-                // Set location tiles.
-                TerrainHelper.SetLocationTiles(ref MapData);
-
                 if (!dfUnity.TerrainSampler.IsLocationTerrainBlended())
                 {
-                    // Schedule job to blend and flatten location heights. (depends on SetLocationTiles being done first)
+                    // Schedule job to blend and flatten location heights.
                     blendLocationTerrainJobHandle = TerrainHelper.ScheduleBlendLocationTerrainJob(ref MapData, calcAvgMaxHeightJobHandle);
                 }
                 else

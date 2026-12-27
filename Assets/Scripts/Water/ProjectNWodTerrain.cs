@@ -209,6 +209,20 @@ namespace DaggerfallWorkshop
         }
 
         /// <summary>
+        /// Runtime fallback: a tile failed to build with WOD, so disable the
+        /// provider for the rest of this session and let ProjectN rebuild the
+        /// whole world consistently instead of mixing providers per tile.
+        /// </summary>
+        public static void DisableForSession(string reason)
+        {
+            if (!Enabled)
+                return;
+            Enabled = false;
+            LastError = reason ?? "tile build failure";
+            Debug.LogError("[ProjectN WOD] Disabled for the whole world after tile failure: " + LastError);
+        }
+
+        /// <summary>
         /// Replaces a ProjectN raw base height with the WOD-generated raw base.
         /// Coordinates match ProjectN's base-height convention:
         /// u = (mapX - 1) + fx, v = mapY - fy, where mapY increases south.

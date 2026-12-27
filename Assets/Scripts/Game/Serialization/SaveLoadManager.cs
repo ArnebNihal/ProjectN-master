@@ -362,16 +362,30 @@ namespace DaggerfallWorkshop.Game.Serialization
 
         public void Save(string characterName, string saveName, bool instantReload = false)
         {
+            TrySave(characterName, saveName, instantReload);
+        }
+
+        public bool TrySave(string characterName, string saveName, bool instantReload = false)
+        {
             // Must be ready
             if (!IsReady())
                 throw new Exception(notReadyExceptionText);
 
             // Do nothing if load in progress
             if (LoadInProgress)
-                return;
+                return false;
+
+            // Do not capture the world while streaming/preload is rebuilding terrain.
+            if (IsSavingPrevented)
+            {
+                if (DaggerfallUI.Instance != null)
+                    DaggerfallUI.MessageBox(TextManager.Instance.GetLocalizedText("cannotSaveNow"));
+                return false;
+            }
 
             // Save game
             StartCoroutine(SaveGame(characterName, saveName, instantReload));
+            return true;
         }
 
         public void QuickSave(bool instantReload = false)

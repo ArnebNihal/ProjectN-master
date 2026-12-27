@@ -998,10 +998,41 @@ namespace DaggerfallConnect.Arena2
 
             // Convert to relative coordinates
             DFPosition currentMP = MapsFile.ConvertToRelative(mapPixelX, mapPixelY);
-            mapPixelX = currentMP.X;
-            mapPixelY = currentMP.Y;
+            if (currentMP.X >= 0 && currentMP.Y >= 0 &&
+                currentMP.X < WoodsData.Woods.GetLength(0) &&
+                currentMP.Y < WoodsData.Woods.GetLength(1))
+            {
+                return WoodsData.Woods[currentMP.X, currentMP.Y];
+            }
 
-            return WoodsData.Woods[mapPixelX, mapPixelY];
+            // Outside the 3x3 cache around the player: read the absolute tile.
+            byte[,] woods = GetWoodsTile(mapPixelX / MapsFile.TileDim, mapPixelY / MapsFile.TileDim);
+            return woods[mapPixelX % MapsFile.TileDim, mapPixelY % MapsFile.TileDim];
+        }
+
+        static readonly Dictionary<int, byte[,]> woodsTileCache = new Dictionary<int, byte[,]>();
+
+        static byte[,] GetWoodsTile(int tileX, int tileY)
+        {
+            int key = tileX + tileY * MapsFile.TileX;
+            byte[,] woods;
+            if (woodsTileCache.TryGetValue(key, out woods))
+                return woods;
+
+            string path = Path.Combine(WorldMaps.tilesPath, "woods_" + tileX + "_" + tileY + ".png");
+            if (!Arena2Overlay.FileExists(path))
+                woods = new byte[MapsFile.TileDim, MapsFile.TileDim];
+            else
+            {
+                Texture2D textureTiles = new Texture2D(MapsFile.TileDim, MapsFile.TileDim);
+                ImageConversion.LoadImage(textureTiles, Arena2Overlay.ReadAllBytes(path));
+                ConvertToMatrix(textureTiles, out woods);
+            }
+
+            if (woodsTileCache.Count > 64)
+                woodsTileCache.Clear();
+            woodsTileCache[key] = woods;
+            return woods;
         }
 
         public static void ConvertToMatrix(Texture2D imageToTranslate, out byte[,] matrix)
@@ -1236,15 +1267,63 @@ namespace DaggerfallConnect.Arena2
 
             // Read 5x5 data
             Byte[,] data = new Byte[5, 5];
+            int baseX = relativeCoordinates.X * 5;
+            int baseY = relativeCoordinates.Y * 5;
+            if (baseX >= 0 && baseY >= 0 &&
+                baseX + 4 < WoodsLargeData.WoodsLarge.GetLength(0) &&
+                baseY + 4 < WoodsLargeData.WoodsLarge.GetLength(1))
+            {
+                for (int y = 0; y < 5; y++)
+                {
+                    for (int x = 0; x < 5; x++)
+                    {
+                        data[x, y] = WoodsLargeData.WoodsLarge[baseX + x, baseY + y];
+                    }
+                }
+                return data;
+            }
+
+            // Outside the 3x3 cache around the player: read the absolute tile.
+            int tileX = mapPixelX / MapsFile.TileDim;
+            int tileY = mapPixelY / MapsFile.TileDim;
+            int localX = mapPixelX % MapsFile.TileDim;
+            int localY = mapPixelY % MapsFile.TileDim;
+            byte[,] tile = GetLargeWoodsTile(tileX, tileY);
+            int tileBaseX = localX * 5;
+            int tileBaseY = localY * 5;
             for (int y = 0; y < 5; y++)
             {
                 for (int x = 0; x < 5; x++)
                 {
-                    data[x, y] = WoodsLargeData.WoodsLarge[relativeCoordinates.X * 5 + x, relativeCoordinates.Y * 5 + y];
+                    data[x, y] = tile[tileBaseX + x, tileBaseY + y];
                 }
             }
-
             return data;
+        }
+
+        static readonly Dictionary<int, byte[,]> largeWoodsTileCache = new Dictionary<int, byte[,]>();
+
+        static byte[,] GetLargeWoodsTile(int tileX, int tileY)
+        {
+            int key = tileX + tileY * MapsFile.TileX;
+            byte[,] tile;
+            if (largeWoodsTileCache.TryGetValue(key, out tile))
+                return tile;
+
+            string path = Path.Combine(WorldMaps.tilesPath, "woodsLarge_" + tileX + "_" + tileY + ".png");
+            if (!Arena2Overlay.FileExists(path))
+                tile = new byte[MapsFile.TileDim * 5, MapsFile.TileDim * 5];
+            else
+            {
+                Texture2D textureTiles = new Texture2D(MapsFile.TileDim * 5, MapsFile.TileDim * 5);
+                ImageConversion.LoadImage(textureTiles, Arena2Overlay.ReadAllBytes(path));
+                ConvertToMatrix(textureTiles, out tile);
+            }
+
+            if (largeWoodsTileCache.Count > 64)
+                largeWoodsTileCache.Clear();
+            largeWoodsTileCache[key] = tile;
+            return tile;
         }
     }
 

@@ -409,8 +409,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
         protected virtual void SaveGame()
         {
-            GameManager.Instance.SaveLoadManager.Save(currentPlayerName, saveNameTextBox.Text);
-            DaggerfallUI.Instance.PopToHUD();
+            if (GameManager.Instance.SaveLoadManager.TrySave(currentPlayerName, saveNameTextBox.Text))
+                DaggerfallUI.Instance.PopToHUD();
         }
 
         protected virtual void LoadGame()

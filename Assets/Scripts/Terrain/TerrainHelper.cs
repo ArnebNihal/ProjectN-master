@@ -9,6 +9,7 @@
 // Notes:
 //
 
+using System;
 using UnityEngine;
 using DaggerfallConnect;
 using DaggerfallConnect.Arena2;
@@ -508,10 +509,28 @@ namespace DaggerfallWorkshop
 
         public static JobHandle ScheduleCalcAvgMaxHeightJob(ref MapPixelData mapPixel, JobHandle dependencies)
         {
+            ITerrainSampler sampler = DaggerfallUnity.Instance.TerrainSampler;
+            int hDim = sampler.HeightmapDimension;
+            bool useRobustLocationTarget = mapPixel.hasLocation && ProjectNWodTerrain.Enabled &&
+                                           sampler is ProjectNTerrainSampler && hDim > 1;
+            NativeArray<float> robustScratch = default(NativeArray<float>);
+            if (useRobustLocationTarget)
+            {
+                robustScratch = new NativeArray<float>(hDim * hDim, Allocator.Persistent,
+                    NativeArrayOptions.UninitializedMemory);
+                if (mapPixel.nativeArrayList == null)
+                    mapPixel.nativeArrayList = new List<IDisposable>();
+                mapPixel.nativeArrayList.Add(robustScratch);
+            }
+
             CalcAvgMaxHeightJob calcAvgMaxHeightJob = new CalcAvgMaxHeightJob()
             {
                 heightmapData = mapPixel.heightmapData,
                 avgMaxHeight = mapPixel.avgMaxHeight,
+                robustScratch = robustScratch,
+                hDim = hDim,
+                locationRect = mapPixel.locationRect,
+                useRobustLocationTarget = useRobustLocationTarget,
                 waterThreshold = mapPixel.hasOceanBathymetry
                     ? mapPixel.oceanWaterThreshold
                     : DaggerfallUnity.Instance.TerrainSampler.OceanElevation / DaggerfallUnity.Instance.TerrainSampler.MaxTerrainHeight,
@@ -616,7 +635,10 @@ namespace DaggerfallWorkshop
 
         #region Terrain Jobs
 
-        // Calculates average and maximum heights of terrain data
+        // Calculates average and maximum heights of terrain data. For WOD
+        // location tiles it also computes a robust median over land samples
+        // inside the location footprint, so a nearby mountain peak cannot pull
+        // the flattened city height up.
         [Unity.Burst.BurstCompile]
         struct CalcAvgMaxHeightJob : IJob
         {
@@ -624,6 +646,10 @@ namespace DaggerfallWorkshop
             public NativeArray<float> heightmapData;
 
             public NativeArray<float> avgMaxHeight;
+            public NativeArray<float> robustScratch;
+            public int hDim;
+            public Rect locationRect;
+            public bool useRobustLocationTarget;
             public float waterThreshold;
 
             public void Execute()
@@ -640,7 +666,75 @@ namespace DaggerfallWorkshop
                     if (height > avgMaxHeight[maxHeightIdx])
                         avgMaxHeight[maxHeightIdx] = height;
                 }
-                avgMaxHeight[avgHeightIdx] = count > 0 ? sum / count : waterThreshold;
+                float tileAverage = count > 0 ? sum / count : waterThreshold;
+                avgMaxHeight[avgHeightIdx] = tileAverage;
+
+                if (!useRobustLocationTarget || !robustScratch.IsCreated || hDim < 2)
+                    return;
+
+                float xMin = locationRect.xMin / MapsFile.WorldMapTileDim;
+                float xMax = locationRect.xMax / MapsFile.WorldMapTileDim;
+                float yMin = locationRect.yMin / MapsFile.WorldMapTileDim;
+                float yMax = locationRect.yMax / MapsFile.WorldMapTileDim;
+                float inv = 1f / (hDim - 1f);
+                int sampleCount = 0;
+                for (int y = 0; y < hDim; y++)
+                {
+                    float v = y * inv;
+                    if (v < yMin || v > yMax)
+                        continue;
+                    for (int x = 0; x < hDim; x++)
+                    {
+                        float u = x * inv;
+                        if (u < xMin || u > xMax)
+                            continue;
+                        float height = heightmapData[JobA.Idx(y, x, hDim)];
+                        if (height <= waterThreshold)
+                            continue;
+                        robustScratch[sampleCount++] = height;
+                    }
+                }
+
+                if (sampleCount > 0)
+                {
+                    float lower = QuickSelect(robustScratch, sampleCount, (sampleCount - 1) / 2);
+                    float upper = QuickSelect(robustScratch, sampleCount, sampleCount / 2);
+                    avgMaxHeight[avgHeightIdx] = (lower + upper) * 0.5f;
+                }
+            }
+
+            static float QuickSelect(NativeArray<float> values, int count, int k)
+            {
+                int left = 0;
+                int right = count - 1;
+                while (left < right)
+                {
+                    float pivot = values[(left + right) >> 1];
+                    int i = left;
+                    int j = right;
+                    while (i <= j)
+                    {
+                        while (values[i] < pivot)
+                            i++;
+                        while (values[j] > pivot)
+                            j--;
+                        if (i <= j)
+                        {
+                            float tmp = values[i];
+                            values[i] = values[j];
+                            values[j] = tmp;
+                            i++;
+                            j--;
+                        }
+                    }
+                    if (k <= j)
+                        right = j;
+                    else if (k >= i)
+                        left = i;
+                    else
+                        break;
+                }
+                return values[k];
             }
         }
 
