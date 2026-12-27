@@ -182,6 +182,10 @@ namespace DaggerfallWorkshop.Game.Questing
                     race = GameManager.Instance.PlayerGPS.GetRaceOfCurrentRegion();
 
                 int oathId = (int)RaceTemplate.GetFactionRaceFromRace(race);
+                // TEXT.RSC only contains oath records 201-208 (8 classic races);
+                // Imperial and Orc map to IDs 209/210 which do not exist.
+                if (oathId < 0 || oathId > 7)
+                    oathId = 0;
                 return DaggerfallUnity.Instance.TextProvider.GetRandomText(201 + oathId);
             }
 

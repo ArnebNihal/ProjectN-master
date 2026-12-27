@@ -289,7 +289,7 @@ namespace DaggerfallWorkshop
         public override JobHandle ScheduleAssignTilesJob(ITerrainSampler terrainSampler, ref MapPixelData mapData, JobHandle dependencies, bool march = true)
         {
             // Cache tile data to minimise noise sampling during march (using default job)
-            NativeArray<byte> tileData = new NativeArray<byte>(tileDataDim * tileDataDim, Allocator.TempJob);
+            NativeArray<byte> tileData = new NativeArray<byte>(tileDataDim * tileDataDim, Allocator.Persistent);
             GenerateTileDataJob tileDataJob = new GenerateTileDataJob
             {
                 heightmapData = mapData.heightmapData,
@@ -308,7 +308,7 @@ namespace DaggerfallWorkshop
             JobHandle paintRoadsHandle = SchedulePaintRoadsJob(ref mapData, ref tileData, tileDataHandle);
 
             // Assign tile data to terrain (using default job)
-            NativeArray<byte> lookupData = new NativeArray<byte>(lookupTable, Allocator.TempJob);
+            NativeArray<byte> lookupData = new NativeArray<byte>(lookupTable, Allocator.Persistent);
             AssignTilesJob assignTilesJob = new AssignTilesJob
             {
                 lookupTable = lookupData,

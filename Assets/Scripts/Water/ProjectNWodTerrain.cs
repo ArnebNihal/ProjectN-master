@@ -12,6 +12,8 @@ using System.Security.Cryptography;
 using System.Text;
 using DaggerfallConnect.Arena2;
 using DaggerfallWorkshop.Game;
+using Unity.Collections;
+using Unity.Jobs;
 using UnityEngine;
 
 namespace DaggerfallWorkshop
@@ -43,7 +45,7 @@ namespace DaggerfallWorkshop
         const float WodOceanNorm = 100.01f / NewHeight;
         const float HeightmapCells = 128f; // hDim - 1: one shared edge cell per map pixel
 
-        static Color32[] maskPixels;
+        static NativeArray<byte> biomeMask;
         static int maskWidth;
         static int maskHeight;
 
@@ -61,13 +63,37 @@ namespace DaggerfallWorkshop
         {
             Enabled = false;
             LastError = string.Empty;
-            maskPixels = null;
+            // Do not Dispose here: Reset runs at application quit or when a new
+            // play session re-initialises, while tile jobs from the previous
+            // session may still hold the persistent mask NativeArray.
+            biomeMask = default(NativeArray<byte>);
+            maskWidth = 0;
+            maskHeight = 0;
+        }
+
+        static bool quittingHooked;
+
+        static void HookQuitting()
+        {
+            if (quittingHooked)
+                return;
+            quittingHooked = true;
+            Application.quitting += Shutdown;
+        }
+
+        public static void Shutdown()
+        {
+            // Just drop our reference; never dispose the persistent mask while
+            // WodTileJob handles may still be in flight (play-mode exit/quitting).
+            Enabled = false;
+            biomeMask = default(NativeArray<byte>);
             maskWidth = 0;
             maskHeight = 0;
         }
 
         public static void Initialize()
         {
+            HookQuitting();
             Reset();
             DaggerfallUnity dfu = DaggerfallUnity.Instance;
             bool requested = DaggerfallUnity.Settings != null && DaggerfallUnity.Settings.UseWodTerrain;
@@ -111,7 +137,15 @@ namespace DaggerfallWorkshop
 
                 maskWidth = texture.width;
                 maskHeight = texture.height;
-                maskPixels = texture.GetPixels32();
+                Color32[] pixels = texture.GetPixels32();
+                biomeMask = new NativeArray<byte>(maskWidth * maskHeight * 3, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+                for (int i = 0; i < pixels.Length; i++)
+                {
+                    int dst = i * 3;
+                    biomeMask[dst] = pixels[i].r;
+                    biomeMask[dst + 1] = pixels[i].g;
+                    biomeMask[dst + 2] = pixels[i].b;
+                }
                 Enabled = true;
                 Debug.Log("[ProjectN WOD] Enabled: mask=" + maskWidth + "x" + maskHeight +
                           " path=" + path +
@@ -123,6 +157,11 @@ namespace DaggerfallWorkshop
             }
             catch (Exception e)
             {
+                if (biomeMask.IsCreated)
+                    biomeMask.Dispose();
+                biomeMask = default(NativeArray<byte>);
+                maskWidth = 0;
+                maskHeight = 0;
                 Fail("Biome mask load failed: " + e.Message);
             }
             finally
@@ -193,25 +232,41 @@ namespace DaggerfallWorkshop
             // edge, so sample with uv.y=0 at south (uv.y = 1 - v/WorldHeight).
             Vector2 worldUv = new Vector2(u / MapsFile.WorldWidth, 1f - v / MapsFile.WorldHeight);
 
-            float wodNorm = EvaluateWodNorm(pos, worldUv, wLand);
+            float wodNorm = EvaluateWodNorm(pos, worldUv, wLand, biomeMask, maskWidth, maskHeight);
             float outputSpanRaw = NewHeight / terrainScale;
             return ScaledOceanElevation + (wodNorm - WodOceanNorm) * outputSpanRaw;
         }
 
-        static float EvaluateWodNorm(Vector2 pos, Vector2 worldUv, float wLand)
+        /// <summary>
+        /// Pure job-safe evaluation: ProjectN raw base + map-pixel coordinates
+        /// (u = mapX - 1 + fx, v = mapY - fy) to ProjectN raw output height.
+        /// </summary>
+        internal static float EvaluateRawForJob(float projectNRawBase, float u, float v,
+            float outputSpanRaw, NativeArray<byte> mask, int width, int height)
+        {
+            float wLand = Mathf.Clamp01((projectNRawBase - ScaledOceanElevation) / BaseHeightNormalizer);
+            Vector2 pos = new Vector2(u * HeightmapCells, v * HeightmapCells);
+            Vector2 worldUv = new Vector2(u / MapsFile.WorldWidth, 1f - v / MapsFile.WorldHeight);
+            float wodNorm = EvaluateWodNorm(pos, worldUv, wLand, mask, width, height);
+            return ScaledOceanElevation + (wodNorm - WodOceanNorm) * outputSpanRaw;
+        }
+
+        static float EvaluateWodNorm(Vector2 pos, Vector2 worldUv, float wLand,
+            NativeArray<byte> mask, int width, int height)
         {
             float extraHeight;
             float bumps;
-            float baseHeight = GetBaseHeight(pos, worldUv, wLand, out extraHeight, out bumps);
+            float baseHeight = GetBaseHeight(pos, worldUv, wLand, mask, width, height, out extraHeight, out bumps);
 
             // Wilderness path: no WOD location/port/road weights, so the
             // generated contribution is 1.3x and no location bump is added.
             return Mathf.Max(BaseHeightMin / NewHeight, baseHeight + extraHeight * 1.3f);
         }
 
-        static float GetBaseHeight(Vector2 pos, Vector2 worldUv, float wLand, out float extraHeight, out float bumps)
+        static float GetBaseHeight(Vector2 pos, Vector2 worldUv, float wLand,
+            NativeArray<byte> mask, int width, int height, out float extraHeight, out float bumps)
         {
-            BiomeWeights w = GetBiomeWeights(worldUv, wLand);
+            BiomeWeights w = GetBiomeWeights(worldUv, wLand, mask, width, height);
             Color colorVar = ColorPerlin(MakePerlin(colorVarDef, pos));
 
             SwissParams landVarParams = MakeSwiss(swissCellDef, pos);
@@ -293,9 +348,10 @@ namespace DaggerfallWorkshop
             return baseHeight;
         }
 
-        static BiomeWeights GetBiomeWeights(Vector2 worldUv, float wLand)
+        static BiomeWeights GetBiomeWeights(Vector2 worldUv, float wLand,
+            NativeArray<byte> mask, int width, int height)
         {
-            Color tex = SampleBiomeMask(worldUv);
+            Color tex = SampleBiomeMask(worldUv, mask, width, height);
             float mountain = SmoothStep(0f, 1f, tex.r);
 
             BiomeWeights weights = new BiomeWeights();
@@ -307,31 +363,38 @@ namespace DaggerfallWorkshop
             return weights;
         }
 
-        static Color SampleBiomeMask(Vector2 uv)
+        static Color SampleBiomeMask(Vector2 uv, NativeArray<byte> mask, int width, int height)
         {
-            if (maskPixels == null || maskWidth <= 0 || maskHeight <= 0)
+            if (!mask.IsCreated || width <= 0 || height <= 0)
                 return Color.black;
 
-            float x = Mathf.Clamp01(uv.x) * maskWidth - 0.5f;
-            float y = Mathf.Clamp01(uv.y) * maskHeight - 0.5f;
+            float x = Mathf.Clamp01(uv.x) * width - 0.5f;
+            float y = Mathf.Clamp01(uv.y) * height - 0.5f;
             int x0Raw = Mathf.FloorToInt(x);
             int y0Raw = Mathf.FloorToInt(y);
-            int x0 = ClampIndex(x0Raw, maskWidth);
-            int y0 = ClampIndex(y0Raw, maskHeight);
-            int x1 = ClampIndex(x0Raw + 1, maskWidth);
-            int y1 = ClampIndex(y0Raw + 1, maskHeight);
+            int x0 = ClampIndex(x0Raw, width);
+            int y0 = ClampIndex(y0Raw, height);
+            int x1 = ClampIndex(x0Raw + 1, width);
+            int y1 = ClampIndex(y0Raw + 1, height);
             float tx = x - x0Raw;
             float ty = y - y0Raw;
 
-            Color32 c00 = maskPixels[y0 * maskWidth + x0];
-            Color32 c10 = maskPixels[y0 * maskWidth + x1];
-            Color32 c01 = maskPixels[y1 * maskWidth + x0];
-            Color32 c11 = maskPixels[y1 * maskWidth + x1];
+            int i00 = (y0 * width + x0) * 3;
+            int i10 = (y0 * width + x1) * 3;
+            int i01 = (y1 * width + x0) * 3;
+            int i11 = (y1 * width + x1) * 3;
 
-            float r = Mathf.Lerp(Mathf.Lerp(c00.r, c10.r, tx), Mathf.Lerp(c01.r, c11.r, tx), ty) / 255f;
-            float g = Mathf.Lerp(Mathf.Lerp(c00.g, c10.g, tx), Mathf.Lerp(c01.g, c11.g, tx), ty) / 255f;
-            float b = Mathf.Lerp(Mathf.Lerp(c00.b, c10.b, tx), Mathf.Lerp(c01.b, c11.b, tx), ty) / 255f;
+            float r = Mathf.Lerp(Mathf.Lerp(mask[i00], mask[i10], tx), Mathf.Lerp(mask[i01], mask[i11], tx), ty) / 255f;
+            float g = Mathf.Lerp(Mathf.Lerp(mask[i00 + 1], mask[i10 + 1], tx), Mathf.Lerp(mask[i01 + 1], mask[i11 + 1], tx), ty) / 255f;
+            float b = Mathf.Lerp(Mathf.Lerp(mask[i00 + 2], mask[i10 + 2], tx), Mathf.Lerp(mask[i01 + 2], mask[i11 + 2], tx), ty) / 255f;
             return new Color(r, g, b, 1f);
+        }
+
+        internal static NativeArray<byte> BiomeMaskNative { get { return biomeMask; } }
+
+        internal static float OutputSpanRaw(float terrainScale)
+        {
+            return NewHeight / Mathf.Max(0.01f, terrainScale);
         }
 
         static int ClampIndex(int value, int size)
@@ -349,6 +412,228 @@ namespace DaggerfallWorkshop
             if (gm != null && gm.StreamingWorld != null)
                 return gm.StreamingWorld.TerrainScale;
             return TerrainHelper.defaultTerrainScale;
+        }
+
+        /// <summary>
+        /// Parallel tile job: ProjectN raw base grid -> WOD raw base ->
+        /// ProjectN normalized heightmap samples (written directly to
+        /// heightmapData) plus the interior raw-coast mask.
+        /// </summary>
+        public struct WodTileJob : IJobParallelFor
+        {
+            [ReadOnly] public NativeArray<float> rawBasePad;
+            [ReadOnly] public NativeArray<byte> mask;
+            [WriteOnly] public NativeArray<float> heightmapData;
+            [NativeDisableParallelForRestriction]
+            public NativeArray<byte> rawWaterMask;
+            public int maskWidth;
+            public int maskHeight;
+            public int mapX;
+            public int mapY;
+            public int hDim;
+            public int halo;
+            public int padDim;
+            public float outputSpanRaw;
+            public float waterThresholdRaw;
+            public float verticalRebase;
+            public float maxTerrainHeight;
+
+            public void Execute(int index)
+            {
+                int y = index % hDim;
+                int x = index / hDim;
+                float inv = 1f / (hDim - 1f);
+                float rawBase = rawBasePad[(y + halo) * padDim + (x + halo)];
+                float u = (mapX - 1f) + x * inv;
+                float v = mapY - y * inv;
+                float raw = EvaluateRawForJob(rawBase, u, v, outputSpanRaw, mask, maskWidth, maskHeight);
+                if (raw < waterThresholdRaw)
+                    rawWaterMask[(y + halo) * padDim + (x + halo)] = 1;
+                heightmapData[index] = Mathf.Clamp01((raw + verticalRebase) / maxTerrainHeight);
+            }
+        }
+
+        /// <summary>Scans the interior raw-coast bits and sets the coastal flag.</summary>
+        public struct WodCoastFlagJob : IJob
+        {
+            [ReadOnly] public NativeArray<byte> rawWaterMask;
+            public NativeArray<int> waterFlag;
+            public int hDim;
+            public int halo;
+            public int padDim;
+
+            public void Execute()
+            {
+                byte anyWater = 0;
+                for (int y = 0; y < hDim && anyWater == 0; y++)
+                {
+                    int rowBase = (y + halo) * padDim + halo;
+                    for (int x = 0; x < hDim; x++)
+                    {
+                        if (rawWaterMask[rowBase + x] != 0)
+                        {
+                            anyWater = 1;
+                            break;
+                        }
+                    }
+                }
+                waterFlag[0] = anyWater;
+            }
+        }
+
+        /// <summary>Evaluates the padded coastline halo ring in parallel.</summary>
+        public struct WodHaloJob : IJobParallelFor
+        {
+            [ReadOnly] public NativeArray<float> rawBasePad;
+            [ReadOnly] public NativeArray<byte> mask;
+            [ReadOnly] public NativeArray<int> waterFlag;
+            public NativeArray<byte> haloWater;
+            public NativeArray<byte> rawWaterMask;
+            public int maskWidth;
+            public int maskHeight;
+            public int mapX;
+            public int mapY;
+            public int hDim;
+            public int halo;
+            public int padDim;
+            public float outputSpanRaw;
+            public float waterThresholdRaw;
+
+            public void Execute(int index)
+            {
+                if (waterFlag[0] == 0)
+                    return;
+                int py = index / padDim;
+                int px = index - py * padDim;
+                int sy = py - halo;
+                int sx = px - halo;
+                if (sy >= 0 && sy < hDim && sx >= 0 && sx < hDim)
+                    return;
+                float inv = 1f / (hDim - 1f);
+                float fx = sx * inv;
+                float fy = sy * inv;
+                float u = (mapX - 1f) + fx;
+                float v = mapY - fy;
+                float raw = EvaluateRawForJob(rawBasePad[index], u, v,
+                    outputSpanRaw, mask, maskWidth, maskHeight);
+                byte isWater = (byte)(raw < waterThresholdRaw ? 1 : 0);
+                haloWater[index] = isWater;
+                if (isWater != 0)
+                    rawWaterMask[index] = 1;
+            }
+        }
+
+        /// <summary>Evaluates the 65x65 WOD node grid in parallel, writing initial land/water distances.</summary>
+        public struct WodNodeEvalJob : IJobParallelFor
+        {
+            [ReadOnly] public NativeArray<float> rawNodeBase;
+            [ReadOnly] public NativeArray<byte> mask;
+            [ReadOnly] public NativeArray<int> waterFlag;
+            public NativeArray<float> nodeDistance;
+            public int maskWidth;
+            public int maskHeight;
+            public int mapX;
+            public int mapY;
+            public float outputSpanRaw;
+            public float waterThresholdRaw;
+            public float maxNodeDistance;
+
+            public void Execute(int index)
+            {
+                if (waterFlag[0] == 0)
+                    return;
+                int iy = index / WodNodeFinishJob.NodeDim;
+                int ix = index - iy * WodNodeFinishJob.NodeDim;
+                int dy = iy - WodNodeFinishJob.NodeRadius;
+                int dx = ix - WodNodeFinishJob.NodeRadius;
+                float fx = 0.5f + dx;
+                float fy = 0.5f - dy;
+                float u = (mapX - 1f) + fx;
+                float v = mapY - fy;
+                float raw = EvaluateRawForJob(rawNodeBase[index], u, v,
+                    outputSpanRaw, mask, maskWidth, maskHeight);
+                nodeDistance[index] = raw < waterThresholdRaw ? maxNodeDistance : 0f;
+            }
+        }
+
+        /// <summary>Chamfer distance + depth conversion for the node grid.</summary>
+        public struct WodNodeFinishJob : IJob
+        {
+            public const int NodeRadius = 32;
+            public const int NodeDim = 65;
+
+            [ReadOnly] public NativeArray<float> nodeClimateBaseDepth;
+            [ReadOnly] public NativeArray<float> nodeCoarseDistance;
+            [ReadOnly] public NativeArray<int> waterFlag;
+            public NativeArray<float> nodeDistance;
+            public NativeArray<float> nodeScaled;
+            public int mapX;
+            public int mapY;
+            public float terrainScale;
+            public float tileWorldSize;
+            public float baseScaledOceanElevation;
+
+            public void Execute()
+            {
+                if (waterFlag[0] == 0)
+                    return;
+
+                float cell = tileWorldSize;
+                float diag = cell * 1.41421356f;
+                for (int y = 0; y < NodeDim; y++)
+                {
+                    for (int x = 0; x < NodeDim; x++)
+                    {
+                        int i = y * NodeDim + x;
+                        if (nodeDistance[i] <= 0f) continue;
+                        float d = nodeDistance[i];
+                        if (x > 0) d = Mathf.Min(d, nodeDistance[i - 1] + cell);
+                        if (y > 0)
+                        {
+                            d = Mathf.Min(d, nodeDistance[i - NodeDim] + cell);
+                            if (x > 0) d = Mathf.Min(d, nodeDistance[i - NodeDim - 1] + diag);
+                            if (x < NodeDim - 1) d = Mathf.Min(d, nodeDistance[i - NodeDim + 1] + diag);
+                        }
+                        nodeDistance[i] = d;
+                    }
+                }
+                for (int y = NodeDim - 1; y >= 0; y--)
+                {
+                    for (int x = NodeDim - 1; x >= 0; x--)
+                    {
+                        int i = y * NodeDim + x;
+                        if (nodeDistance[i] <= 0f) continue;
+                        float d = nodeDistance[i];
+                        if (x < NodeDim - 1) d = Mathf.Min(d, nodeDistance[i + 1] + cell);
+                        if (y < NodeDim - 1)
+                        {
+                            d = Mathf.Min(d, nodeDistance[i + NodeDim] + cell);
+                            if (x > 0) d = Mathf.Min(d, nodeDistance[i + NodeDim - 1] + diag);
+                            if (x < NodeDim - 1) d = Mathf.Min(d, nodeDistance[i + NodeDim + 1] + diag);
+                        }
+                        nodeDistance[i] = d;
+                    }
+                }
+
+                for (int iy = 0; iy < NodeDim; iy++)
+                {
+                    int dy = iy - NodeRadius;
+                    float nodeSouthY = mapY + dy - 0.5f;
+                    for (int ix = 0; ix < NodeDim; ix++)
+                    {
+                        int dx = ix - NodeRadius;
+                        float nodeX = mapX + dx - 0.5f;
+                        int i = iy * NodeDim + ix;
+                        float shore = Mathf.Max(nodeDistance[i], nodeCoarseDistance[i]);
+                        float depth = ProjectNBathymetry.SampleDepthMeters(
+                            nodeX * tileWorldSize, nodeSouthY * tileWorldSize,
+                            nodeClimateBaseDepth[i], shore);
+                        depth = Mathf.Clamp(depth, ProjectNBathymetry.ShoreStartDepth,
+                            ProjectNBathymetry.MaxDepthMeters);
+                        nodeScaled[i] = baseScaledOceanElevation - depth / terrainScale;
+                    }
+                }
+            }
         }
 
         // WOD parameter values from Assets/interesting_terrains.txt (mod 1.5.0).

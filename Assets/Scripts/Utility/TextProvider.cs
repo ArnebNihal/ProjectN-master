@@ -252,6 +252,8 @@ namespace DaggerfallWorkshop.Utility
             // Collect text items
             List<string> textItems = new List<string>();
             TextFile.Token[] tokens = GetRSCTokens(id);
+            if (tokens == null || tokens.Length == 0)
+                return string.Empty;
             for (int i = 0; i < tokens.Length; i++)
             {
                 if (tokens[i].formatting == TextFile.Formatting.Text)

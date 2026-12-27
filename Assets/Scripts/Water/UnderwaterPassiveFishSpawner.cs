@@ -276,7 +276,7 @@ namespace DeepWaters
             if (group.AttemptsRemaining <= 0 && group.LiveOrPendingCount == 0 && !loggedNoFishPositions)
             {
                 loggedNoFishPositions = true;
-                Debug.LogWarning("[ProjectN Water] Passive fish population found no valid spawn positions on pixel " +
+                Debug.Log("[ProjectN Water] Passive fish population found no valid spawn positions on pixel " +
                     dfTerrain.MapPixelX + "," + dfTerrain.MapPixelY + ".");
             }
         }

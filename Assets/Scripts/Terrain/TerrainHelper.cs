@@ -80,7 +80,9 @@ namespace DaggerfallWorkshop
             int key = mapPixel.mapPixelX + mapPixel.mapPixelY * MapsFile.MaxMapPixelX;
             float blendSamples = 24f;
             DFRegion.LocationTypes locationType = (DFRegion.LocationTypes)mapPixel.LocationType;
-            if (locationType == DFRegion.LocationTypes.TownCity)
+            if (mapPixel.isPortLocation)
+                blendSamples = 16f; // WOD ports use a much tighter apron than inland cities.
+            else if (locationType == DFRegion.LocationTypes.TownCity)
                 blendSamples = 64f;
             else if (locationType == DFRegion.LocationTypes.TownVillage || locationType == DFRegion.LocationTypes.TownHamlet)
                 blendSamples = 40f;
@@ -216,6 +218,7 @@ namespace DaggerfallWorkshop
             ulong id = 0;
             int regionIndex = -1, mapIndex = -1, tileIndex = -1;
             string locationName = string.Empty;
+            bool isPortLocation = false;
             MapSummary mapSummary = new MapSummary();
             bool hasLocation = WorldMaps.HasLocation(mapPixelX, mapPixelY, out mapSummary);
             if (hasLocation)
@@ -228,6 +231,8 @@ namespace DaggerfallWorkshop
                 if (location.Loaded)
                 {
                     locationName = location.Name;
+                    isPortLocation = location.Exterior.ExteriorData.PortTownAndUnknown != 0 &&
+                                     IsCoastalMapPixel(mapPixelX, mapPixelY);
                     #if PROJECTN_DEBUG_LOCATIONS
                     Debug.LogFormat("[LocDebug] terrain {0},{1} -> {2} loaded={3} type={4} size={5}x{6}", mapPixelX, mapPixelY, location.Name, location.Loaded, location.MapTableData.LocationType, location.Exterior.ExteriorData.Width, location.Exterior.ExteriorData.Height);
                     #endif
@@ -261,10 +266,34 @@ namespace DaggerfallWorkshop
                 mapLocationIndex = mapIndex,
                 locationID = id,
                 locationName = locationName,
-                LocationType = hasLocation ? mapSummary.LocationType : DFRegion.LocationTypes.None
+                LocationType = hasLocation ? mapSummary.LocationType : DFRegion.LocationTypes.None,
+                isPortLocation = hasLocation && isPortLocation
             };
 
             return mapPixel;
+        }
+
+        // A port-flagged city only uses WOD port-waterline shaping when its map
+        // pixel actually borders a coastal/ocean pixel. An inland port-flagged
+        // city keeps the normal city target instead of being flattened into a
+        // low pit around its surroundings.
+        static bool IsCoastalMapPixel(int mapPixelX, int mapPixelY)
+        {
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    if (dx == 0 && dy == 0)
+                        continue;
+                    int x = mapPixelX + dx;
+                    int y = mapPixelY + dy;
+                    if (x < 0 || y < 0 || x >= MapsFile.WorldWidth || y >= MapsFile.WorldHeight)
+                        continue;
+                    if (ClimateData.GetClimateValue(x, y) == (int)MapsFile.Climates.Ocean)
+                        return true;
+                }
+            }
+            return false;
         }
 
         // Determines tile origin of location inside terrain area.
@@ -492,12 +521,17 @@ namespace DaggerfallWorkshop
 
         public static JobHandle ScheduleBlendLocationTerrainJob(ref MapPixelData mapPixel, JobHandle dependencies)
         {
+            ITerrainSampler sampler = DaggerfallUnity.Instance.TerrainSampler;
+            bool usePortTarget = mapPixel.isPortLocation && ProjectNWodTerrain.Enabled && sampler is ProjectNTerrainSampler;
             BlendLocationTerrainJob blendLocationTerrainJob = new BlendLocationTerrainJob()
             {
                 heightmapData = mapPixel.heightmapData,
                 avgMaxHeight = mapPixel.avgMaxHeight,
-                hDim = DaggerfallUnity.Instance.TerrainSampler.HeightmapDimension,
+                hDim = sampler.HeightmapDimension,
                 locationRect = mapPixel.locationRect,
+                usePortTarget = usePortTarget,
+                portTargetHeight = usePortTarget ? ProjectNTerrainSampler.PortLocationTargetNormalized(sampler) : 0f,
+                portMaxDrop = usePortTarget ? ProjectNTerrainSampler.PortLocationMaxDropNormalized(sampler) : 0f,
             };
             int extraBlendSpace = ExtraBlendSpace(mapPixel.LocationType);
             if (extraBlendSpace > 0)
@@ -620,6 +654,9 @@ namespace DaggerfallWorkshop
 
             public int hDim;
             public Rect locationRect;
+            public bool usePortTarget;
+            public float portTargetHeight;
+            public float portMaxDrop;
 
             public void Execute()
             {
@@ -637,7 +674,10 @@ namespace DaggerfallWorkshop
 
                 // Flatten location area and blend with surrounding heights
                 float strength = 0;
-                float targetHeight = avgMaxHeight[avgHeightIdx];
+                float naturalTargetHeight = avgMaxHeight[avgHeightIdx];
+                float targetHeight = usePortTarget
+                    ? Mathf.Max(portTargetHeight, naturalTargetHeight - portMaxDrop)
+                    : naturalTargetHeight;
                 for (int y = 0; y < hDim; y++)
                 {
                     float v = (float)y / (float)(hDim - 1);
@@ -662,12 +702,16 @@ namespace DaggerfallWorkshop
                         }
                         else
                         {
-                            float xs = 0, ys = 0;
-                            if (u <= xMin) xs = u * leftScale; else if (u >= xMax) xs = (1 - u) * rightScale;
-                            if (v <= yMin) ys = v * topScale; else if (v >= yMax) ys = (1 - v) * bottomScale;
-                            // Smooth product avoids the diagonal crease the old
-                            // linear xs*ys corner blend produced.
-                            strength = SmootherStep01(xs) * SmootherStep01(ys);
+                            // Outside the rect on both axes: use a radial falloff
+                            // in blend-width units. The old product of two edge
+                            // weights pinched the corner into a ridge/crease.
+                            float ux = 0f, uy = 0f;
+                            if (u < xMin) ux = (xMin - u) * leftScale;
+                            else if (u > xMax) ux = (u - xMax) * rightScale;
+                            if (v < yMin) uy = (yMin - v) * topScale;
+                            else if (v > yMax) uy = (v - yMax) * bottomScale;
+                            float radial = Mathf.Sqrt(ux * ux + uy * uy);
+                            strength = SmootherStep01(1f - Mathf.Clamp01(radial));
                         }
 
                         int idx = JobA.Idx(y, x, hDim);
@@ -681,6 +725,7 @@ namespace DaggerfallWorkshop
                     }
                 }
             }
+
         }
 
         // Converts tileMap data to color array for use by shader

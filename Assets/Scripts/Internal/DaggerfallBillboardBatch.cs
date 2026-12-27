@@ -212,8 +212,8 @@ namespace DaggerfallWorkshop
                     ___schedule.Begin();
                     AnimateUVJob animateUVJob = new AnimateUVJob
                     {
-                        atlasRects = new NativeArray<Rect>(cachedMaterial.atlasRects, Allocator.TempJob),
-                        atlasIndices = new NativeArray<RecordIndex>(cachedMaterial.atlasIndices, Allocator.TempJob),
+                        atlasRects = new NativeArray<Rect>(cachedMaterial.atlasRects, Allocator.Persistent),
+                        atlasIndices = new NativeArray<RecordIndex>(cachedMaterial.atlasIndices, Allocator.Persistent),
                         billboards = billboardData,
                         uv = meshUVs,
                     };
@@ -519,7 +519,7 @@ namespace DaggerfallWorkshop
                 AddItemsJob job = new AddItemsJob
                 {
                     source = items,
-                    atlasFrameCounts = new NativeArray<int>(cachedMaterial.atlasFrameCounts, Allocator.TempJob),
+                    atlasFrameCounts = new NativeArray<int>(cachedMaterial.atlasFrameCounts, Allocator.Persistent),
                     randomStartFrame = RandomStartFrame,
                     seed = (uint)((System.Environment.TickCount * this.GetHashCode()).GetHashCode()),
                     blockOrigin = BlockOrigin,
@@ -540,7 +540,7 @@ namespace DaggerfallWorkshop
         {
             ___AddItemsAsync.Begin();
 
-            NativeArray<BasicInfo> data = new NativeArray<BasicInfo>(items, Allocator.TempJob);
+            NativeArray<BasicInfo> data = new NativeArray<BasicInfo>(items, Allocator.Persistent);
             JobHandle op = AddItemsAsync(data, dependency);
             new DeallocateArrayJob<BasicInfo>(data).Schedule(op);
 
@@ -621,7 +621,7 @@ namespace DaggerfallWorkshop
         {
             ___AddItemsAsync.Begin();
 
-            NativeArray<CustomInfo> data = new NativeArray<CustomInfo>(items, Allocator.TempJob);
+            NativeArray<CustomInfo> data = new NativeArray<CustomInfo>(items, Allocator.Persistent);
             JobHandle op = AddItemsAsync(data, dependency);
             new DeallocateArrayJob<CustomInfo>(data).Schedule(op);
 
@@ -675,7 +675,7 @@ namespace DaggerfallWorkshop
             int minRecord = (TextureArchive < 500 || TextureArchive >= 1030) ? 0 : 1;
             int maxRecord = cachedMaterial.atlasIndices.Length;
 
-            NativeArray<BasicInfo> items = new NativeArray<BasicInfo>(RandomDepth * RandomWidth, Allocator.TempJob);
+            NativeArray<BasicInfo> items = new NativeArray<BasicInfo>(RandomDepth * RandomWidth, Allocator.Persistent);
             float dist = RandomSpacing;
             int i = 0;
             for (int y = 0; y < RandomDepth; y++)
@@ -752,14 +752,14 @@ namespace DaggerfallWorkshop
             ___schedule.Begin();
             ResizeMeshBuffers();
             int numBillboards = billboardData.Length;
-            NativeArray<float3> origins = new NativeArray<float3>(numBillboards, Allocator.TempJob, NativeArrayOptions.UninitializedMemory);
-            NativeArray<float2> sizes = new NativeArray<float2>(numBillboards, Allocator.TempJob, NativeArrayOptions.UninitializedMemory);
+            NativeArray<float3> origins = new NativeArray<float3>(numBillboards, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+            NativeArray<float2> sizes = new NativeArray<float2>(numBillboards, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
 
             JobHandle getCustomBatchDataJobHandle = new GetCustomMaterialBatchDataJob
             {
                 billboards = billboardData,
-                atlasRects = new NativeArray<Rect>(cachedMaterial.atlasRects, Allocator.TempJob),
-                atlasIndices = new NativeArray<RecordIndex>(cachedMaterial.atlasIndices, Allocator.TempJob),
+                atlasRects = new NativeArray<Rect>(cachedMaterial.atlasRects, Allocator.Persistent),
+                atlasIndices = new NativeArray<RecordIndex>(cachedMaterial.atlasIndices, Allocator.Persistent),
                 origin = origins,
                 size = sizes,
             }.Schedule(numBillboards, 128, Dependency);
@@ -858,17 +858,17 @@ namespace DaggerfallWorkshop
             ___schedule.Begin();
             ResizeMeshBuffers();
             int numBillboards = billboardData.Length;
-            NativeArray<float3> origins = new NativeArray<float3>(numBillboards, Allocator.TempJob, NativeArrayOptions.UninitializedMemory);
-            NativeArray<float2> sizes = new NativeArray<float2>(numBillboards, Allocator.TempJob, NativeArrayOptions.UninitializedMemory);
-            NativeArray<Rect> uvrects = new NativeArray<Rect>(numBillboards, Allocator.TempJob, NativeArrayOptions.UninitializedMemory);
+            NativeArray<float3> origins = new NativeArray<float3>(numBillboards, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+            NativeArray<float2> sizes = new NativeArray<float2>(numBillboards, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+            NativeArray<Rect> uvrects = new NativeArray<Rect>(numBillboards, Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
 
             GetBatchDataJob getBatchDataJob = new GetBatchDataJob
             {
                 billboards = billboardData,
-                recordSize = new NativeArray<Vector2>(cachedMaterial.recordSizes, Allocator.TempJob).Reinterpret<float2>(),
-                recordScale = new NativeArray<Vector2>(cachedMaterial.recordScales, Allocator.TempJob).Reinterpret<float2>(),
-                atlasRects = new NativeArray<Rect>(cachedMaterial.atlasRects, Allocator.TempJob),
-                atlasIndices = new NativeArray<RecordIndex>(cachedMaterial.atlasIndices, Allocator.TempJob),
+                recordSize = new NativeArray<Vector2>(cachedMaterial.recordSizes, Allocator.Persistent).Reinterpret<float2>(),
+                recordScale = new NativeArray<Vector2>(cachedMaterial.recordScales, Allocator.Persistent).Reinterpret<float2>(),
+                atlasRects = new NativeArray<Rect>(cachedMaterial.atlasRects, Allocator.Persistent),
+                atlasIndices = new NativeArray<RecordIndex>(cachedMaterial.atlasIndices, Allocator.Persistent),
                 scaleDivisor = BlocksFile.ScaleDivisor,
 
                 origin = origins,

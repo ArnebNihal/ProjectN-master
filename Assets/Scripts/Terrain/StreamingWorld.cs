@@ -105,6 +105,13 @@ namespace DaggerfallWorkshop
 
         bool init;
         bool terrainUpdateRunning;
+        bool preloadActive;
+        Vector3 lastSafePlayerPos;
+        bool hasLastSafePlayerPos;
+        bool loadingPauseOwned;
+        int worldGeneration;
+        int preloadTotal;
+        int preloadCompleted;
         int lastLocationBlockFrame = -1;
         bool updateLocations;
         int lastSeasonRefreshDay = -1;
@@ -128,7 +135,7 @@ namespace DaggerfallWorkshop
         /// <summary>
         /// True if world is currently initialising.
         /// </summary>
-        public bool IsInit { get { return init; } }
+        public bool IsInit { get { return init || preloadActive; } }
 
         /// <summary>
         /// Gets the scene name for the current map pixel.
@@ -241,6 +248,20 @@ namespace DaggerfallWorkshop
 
         void Update()
         {
+            // A dungeon/interior load can suppress the exterior world while a
+            // previous exterior preload was still active. Never leave the game
+            // paused behind the loading overlay in that case.
+            if (preloadActive && suppressWorld)
+            {
+                preloadActive = false;
+                if (loadingPauseOwned)
+                {
+                    loadingPauseOwned = false;
+                    if (GameManager.IsGamePaused)
+                        GameManager.Instance.PauseGame(false);
+                }
+            }
+
             // Cannot proceed until ready and player is set
             if (!ReadyCheck())
                 return;
@@ -260,7 +281,9 @@ namespace DaggerfallWorkshop
             if ((mapPixelChanged || init) && terrainUpdateRunning)
             {
                 updateLocations = true;
-                return;
+                if (init || preloadActive)
+                    return; // destination preload barrier still holds the player
+                mapPixelChanged = false; // finish the active walking batch first; next frame retries
             }
 
             if (mapPixelChanged)
@@ -281,25 +304,50 @@ namespace DaggerfallWorkshop
 
             if (mapPixelChanged || init)
             {
+                if (init)
+                {
+                    preloadActive = true;
+                    preloadTotal = 0;
+                    preloadCompleted = 0;
+                    if (!GameManager.IsGamePaused)
+                    {
+                        GameManager.Instance.PauseGame(true);
+                        loadingPauseOwned = true;
+                    }
+                }
                 Debug.Log(string.Format("Entering new map pixel X={0}, Y={1}", mapPixel.X, mapPixel.Y));
                 prevMapPixel = new DFPosition(MapPixelX, MapPixelY);
                 MapPixelX = mapPixel.X;
                 MapPixelY = mapPixel.Y;
                 UpdateWorld();
-                InitPlayerTerrain();
+                if (!InitPlayerTerrain())
+                {
+                    init = false;
+                    preloadActive = false;
+                    if (loadingPauseOwned)
+                    {
+                        loadingPauseOwned = false;
+                        if (GameManager.IsGamePaused)
+                            GameManager.Instance.PauseGame(false);
+                    }
+                    return;
+                }
                 StartCoroutine(UpdateTerrains());
                 updateLocations = true;
                 init = false;
             }
 
-            // Exit if terrain data still updating
-            // Raise location update flag any time terrain updates
+            // While a walking-driven batch is running, keep rendering/movement
+            // alive. Destination preload (preloadActive) still returns below.
             if (terrainUpdateRunning)
             {
                 updateLocations = true;
-                return;
+                if (preloadActive)
+                    return;
             }
 
+            if (!terrainUpdateRunning)
+            {
             // Update locations when terrain data finished
             // This flag is raised during terrain update
             if (updateLocations)
@@ -309,7 +357,6 @@ namespace DaggerfallWorkshop
             }
 
             // Per-pixel seasonal textures change only when the day advances.
-            if (!terrainUpdateRunning)
             {
                 int dayOfYear = dfUnity.WorldTime.Now.DayOfYear;
                 if (lastSeasonRefreshDay < 0)
@@ -340,6 +387,7 @@ namespace DaggerfallWorkshop
                         StartCoroutine(UpdateTerrains());
                 }
             }
+            }
 
             // Reposition player
             if (autoRepositionMethod != RepositionMethods.None)
@@ -364,6 +412,17 @@ namespace DaggerfallWorkshop
                 autoRepositionMethod = RepositionMethods.None;
             }
 
+            if (preloadActive && !terrainUpdateRunning)
+            {
+                preloadActive = false;
+                if (loadingPauseOwned)
+                {
+                    loadingPauseOwned = false;
+                    if (GameManager.IsGamePaused)
+                        GameManager.Instance.PauseGame(false);
+                }
+            }
+
             // Do not update world position if player is inside dungeon
             // This can cause player to become desynced from world as dungeon can
             // actually extend beyond the current map pixel area
@@ -372,8 +431,34 @@ namespace DaggerfallWorkshop
 
             // Get distance player has moved in world map units and apply to world position
             Vector3 playerPos = LocalPlayerGPS.transform.position;
-            worldX += (playerPos.x - lastPlayerPos.x) * SceneMapRatio;
-            worldZ += (playerPos.z - lastPlayerPos.z) * SceneMapRatio;
+            double nextWorldX = worldX + (playerPos.x - lastPlayerPos.x) * SceneMapRatio;
+            double nextWorldZ = worldZ + (playerPos.z - lastPlayerPos.z) * SceneMapRatio;
+
+            // Walking guard: never let the player enter a map pixel whose terrain
+            // has not been promoted yet. Hold them at the last safe ground point
+            // until the active streaming batch finishes.
+            DFPosition predictedPixel = MapsFile.WorldCoordToMapPixel((int)nextWorldX, (int)nextWorldZ);
+            bool guardApplies = !suppressWorld && !IsRepositioningPlayer &&
+                                autoRepositionMethod == RepositionMethods.None &&
+                                !GameManager.Instance.PlayerEnterExit.IsPlayerInside;
+            if (guardApplies && !IsTerrainReadyAtPixel(predictedPixel.X, predictedPixel.Y))
+            {
+                if (hasLastSafePlayerPos)
+                {
+                    LocalPlayerGPS.transform.position = lastSafePlayerPos;
+                    playerPos = lastSafePlayerPos;
+                    lastPlayerPos = lastSafePlayerPos;
+                    if (GameManager.Instance.PlayerMotor != null)
+                    {
+                        GameManager.Instance.PlayerMotor.CancelMovement = true;
+                        GameManager.Instance.PlayerMotor.FreezeMotor = 0.2f;
+                    }
+                    return;
+                }
+            }
+
+            worldX = nextWorldX;
+            worldZ = nextWorldZ;
 
             // Sync PlayerGPS to new world position
             LocalPlayerGPS.WorldX = (int)worldX;
@@ -382,8 +467,32 @@ namespace DaggerfallWorkshop
             // Update last player position
             lastPlayerPos = playerPos;
 
+            // Remember safe ground while standing on ready terrain.
+            if (guardApplies && GameManager.Instance.PlayerMotor != null &&
+                GameManager.Instance.PlayerMotor.IsGrounded &&
+                IsTerrainReadyAtPixel(MapPixelX, MapPixelY))
+            {
+                lastSafePlayerPos = playerPos;
+                hasLastSafePlayerPos = true;
+            }
+
             // Update index of terrain tile beneath player in world
             UpdatePlayerTerrainTileIndex();
+        }
+
+        bool IsTerrainReadyAtPixel(int mapPixelX, int mapPixelY)
+        {
+            int key = TerrainHelper.MakeTerrainKey(mapPixelX, mapPixelY);
+            if (!terrainIndexDict.TryGetValue(key, out int index))
+                return false;
+            if (!terrainArray[index].active || terrainArray[index].terrainObject == null ||
+                !terrainArray[index].terrainObject.activeSelf)
+                return false;
+            DaggerfallTerrain df = terrainArray[index].terrainObject.GetComponent<DaggerfallTerrain>();
+            if (df == null || df.MapPixelX != mapPixelX || df.MapPixelY != mapPixelY)
+                return false;
+            Terrain terrain = terrainArray[index].terrainObject.GetComponent<Terrain>();
+            return terrain != null && terrain.terrainData != null;
         }
 
         void UpdatePlayerTerrainTileIndex()
@@ -419,6 +528,8 @@ namespace DaggerfallWorkshop
 
         void OnGUI()
         {
+            // Loading overlay/counter hidden for now; the preload barrier still pauses and waits.
+
             if (Event.current.type.Equals(EventType.Repaint) && ShowDebugString)
             {
                 GUIStyle style = new GUIStyle();
@@ -667,6 +778,7 @@ namespace DaggerfallWorkshop
             worldX = LocalPlayerGPS.WorldX;
             worldZ = LocalPlayerGPS.WorldZ;
 
+            hasLastSafePlayerPos = false;
             init = true;
             RaiseOnInitWorldEvent();
         }
@@ -701,20 +813,30 @@ namespace DaggerfallWorkshop
         }
 
         // Fully init central terrain so player can be dropped into world as soon as possible
-        private void InitPlayerTerrain()
+        private bool InitPlayerTerrain()
         {
             if (!init)
-                return;
+                return true;
 
 #if SHOW_LAYOUT_TIMES
             System.Diagnostics.Stopwatch stopwatch = System.Diagnostics.Stopwatch.StartNew();
 #endif
 
             CollectLooseObjects();
-            int playerTerrainIndex = terrainIndexDict[TerrainHelper.MakeTerrainKey(MapPixelX, MapPixelY)];
+            int playerTerrainKey = TerrainHelper.MakeTerrainKey(MapPixelX, MapPixelY);
+            if (!terrainIndexDict.TryGetValue(playerTerrainKey, out int playerTerrainIndex))
+            {
+                Debug.LogError("StreamingWorld: central terrain " + MapPixelX + "," + MapPixelY + " was not placed.");
+                return false;
+            }
 
-            UpdateTerrainData(terrainArray[playerTerrainIndex]);
+            bool centerReady = UpdateTerrainData(terrainArray[playerTerrainIndex]);
             terrainArray[playerTerrainIndex].updateData = false;
+            if (!centerReady)
+            {
+                Debug.LogError("StreamingWorld: central terrain " + MapPixelX + "," + MapPixelY + " failed to build.");
+                return false;
+            }
 
             UpdateTerrainNature(terrainArray[playerTerrainIndex]);
             terrainArray[playerTerrainIndex].updateNature = false;
@@ -731,13 +853,16 @@ namespace DaggerfallWorkshop
             // tile-entry frame with the whole location layout.
             StartCoroutine(UpdateLocation(playerTerrainIndex, true));
             terrainArray[playerTerrainIndex].updateLocation = false;
+            return true;
         }
 
         private IEnumerator UpdateTerrains()
         {
+            int generation = worldGeneration;
             RaiseOnUpdateTerrainsStartEvent();
             terrainUpdateRunning = true;
-
+            try
+            {
 #if SHOW_LAYOUT_TIMES
             System.Diagnostics.Stopwatch stopwatch = System.Diagnostics.Stopwatch.StartNew();
 #endif
@@ -745,33 +870,38 @@ namespace DaggerfallWorkshop
             // Update terrain heights and nature billboards
             CollectTerrains();
 
-            // Build location tiles first so their flattened target heights are
-            // available to the neighbour-edge blend used by surrounding tiles.
-            for (int i = 0; i < terrainArray.Length; i++)
+            if (preloadActive)
             {
-                if (terrainArray[i].active && terrainArray[i].updateData && terrainArray[i].hasLocation)
-                {
-                    if (init)
-                        UpdateTerrainData(terrainArray[i]);
-                    else
-                        yield return StartCoroutine(UpdateTerrainDataCoroutine(terrainArray[i]));
-                    terrainArray[i].updateData = false;
-                    MarkNeighbourTerrainsForBlendUpdate(terrainArray[i].mapPixelX, terrainArray[i].mapPixelY);
-                }
+                preloadTotal = 1;
+                preloadCompleted = 0;
+                for (int i = 0; i < terrainArray.Length; i++)
+                    if (terrainArray[i].active && terrainArray[i].updateData)
+                        preloadTotal++;
             }
+
+            // Location tiles must finish first: ScheduleBlendNeighbourLocationTerrainJob
+            // snapshots TerrainHelper.locationBlendCache on the main thread when a
+            // neighbour calls BeginMapPixelDataUpdate.
+            List<int> pending = new List<int>();
+            for (int i = 0; i < terrainArray.Length; i++)
+                if (terrainArray[i].active && terrainArray[i].updateData && terrainArray[i].hasLocation)
+                    pending.Add(i);
+            yield return StartCoroutine(UpdateTerrainDataBatch(pending, generation));
+            if (generation != worldGeneration)
+                yield break;
+
+            pending.Clear();
+            for (int i = 0; i < terrainArray.Length; i++)
+                if (terrainArray[i].active && terrainArray[i].updateData)
+                    pending.Add(i);
+            yield return StartCoroutine(UpdateTerrainDataBatch(pending, generation));
+            if (generation != worldGeneration)
+                yield break;
 
             for (int i = 0; i < terrainArray.Length; i++)
             {
                 if (terrainArray[i].active)
                 {
-                    if (terrainArray[i].updateData)
-                    {
-                        if (init)
-                            UpdateTerrainData(terrainArray[i]);
-                        else
-                            yield return StartCoroutine(UpdateTerrainDataCoroutine(terrainArray[i]));
-                        terrainArray[i].updateData = false;
-                    }
                     if (terrainArray[i].updateNature)
                     {
                         UpdateTerrainNature(terrainArray[i]);
@@ -791,22 +921,142 @@ namespace DaggerfallWorkshop
 
             // If this is an init we can use the load time to unload unused assets
             // Keeps memory usage much lower over time
-            if (init)
+            if (preloadActive)
             {
                 DaggerfallUnity.Instance.PruneCache();
                 DaggerfallGC.ThrottledUnloadUnusedAssets();
             }
 
+            if (generation != worldGeneration)
+                yield break;
+
             // Set terrain neighbours
             UpdateNeighbours();
+
+            if (preloadActive)
+            {
+                preloadCompleted = preloadTotal;
+            }
 
 #if SHOW_LAYOUT_TIMES
             stopwatch.Stop();
             DaggerfallUnity.LogMessage(string.Format("Time to update terrains: {0}ms", stopwatch.ElapsedMilliseconds), true);
 #endif
+            }
+            finally
+            {
+                terrainUpdateRunning = false;
+                RaiseOnUpdateTerrainsEndEvent();
+            }
+        }
 
-            terrainUpdateRunning = false;
-            RaiseOnUpdateTerrainsEndEvent();
+        /// <summary>
+        /// Runs a list of tile updates concurrently (bounded starts/in-flight)
+        /// instead of waiting for one tile at a time. The player is held by the
+        /// preload barrier / terrainUpdateRunning gate for the duration.
+        /// </summary>
+        private IEnumerator UpdateTerrainDataBatch(List<int> indices, int generation)
+        {
+            const int maxInFlight = 6;
+            const int maxStartsPerFrame = 2;
+            List<int> inFlight = new List<int>();
+            int next = 0;
+
+            try
+            {
+            while (next < indices.Count || inFlight.Count > 0)
+            {
+                if (generation != worldGeneration)
+                {
+                    for (int k = 0; k < inFlight.Count; k++)
+                    {
+                        TerrainDesc staleDesc = terrainArray[inFlight[k]];
+                        if (staleDesc.terrainObject != null)
+                        {
+                            DaggerfallTerrain staleTerrain = staleDesc.terrainObject.GetComponent<DaggerfallTerrain>();
+                            if (staleTerrain != null)
+                                staleTerrain.AbortUpdate();
+                        }
+                    }
+                    inFlight.Clear();
+                    yield break;
+                }
+
+                int started = 0;
+                while (next < indices.Count && inFlight.Count < maxInFlight && started < maxStartsPerFrame)
+                {
+                    int idx = indices[next++];
+                    if (!terrainArray[idx].active || !terrainArray[idx].updateData || terrainArray[idx].terrainObject == null)
+                        continue;
+                    DaggerfallTerrain df = terrainArray[idx].terrainObject.GetComponent<DaggerfallTerrain>();
+                    if (df == null)
+                        continue;
+                    try
+                    {
+                        df.AbortUpdate();
+                        df.TerrainScale = TerrainScale;
+                        df.MapPixelX = terrainArray[idx].mapPixelX;
+                        df.MapPixelY = terrainArray[idx].mapPixelY;
+                        df.InstantiateTerrain();
+                        JobHandle handle = df.BeginMapPixelDataUpdate(dfUnity.TerrainTexturing);
+                        df.ActiveUpdateJobHandle = handle;
+                        inFlight.Add(idx);
+                        started++;
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.LogException(ex);
+                        df.AbortUpdate();
+                        terrainArray[idx].updateData = false;
+                    }
+                }
+
+                for (int k = inFlight.Count - 1; k >= 0; k--)
+                {
+                    int idx = inFlight[k];
+                    if (!terrainArray[idx].active || terrainArray[idx].terrainObject == null)
+                    {
+                        if (terrainArray[idx].terrainObject != null)
+                        {
+                            DaggerfallTerrain stale = terrainArray[idx].terrainObject.GetComponent<DaggerfallTerrain>();
+                            if (stale != null)
+                                stale.AbortUpdate();
+                        }
+                        inFlight.RemoveAt(k);
+                        continue;
+                    }
+
+                    DaggerfallTerrain df = terrainArray[idx].terrainObject.GetComponent<DaggerfallTerrain>();
+                    if (df == null || !df.ActiveUpdateJobHandle.IsCompleted)
+                        continue;
+
+                    bool ok = CompleteUpdateTerrainDataJobs(terrainArray[idx], df, df.ActiveUpdateJobHandle);
+                    terrainArray[idx].updateData = false;
+                    if (ok && terrainArray[idx].hasLocation)
+                        MarkNeighbourTerrainsForBlendUpdate(terrainArray[idx].mapPixelX, terrainArray[idx].mapPixelY);
+                    inFlight.RemoveAt(k);
+                    if (preloadActive)
+                        preloadCompleted++;
+                }
+
+                if (next >= indices.Count && inFlight.Count == 0)
+                    break;
+                yield return null;
+            }
+            }
+            finally
+            {
+                for (int k = 0; k < inFlight.Count; k++)
+                {
+                    TerrainDesc desc = terrainArray[inFlight[k]];
+                    if (desc.terrainObject == null)
+                        continue;
+                    DaggerfallTerrain df = desc.terrainObject.GetComponent<DaggerfallTerrain>();
+                    if (df != null)
+                        df.AbortUpdate();
+                }
+                inFlight.Clear();
+            }
         }
 
         private void UpdateLocations()
@@ -830,6 +1080,9 @@ namespace DaggerfallWorkshop
         {
             if (terrainArray[index].active && terrainArray[index].hasLocation && terrainArray[index].updateLocation)
             {
+                int generation = worldGeneration;
+                int locationPixelX = terrainArray[index].mapPixelX;
+                int locationPixelY = terrainArray[index].mapPixelY;
 #if SHOW_LAYOUT_TIMES
                 System.Diagnostics.Stopwatch stopwatch = System.Diagnostics.Stopwatch.StartNew();
 #endif
@@ -908,6 +1161,19 @@ namespace DaggerfallWorkshop
                                 lastLocationBlockFrame = Time.frameCount;
                             }
 
+                            if (generation != worldGeneration || !terrainArray[index].active ||
+                                terrainArray[index].mapPixelX != locationPixelX ||
+                                terrainArray[index].mapPixelY != locationPixelY ||
+                                locationObject == null)
+                            {
+                                if (locationObject != null)
+                                {
+                                    looseObjectsList.RemoveAll(l => l.gameObject == locationObject);
+                                    UnityEngine.Object.Destroy(locationObject);
+                                }
+                                yield break;
+                            }
+
                             // Set block origin for billboard batches
                             // This causes next additions to be offset by this position
                             Vector3 blockOrigin = origin + new Vector3((x * RMBLayout.RMBSide), 0, (y * RMBLayout.RMBSide));
@@ -949,6 +1215,19 @@ namespace DaggerfallWorkshop
                                 yield return new WaitForEndOfFrame();
                         }
                     }
+                    if (generation != worldGeneration || !terrainArray[index].active ||
+                        terrainArray[index].mapPixelX != locationPixelX ||
+                        terrainArray[index].mapPixelY != locationPixelY ||
+                        locationObject == null)
+                    {
+                        if (locationObject != null)
+                        {
+                            looseObjectsList.RemoveAll(l => l.gameObject == locationObject);
+                            UnityEngine.Object.Destroy(locationObject);
+                        }
+                        yield break;
+                    }
+
                     // Apply climate once after all blocks are built instead of
                     // reprocessing every child mesh after each block.
                     dfLocation.ApplyClimateSettings();
@@ -1131,6 +1410,9 @@ namespace DaggerfallWorkshop
         // Remove managed child objects
         private void ClearStreamingWorld()
         {
+            // Invalidate any coroutine-held terrain batch from the previous world.
+            worldGeneration++;
+
             // Collect everything
             CollectTerrains(true);
             CollectLooseObjects(true);
@@ -1389,37 +1671,50 @@ namespace DaggerfallWorkshop
         }
 
         // Update terrain data.
-        public void UpdateTerrainData(TerrainDesc terrainDesc)
+        public bool UpdateTerrainData(TerrainDesc terrainDesc)
         {
             // Instantiate Daggerfall terrain
             DaggerfallTerrain dfTerrain = terrainDesc.terrainObject.GetComponent<DaggerfallTerrain>();
-            if (dfTerrain)
-            {
-                dfTerrain.TerrainScale = TerrainScale;
-                dfTerrain.MapPixelX = terrainDesc.mapPixelX;
-                dfTerrain.MapPixelY = terrainDesc.mapPixelY;
-                dfTerrain.InstantiateTerrain();
-            }
+            if (!dfTerrain)
+                return false;
+
+            dfTerrain.AbortUpdate();
+            dfTerrain.TerrainScale = TerrainScale;
+            dfTerrain.MapPixelX = terrainDesc.mapPixelX;
+            dfTerrain.MapPixelY = terrainDesc.mapPixelY;
+            dfTerrain.InstantiateTerrain();
 
             // Update data for terrain
             JobHandle updateTerrainDataJobHandle = dfTerrain.BeginMapPixelDataUpdate(dfUnity.TerrainTexturing);
+            dfTerrain.ActiveUpdateJobHandle = updateTerrainDataJobHandle;
 
-            CompleteUpdateTerrainDataJobs(terrainDesc, dfTerrain, updateTerrainDataJobHandle);
+            return CompleteUpdateTerrainDataJobs(terrainDesc, dfTerrain, updateTerrainDataJobHandle);
         }
 
-        private void CompleteUpdateTerrainDataJobs(TerrainDesc terrainDesc, DaggerfallTerrain dfTerrain, JobHandle updateTerrainDataJobHandle)
+        private bool CompleteUpdateTerrainDataJobs(TerrainDesc terrainDesc, DaggerfallTerrain dfTerrain, JobHandle updateTerrainDataJobHandle)
         {
-            // Ensure jobs have completed.
-            updateTerrainDataJobHandle.Complete();
-            dfTerrain.CompleteMapPixelDataUpdate(dfUnity.TerrainTexturing);
+            try
+            {
+                // Ensure jobs have completed.
+                updateTerrainDataJobHandle.Complete();
+                dfTerrain.ActiveUpdateJobHandle = default(JobHandle);
+                dfTerrain.CompleteMapPixelDataUpdate(dfUnity.TerrainTexturing);
 
-            // Promote data to live terrain
-            dfTerrain.UpdateClimateMaterial(init);
-            dfTerrain.PromoteTerrainData();
+                // Promote data to live terrain
+                dfTerrain.UpdateClimateMaterial(init);
+                dfTerrain.PromoteTerrainData();
 
-            // Only set active again once complete
-            terrainDesc.terrainObject.SetActive(true);
-            terrainDesc.terrainObject.name = TerrainHelper.GetTerrainName(dfTerrain.MapPixelX, dfTerrain.MapPixelY);
+                // Only set active again once complete
+                terrainDesc.terrainObject.SetActive(true);
+                terrainDesc.terrainObject.name = TerrainHelper.GetTerrainName(dfTerrain.MapPixelX, dfTerrain.MapPixelY);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.LogException(ex);
+                dfTerrain.AbortUpdate();
+                return false;
+            }
         }
 
         // Update terrain data using coroutine to decouple from main thread & FPS.
@@ -1436,6 +1731,7 @@ namespace DaggerfallWorkshop
             }
 
             JobHandle updateTerrainDataJobHandle = dfTerrain.BeginMapPixelDataUpdate(dfUnity.TerrainTexturing);
+            dfTerrain.ActiveUpdateJobHandle = updateTerrainDataJobHandle;
             yield return new WaitUntil(() => updateTerrainDataJobHandle.IsCompleted);
 
             CompleteUpdateTerrainDataJobs(terrainDesc, dfTerrain, updateTerrainDataJobHandle);
@@ -1615,14 +1911,25 @@ namespace DaggerfallWorkshop
 
             // Get terrain
             Terrain terrain = terrainArray[terrainIndexDict[key]].terrainObject.GetComponent<Terrain>();
+            if (terrain == null || terrain.terrainData == null)
+            {
+                Debug.LogWarning("StreamingWorld: terrain " + mapPixelX + "," + mapPixelY + " is not ready for reposition yet.");
+                return;
+            }
 
             // Sample height at this position
             CharacterController controller = LocalPlayerGPS.gameObject.GetComponent<CharacterController>();
-            if (controller)
+            if (!controller)
+            {
+                Debug.LogError("StreamingWorld: Could not find CharacterController peered with LocalPlayerGPS.");
+                return;
+            }
+
+            IsRepositioningPlayer = true;
+            try
             {
                 // Get target position at terrain height + player standing height
                 // This is our minimum height before player falls through world
-                IsRepositioningPlayer = true;
                 Vector3 targetPosition = new Vector3(position.x, 0, position.z);
                 float height = terrain.SampleHeight(targetPosition + terrain.transform.position) + terrain.transform.position.y;
                 targetPosition.y = height + controller.height / 2f + 0.15f;
@@ -1642,11 +1949,12 @@ namespace DaggerfallWorkshop
                 CollectLooseObjects();
 
                 ResyncWorldCoordinates();
-                IsRepositioningPlayer = false;
+                lastSafePlayerPos = LocalPlayerGPS.transform.position;
+                hasLastSafePlayerPos = true;
             }
-            else
+            finally
             {
-                throw new Exception("StreamingWorld: Could not find CharacterController peered with LocalPlayerGPS.");
+                IsRepositioningPlayer = false;
             }
         }
 

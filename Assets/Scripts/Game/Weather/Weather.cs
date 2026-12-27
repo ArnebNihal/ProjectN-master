@@ -71,7 +71,7 @@ namespace DaggerfallWorkshop.Game.Weather
             // handle loss of precision with floating pts
             if (Math.Abs(totalProbability - 100f) < 0.1f) return;
 
-            Debug.LogWarning("Total probability of the weather chances didn't add to 100%! Normalizing values.");
+            Debug.Log("Total probability of the weather chances didn't add to 100%! Normalizing values.");
             var scale = 100f / totalProbability;
             Sunny *= scale;
             Cloudy *= scale;

@@ -3536,6 +3536,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     ConsoleCommandsDatabase.RegisterCommand(WaterStatus.name, WaterStatus.description, WaterStatus.usage, WaterStatus.Execute);
                     ConsoleCommandsDatabase.RegisterCommand(WaterEdge.name, WaterEdge.description, WaterEdge.usage, WaterEdge.Execute);
                     ConsoleCommandsDatabase.RegisterCommand(TileEdges.name, TileEdges.description, TileEdges.usage, TileEdges.Execute);
+                    ConsoleCommandsDatabase.RegisterCommand(TileGrid.name, TileGrid.description, TileGrid.usage, TileGrid.Execute);
                 }
                 catch (System.Exception ex)
                 {
@@ -3729,6 +3730,70 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     localX = fx * size.x;
                     localZ = fz * size.z;
                     world = terrain.transform.TransformPoint(new Vector3(localX, heightInTile, localZ));
+                }
+            }
+
+            private static class TileGrid
+            {
+                public static readonly string name = "tile_grid";
+                public static readonly string description = "Exports all height samples of one terrain tile to CSV";
+                public static readonly string usage = "tile_grid <x> <y>";
+
+                public static string Execute(params string[] args)
+                {
+                    if (args == null || args.Length < 2)
+                        return HelpCommand.Execute(TileGrid.name);
+                    int x, y;
+                    if (!int.TryParse(args[0], out x) || !int.TryParse(args[1], out y))
+                        return "usage: " + usage;
+
+                    DaggerfallTerrain df;
+                    Terrain terrain;
+                    if (!ProjectNWaterWorld.TryGetTerrainByPixel(x, y, out df, out terrain))
+                        return "tile_grid: terrain " + x + "," + y + " is not loaded";
+
+                    int rows = df.MapData.heightmapSamples.GetLength(0);
+                    int cols = df.MapData.heightmapSamples.GetLength(1);
+                    StringBuilder csv = new StringBuilder(rows * cols * 90);
+                    csv.AppendLine("row,col,map_pixel_x,map_pixel_y,local_x,local_z,height_in_tile,world_x,world_y,world_z");
+                    Vector3 size = terrain.terrainData.size;
+                    for (int row = 0; row < rows; row++)
+                    {
+                        float fy = rows > 1 ? row / (float)(rows - 1) : 0f;
+                        float localZ = fy * size.z;
+                        double mapPixelY = y - fy;
+                        for (int col = 0; col < cols; col++)
+                        {
+                            float fx = cols > 1 ? col / (float)(cols - 1) : 0f;
+                            float localX = fx * size.x;
+                            float height = df.MapData.heightmapSamples[row, col] * size.y;
+                            Vector3 world = terrain.transform.TransformPoint(new Vector3(localX, height, localZ));
+                            csv.Append(row).Append(',').Append(col).Append(',')
+                                .Append(((x - 1) + fx).ToString("F6", CultureInfo.InvariantCulture)).Append(',')
+                                .Append(mapPixelY.ToString("F6", CultureInfo.InvariantCulture)).Append(',')
+                                .Append(localX.ToString("F4", CultureInfo.InvariantCulture)).Append(',')
+                                .Append(localZ.ToString("F4", CultureInfo.InvariantCulture)).Append(',')
+                                .Append(height.ToString("F4", CultureInfo.InvariantCulture)).Append(',')
+                                .Append(world.x.ToString("F4", CultureInfo.InvariantCulture)).Append(',')
+                                .Append(world.y.ToString("F4", CultureInfo.InvariantCulture)).Append(',')
+                                .Append(world.z.ToString("F4", CultureInfo.InvariantCulture)).AppendLine();
+                        }
+                    }
+
+                    string path;
+                    try
+                    {
+                        path = Path.GetFullPath(Path.Combine(Application.dataPath, "..", "tile_grid_" + x + "_" + y + ".csv"));
+                        File.WriteAllText(path, csv.ToString());
+                    }
+                    catch (Exception ex)
+                    {
+                        return "tile_grid: write failed: " + ex.Message;
+                    }
+
+                    string msg = "tile_grid: wrote " + (rows * cols) + " points for " + x + "," + y + " to " + path;
+                    Debug.Log("[ProjectN WOD] " + msg);
+                    return msg;
                 }
             }
 

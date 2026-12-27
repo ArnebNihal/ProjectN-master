@@ -84,9 +84,35 @@ namespace DaggerfallWorkshop
             get { return season; }
         }
 
+        [NonSerialized]
+        public JobHandle ActiveUpdateJobHandle;
+
         // Dispose any native memory if class is destroyed.
         ~DaggerfallTerrain()
         {
+            DisposeNativeMemory();
+        }
+
+        void OnDestroy()
+        {
+            AbortUpdate();
+        }
+
+        /// <summary>
+        /// Completes/fences any in-flight terrain job chain and releases its
+        /// native buffers. Safe to call when no update is active.
+        /// </summary>
+        public void AbortUpdate()
+        {
+            try
+            {
+                ActiveUpdateJobHandle.Complete();
+            }
+            catch (Exception)
+            {
+                // A failed job must not leave streaming wedged or leak native buffers.
+            }
+            ActiveUpdateJobHandle = default(JobHandle);
             DisposeNativeMemory();
         }
 
@@ -160,16 +186,16 @@ namespace DaggerfallWorkshop
             MapData = TerrainHelper.GetMapPixelData(MapPixelX, MapPixelY);
 
             // Create data array for heightmap.
-            MapData.heightmapData = new NativeArray<float>(heightmapDim * heightmapDim, Allocator.TempJob);
+            MapData.heightmapData = new NativeArray<float>(heightmapDim * heightmapDim, Allocator.Persistent);
 
             // Create data array for tilemap data.
-            MapData.tilemapData = new NativeArray<byte>(tilemapDim * tilemapDim, Allocator.TempJob);
+            MapData.tilemapData = new NativeArray<byte>(tilemapDim * tilemapDim, Allocator.Persistent);
 
             // Create data array for shader tile map data.
-            MapData.tileMap = new NativeArray<Color32>(tilemapDim * tilemapDim, Allocator.TempJob);
+            MapData.tileMap = new NativeArray<Color32>(tilemapDim * tilemapDim, Allocator.Persistent);
 
             // Create data array for average & max heights.
-            MapData.avgMaxHeight = new NativeArray<float>(new float[] { 0, float.MinValue }, Allocator.TempJob);
+            MapData.avgMaxHeight = new NativeArray<float>(new float[] { 0, float.MinValue }, Allocator.Persistent);
 
             // Create list for recording native arrays that need disposal after jobs complete.
             MapData.nativeArrayList = new List<IDisposable>();
@@ -207,7 +233,6 @@ namespace DaggerfallWorkshop
 
             // Assign tiles for terrain texturing.
             JobHandle assignTilesJobHandle;
-            JobHandle assignTrailsJobHandle;
             if (terrainTexturing == null)
             {
                 assignTilesJobHandle = oceanBathymetryJobHandle;
@@ -257,7 +282,21 @@ namespace DaggerfallWorkshop
             MapData.averageHeight = MapData.avgMaxHeight[TerrainHelper.avgHeightIdx];
             MapData.maxHeight = MapData.avgMaxHeight[TerrainHelper.maxHeightIdx];
             if (MapData.hasLocation)
+            {
+                ITerrainSampler sampler = dfUnity.TerrainSampler;
+                if (MapData.isPortLocation && ProjectNWodTerrain.Enabled && sampler is ProjectNTerrainSampler)
+                {
+                    // Port towns use WOD's low waterline target, but a hillside
+                    // coastal city is never lowered more than the configured
+                    // maximum below its natural city average. Use the same
+                    // formula as BlendLocationTerrainJob so placement and
+                    // neighbour blend caching stay consistent.
+                    float portTarget = ProjectNTerrainSampler.PortLocationTargetNormalized(sampler);
+                    float maxDrop = ProjectNTerrainSampler.PortLocationMaxDropNormalized(sampler);
+                    MapData.averageHeight = Mathf.Max(portTarget, MapData.averageHeight - maxDrop);
+                }
                 TerrainHelper.CacheLocationBlend(MapData);
+            }
 
             DisposeNativeMemory();
         }
@@ -294,7 +333,14 @@ namespace DaggerfallWorkshop
             MapData.oceanVerticalRebase = 0f;
             MapData.oceanShoreWaterRampMeters = 0f;
             MapData.oceanShoreLandRampMeters = 0f;
+            MapData.oceanContinuousShoreRamp = false;
             MapData.hasOceanBathymetry = false;
+            MapData.hasDeferredWodOcean = false;
+            MapData.oceanAuxJobHandle = default(JobHandle);
+            MapData.oceanNodeScaledNative = default(NativeArray<float>);
+            MapData.oceanHaloWaterNative = default(NativeArray<byte>);
+            MapData.oceanRawWaterMaskNative = default(NativeArray<byte>);
+            MapData.oceanAnyWaterNative = default(NativeArray<int>);
         }
 
         /// <summary>

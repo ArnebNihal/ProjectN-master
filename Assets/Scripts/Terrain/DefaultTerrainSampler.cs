@@ -133,11 +133,11 @@ namespace DaggerfallWorkshop
             int mx = mapPixel.mapPixelX;
             int my = mapPixel.mapPixelY;
             byte sDim = 4;
-            NativeArray<byte> shm = new NativeArray<byte>(WoodsData.GetHeightMapValuesRange1Dim(mx - 2, my - 2, sDim), Allocator.TempJob);
+            NativeArray<byte> shm = new NativeArray<byte>(WoodsData.GetHeightMapValuesRange1Dim(mx - 2, my - 2, sDim), Allocator.Persistent);
 
             // Convert & flatten large height samples 2d array into 1d native array.
             byte[,] lhm2 = WoodsLargeData.GetLargeHeightMapValuesRange(mx - 1, my, 3);
-            NativeArray<byte> lhm = new NativeArray<byte>(lhm2.Length, Allocator.TempJob);
+            NativeArray<byte> lhm = new NativeArray<byte>(lhm2.Length, Allocator.Persistent);
             byte lDim = (byte)lhm2.GetLength(0);
             int i = 0;
             for (int y = 0; y < lDim; y++)

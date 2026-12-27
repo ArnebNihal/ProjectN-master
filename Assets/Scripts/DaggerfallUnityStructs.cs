@@ -14,6 +14,7 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using Unity.Collections;
+using Unity.Jobs;
 using DaggerfallConnect;
 using DaggerfallConnect.Arena2;
 using DaggerfallConnect.Utility;
@@ -378,6 +379,7 @@ namespace DaggerfallWorkshop
         public ulong locationID;                    // Location ID (if location present)
         public string locationName;                 // Location name (if location present)
         public DFRegion.LocationTypes LocationType; // Location type (if location present)       
+        public bool isPortLocation;                 // Port town: use WOD-style low waterline target
         public float averageHeight;                 // Average height of terrain for location placement
         public float maxHeight;                     // Max height of terrain for location placement
         public Rect locationRect;                   // Rect of location tiles in sample are
@@ -424,7 +426,24 @@ namespace DaggerfallWorkshop
         [HideInInspector, NonSerialized]
         public float oceanShoreLandRampMeters;
         [HideInInspector, NonSerialized]
+        public bool oceanContinuousShoreRamp;
+        [HideInInspector, NonSerialized]
         public bool hasOceanBathymetry;
+
+        // Deferred WOD ocean/cost fields. When hasDeferredWodOcean is true the
+        // arrays below are job-owned native buffers populated asynchronously.
+        [HideInInspector, NonSerialized]
+        public bool hasDeferredWodOcean;
+        [HideInInspector, NonSerialized]
+        public JobHandle oceanAuxJobHandle;
+        [HideInInspector, NonSerialized]
+        public NativeArray<float> oceanNodeScaledNative;
+        [HideInInspector, NonSerialized]
+        public NativeArray<byte> oceanHaloWaterNative;
+        [HideInInspector, NonSerialized]
+        public NativeArray<byte> oceanRawWaterMaskNative;
+        [HideInInspector, NonSerialized]
+        public NativeArray<int> oceanAnyWaterNative;
     }
 
     /// <summary>
