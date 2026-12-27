@@ -192,6 +192,14 @@ namespace DeepWaters
 
 		private void RestoreWeatherParticles()
 		{
+			// OnDisable runs during scene/play-mode teardown, after GameManager is
+			// gone. Never touch GameManager.Instance here or it recreates the
+			// manager/UI singletons while the scene is closing.
+			if (!GameManager.HasInstance)
+			{
+				suppressingWeather = false;
+				return;
+			}
 			GameManager gameManager = GameManager.Instance;
 			if (gameManager == null || !gameManager.IsPlayingGame())
 			{
