@@ -505,7 +505,7 @@ namespace DaggerfallWorkshop
             WorldMapSystem = GetInt(sectionGUI, "WorldMapSystem", 0, 1);
             WorldMapMarkQuestLocations = GetBool(sectionGUI, "WorldMapMarkQuestLocations", true);
             ShowThankYouScreen = GetBool(sectionGUI, "ShowThankYouScreen", true);
-            UseWodTerrain = GetBool(sectionGUI, "UseWodTerrain", false);
+            UseWodTerrain = GetBool(sectionGUI, "UseWodTerrain", true);
             WorldMapShowBorders = GetBool(sectionGUI, "WorldMapShowBorders", true);
             string detailThreshold = GetData(sectionGUI, "WorldMapDetailThreshold");
             WorldMapDetailThreshold = string.IsNullOrEmpty(detailThreshold)
