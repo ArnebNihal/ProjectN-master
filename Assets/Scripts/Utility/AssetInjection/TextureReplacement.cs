@@ -19,6 +19,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using UnityEngine;
@@ -1854,55 +1855,124 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
 
         private static byte[] ConvertPNGToDFBitmap(byte[] pngBytes, int width, int height)
         {
-            bool IDATfound = false;
-            byte[] IDAT = { 73, 68, 65, 84 };
-            int startIndex = 0;
-            int charIndex = 0;
-            // int IDATend = 0;
-            int imageStart = 0;
-            byte[] byteResult = new byte[width * height];
+            byte[] byteResult = new byte[Math.Max(0, width * height)];
+            if (pngBytes == null || pngBytes.Length < 24 || width <= 0 || height <= 0)
+                return byteResult;
 
-            Debug.Log("first IDAT char: " + IDAT[0] + ", pngBytes first char: " + pngBytes[0]);
-
-            do
+            try
             {
-                int indFound = Array.IndexOf(pngBytes, IDAT[charIndex], startIndex);
-                if (pngBytes[++indFound].Equals(IDAT[++charIndex]))
-                    if (pngBytes[++indFound].Equals(IDAT[++charIndex]))
-                        if (pngBytes[++indFound].Equals(IDAT[++charIndex]))
-                        {
-                            Debug.Log("IDAT found at index " + indFound);
-                            ++indFound;
-                            IDATfound = true;
-                        }
-                if (IDATfound)
+                int pos = 8; // skip PNG signature
+                int colorType = -1;
+                int bitDepth = 0;
+                using (MemoryStream idat = new MemoryStream())
                 {
-                    do
+                    while (pos + 8 <= pngBytes.Length)
                     {
-                        ++indFound;
+                        int length = (pngBytes[pos] << 24) | (pngBytes[pos + 1] << 16) |
+                                     (pngBytes[pos + 2] << 8) | pngBytes[pos + 3];
+                        if (length < 0 || pos + 12 + length > pngBytes.Length)
+                            break;
+                        string type = Encoding.ASCII.GetString(pngBytes, pos + 4, 4);
+                        int dataPos = pos + 8;
+                        if (type == "IHDR")
+                        {
+                            bitDepth = pngBytes[dataPos + 8];
+                            colorType = pngBytes[dataPos + 9];
+                        }
+                        else if (type == "IDAT")
+                        {
+                            idat.Write(pngBytes, dataPos, length);
+                        }
+                        else if (type == "IEND")
+                            break;
+                        pos = dataPos + length + 4;
                     }
-                    while (!pngBytes[indFound].Equals(0));
-                    imageStart = indFound;
-                    Debug.Log("image starts at index " + imageStart);
+
+                    // All ProjectN indexed item frames are 8-bit PNGs (palette indices
+                    // map directly to Daggerfall palette indices).
+                    if (idat.Length <= 6 || bitDepth != 8)
+                    {
+                        Debug.LogWarning("ConvertPNGToDFBitmap: unsupported PNG format (depth=" +
+                            bitDepth + ", colorType=" + colorType + ").");
+                        return byteResult;
+                    }
+
+                    byte[] zlib = idat.ToArray();
+                    byte[] raw;
+                    using (MemoryStream compressed = new MemoryStream(zlib, 2, zlib.Length - 6))
+                    using (DeflateStream deflate = new DeflateStream(compressed, CompressionMode.Decompress))
+                    using (MemoryStream rawStream = new MemoryStream())
+                    {
+                        deflate.CopyTo(rawStream);
+                        raw = rawStream.ToArray();
+                    }
+
+                    int channels = colorType == 3 || colorType == 0 ? 1 :
+                                   colorType == 4 ? 2 :
+                                   colorType == 2 ? 3 : 4;
+                    int stride = width * channels;
+                    if (raw.Length < (stride + 1) * height)
+                    {
+                        Debug.LogWarning("ConvertPNGToDFBitmap: PNG data shorter than expected.");
+                        return byteResult;
+                    }
+
+                    byte[] prev = new byte[stride];
+                    byte[] cur = new byte[stride];
+                    for (int y = 0; y < height; y++)
+                    {
+                        int rowStart = y * (stride + 1);
+                        byte filter = raw[rowStart];
+                        for (int x = 0; x < stride; x++)
+                            cur[x] = raw[rowStart + 1 + x];
+
+                        if (filter != 0)
+                        {
+                            for (int x = 0; x < stride; x++)
+                            {
+                                int left = x >= channels ? cur[x - channels] : 0;
+                                int up = prev[x];
+                                int upLeft = x >= channels ? prev[x - channels] : 0;
+                                switch (filter)
+                                {
+                                    case 1: cur[x] = (byte)(cur[x] + left); break;
+                                    case 2: cur[x] = (byte)(cur[x] + up); break;
+                                    case 3: cur[x] = (byte)(cur[x] + ((left + up) >> 1)); break;
+                                    case 4: cur[x] = (byte)(cur[x] + PaethPredictor(left, up, upLeft)); break;
+                                }
+                            }
+                        }
+
+                        for (int x = 0; x < width; x++)
+                            byteResult[y * width + x] = channels == 1 ? cur[x] : cur[x * channels];
+
+                        byte[] swap = prev;
+                        prev = cur;
+                        cur = swap;
+                    }
                 }
-
-                charIndex = 0;
-                startIndex = indFound;
-                Debug.Log("Restarting search at index " + startIndex);
+                return byteResult;
             }
-            while (!IDATfound);
-
-            int pngBytesInd = imageStart;
-            for (int i = 0; i < byteResult.Length; i++)
+            catch (Exception ex)
             {
-                if (i % (width + 1) == 0)
-                    pngBytesInd++;
-
-                byteResult[i] = pngBytes[pngBytesInd];
-                pngBytesInd++;
+                // Never let one malformed custom texture crash inventory rendering
+                // or flood the log while scrolling.
+                Debug.LogWarning("ConvertPNGToDFBitmap failed: " + ex.Message);
+                return byteResult;
             }
-            Debug.Log("PNG converted, returning...");
-            return byteResult;
+        }
+
+        static int PaethPredictor(int a, int b, int c)
+        {
+            int p = a + b - c;
+            int pa = Math.Abs(p - a);
+            int pb = Math.Abs(p - b);
+            int pc = Math.Abs(p - c);
+            if (pa <= pb && pa <= pc)
+                return a;
+            if (pb <= pc)
+                return b;
+            return c;
         }
 
         private static byte[] ConvertFromHexString(string hexString)

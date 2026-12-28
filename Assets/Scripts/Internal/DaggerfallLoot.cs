@@ -292,18 +292,16 @@ namespace DaggerfallWorkshop
                                     }
                                     else if (itemGroup == ItemGroups.MensClothing)
                                     {
-                                        int correctInd = 0;
-                                        if ((j + (int)MensClothing.Straps) > 186) correctInd = 240;
-                                        else if ((j + (int)MensClothing.Straps) > (int)MensClothing.Champion_straps) correctInd = 138;
-                                        item = ItemBuilder.CreateMensClothing((MensClothing)(j + correctInd + (int)MensClothing.Straps), playerEntity.Race, buildingData.quality);
-                                        // item.dyeColor = ItemBuilder.RandomClothingDye();
+                                        // Use the actual enum value at this index; the enum has
+                                        // gaps and added ranges, so arithmetic offsets produce
+                                        // invalid template lookups.
+                                        MensClothing clothing = (MensClothing)Convert.ToInt32(enumArray.GetValue(j));
+                                        item = ItemBuilder.CreateMensClothing(clothing, playerEntity.Race, buildingData.quality);
                                     }
                                     else if (itemGroup == ItemGroups.WomensClothing)
                                     {
-                                        int correctInd = 0;
-                                        if ((j + (int)WomensClothing.Brassier) > (int)WomensClothing.Vest) correctInd = 99;
-                                        item = ItemBuilder.CreateWomensClothing((WomensClothing)(j + correctInd + (int)WomensClothing.Brassier), playerEntity.Race, buildingData.quality);
-                                        // item.dyeColor = ItemBuilder.RandomClothingDye();
+                                        WomensClothing clothing = (WomensClothing)Convert.ToInt32(enumArray.GetValue(j));
+                                        item = ItemBuilder.CreateWomensClothing(clothing, playerEntity.Race, buildingData.quality);
                                     }
                                     else if (itemGroup == ItemGroups.MagicItems)
                                     {
