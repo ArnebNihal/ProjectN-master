@@ -248,7 +248,11 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
             if (textureMap == TextureMap.Mask)
             {
                 mask = "_Mask";
-                if (record < 12)
+                // Classic archives share record 0 as a mask source for low
+                // records, but custom clothing archives (20200-20215) have
+                // per-frame masks; remapping circlets/headbands to record 0
+                // applied another item's mask and erased the head.
+                if (record < 12 && (archive < 20200 || archive > 20215))
                     record = 0;
             }
             string fileName = archive.ToString("0000000") + "_" + record.ToString() + "-" + frame.ToString() + mask + ".png";
@@ -261,7 +265,11 @@ namespace DaggerfallWorkshop.Utility.AssetInjection
             if (textureMap == TextureMap.Mask)
             {
                 mask = "_Mask";
-                if (record < 12)
+                // Classic archives share record 0 as a mask source for low
+                // records, but custom clothing archives (20200-20215) have
+                // per-frame masks; remapping circlets/headbands to record 0
+                // applied another item's mask and erased the head.
+                if (record < 12 && (archive < 20200 || archive > 20215))
                     record = 0;
             }
             string fileName = archive.ToString("0000000") + "_" + record.ToString() + "-" + frame.ToString() + mask + ".png";
