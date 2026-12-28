@@ -712,6 +712,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     for (int i = 0; i < remoteItems.Count; i++)
                     {
                         DaggerfallUnityItem item = remoteItems.GetItem(i);
+                        if (string.IsNullOrEmpty(item.ItemTemplate.name))
+                            continue;
                         if (!item.RepairData.IsBeingRepaired() || item.RepairData.IsBeingRepairedHere())
                             remoteItemsFiltered.Add(item);
                         if (item.RepairData.IsRepairFinished())

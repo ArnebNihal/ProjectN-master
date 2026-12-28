@@ -289,7 +289,7 @@ namespace DaggerfallWorkshop.Game.Items
 
             // Return just the template name if item is unidentified.
             if (!item.IsIdentified)
-                return template.name;
+                return string.IsNullOrEmpty(template.name) ? "Unknown Item" : template.name;
 
             // Return the shortName if item is an artifact
             if (item.IsArtifact)
@@ -312,7 +312,14 @@ namespace DaggerfallWorkshop.Game.Items
             if (!string.IsNullOrEmpty(template.name))
                 result = result.Replace("%it", template.name);
             else
-                Debug.LogErrorFormat("Item template index {0} short name {1} has a null template.name", template.index, item.shortName);
+            {
+                // Invalid/legacy item template (e.g. saved shop stock created
+                // before clothing stock generation was fixed). Return a safe
+                // name instead of logging an error for every list refresh.
+                result = (item.shortName ?? string.Empty).Replace("%it", string.Empty).Trim();
+                if (string.IsNullOrEmpty(result))
+                    result = "Unknown Item";
+            }
 
             return result;
         }

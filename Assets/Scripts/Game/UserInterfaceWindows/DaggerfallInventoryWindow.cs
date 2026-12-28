@@ -909,8 +909,9 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 for (int i = 0; i < localItems.Count; i++)
                 {
                     DaggerfallUnityItem item = localItems.GetItem(i);
-                    // Add if not equipped
-                    if (!item.IsEquipped)
+                    // Add if not equipped and has a valid template (skip corrupt
+                    // items from older saves).
+                    if (!item.IsEquipped && !string.IsNullOrEmpty(item.ItemTemplate.name))
                         AddLocalItem(item);
                 }
             }
@@ -959,7 +960,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             // Add items to list
             if (remoteItems != null)
                 for (int i = 0; i < remoteItems.Count; i++)
-                    remoteItemsFiltered.Add(remoteItems.GetItem(i));
+                {
+                    DaggerfallUnityItem item = remoteItems.GetItem(i);
+                    if (!string.IsNullOrEmpty(item.ItemTemplate.name))
+                        remoteItemsFiltered.Add(item);
+                }
         }
 
         /// <summary>
