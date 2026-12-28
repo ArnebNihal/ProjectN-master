@@ -1417,7 +1417,7 @@ namespace DaggerfallWorkshop.Game.Items
             {
                 PlayerGPS playerGPS = GameManager.Instance.PlayerGPS;
                 ProvinceNames pickedProvince = playerGPS.GetProvinceFromRegion();
-                int pickedRegion = playerGPS.CurrentPoliticIndex;
+                int pickedRegion = playerGPS.CurrentRegionIndex;
                 (int, int) currentTile = playerGPS.CurrentTile;
                 List<(int, int)> locIdxs = new List<(int, int)>();
 
@@ -1478,6 +1478,12 @@ namespace DaggerfallWorkshop.Game.Items
                 if (locIdxs.Count < 1)
                 {
                     Debug.Log("No suitable town found for town map.");
+                    if (playerGPS.HasCurrentLocation)
+                    {
+                        DFLocation currentLocation = playerGPS.CurrentLocation;
+                        townMap.message = currentLocation.AbsTileIndex * 10000 + currentLocation.LocationIndex;
+                        townMap.shortName = townMap.shortName + " " + currentLocation.Name + " (" + currentLocation.RegionName + ")";
+                    }
                     return townMap;
                 }
                 int locIndex = UnityEngine.Random.Range(0, locIdxs.Count);
@@ -1506,7 +1512,7 @@ namespace DaggerfallWorkshop.Game.Items
                 int diceRoll;
                 PlayerGPS playerGPS = GameManager.Instance.PlayerGPS;
                 ProvinceNames pickedProvince = playerGPS.GetProvinceFromRegion();
-                int pickedRegion = playerGPS.CurrentPoliticIndex;
+                int pickedRegion = playerGPS.CurrentRegionIndex;
                 (int, int) currentTile = playerGPS.CurrentTile;
                 List<(int, int)> locIdxs = new List<(int, int)>();
 
