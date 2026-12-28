@@ -244,10 +244,33 @@ namespace DaggerfallWorkshop
 
         #region Unity
 
+        bool applicationQuitting;
+
         private void Awake()
         {
             SaveLoadManager.OnStartLoad += SaveLoadManager_OnStartLoad;
             StartGameBehaviour.OnNewGame += StartGameBehaviour_OnNewGame;
+            ProjectNWodTerrain.PrepareForShutdown += AbortAllTerrainJobsForShutdown;
+        }
+
+        private void OnApplicationQuit()
+        {
+            applicationQuitting = true;
+        }
+
+        void AbortAllTerrainJobsForShutdown()
+        {
+            if (terrainArray == null)
+                return;
+            for (int i = 0; i < terrainArray.Length; i++)
+            {
+                TerrainDesc desc = terrainArray[i];
+                if (desc.terrainObject == null)
+                    continue;
+                DaggerfallTerrain df = desc.terrainObject.GetComponent<DaggerfallTerrain>();
+                if (df != null)
+                    df.AbortUpdate();
+            }
         }
 
         private void Start()
@@ -265,10 +288,19 @@ namespace DaggerfallWorkshop
         {
             SaveLoadManager.OnStartLoad -= SaveLoadManager_OnStartLoad;
             StartGameBehaviour.OnNewGame -= StartGameBehaviour_OnNewGame;
+            ProjectNWodTerrain.PrepareForShutdown -= AbortAllTerrainJobsForShutdown;
             if (preventSaveCondition != null && registeredSaveLoadManager != null)
                 registeredSaveLoadManager.UnregisterPreventSaveCondition(preventSaveCondition);
             preventSaveCondition = null;
             registeredSaveLoadManager = null;
+
+            // On scene teardown / play-mode stop, fence terrain jobs before
+            // releasing the persistent WOD biome mask.
+            if (applicationQuitting || !Application.isPlaying)
+            {
+                AbortAllTerrainJobsForShutdown();
+                ProjectNWodTerrain.DisposeMask();
+            }
         }
 
         bool StreamingBlocksSave()

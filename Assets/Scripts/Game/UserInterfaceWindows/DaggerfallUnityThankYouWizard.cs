@@ -65,6 +65,12 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 Author = "jet082",
                 Url = "https://www.nexusmods.com/daggerfallunity/mods/1304",
             },
+            new ThankYouMod
+            {
+                Name = "World of Daggerfall - Terrain",
+                Author = "monobelisk, Freak2121, carademono, & Ninelan",
+                Url = "https://github.com/drcarademono/wod-terrain",
+            },
         };
 
         Panel mainPanel = new Panel();
@@ -96,7 +102,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             mainPanel.BackgroundColor = backgroundColor;
             mainPanel.HorizontalAlignment = HorizontalAlignment.Center;
             mainPanel.VerticalAlignment = VerticalAlignment.Middle;
-            mainPanel.Size = new Vector2(306, 162);
+            mainPanel.Size = new Vector2(306, 176);
             mainPanel.Outline.Enabled = true;
             NativePanel.Components.Add(mainPanel);
 

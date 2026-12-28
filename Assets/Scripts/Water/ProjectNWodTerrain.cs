@@ -77,11 +77,26 @@ namespace DaggerfallWorkshop
             Application.quitting += Shutdown;
         }
 
+        /// <summary>
+        /// Optional hook set by StreamingWorld so shutdown can fence every
+        /// active terrain job before the persistent mask is disposed.
+        /// </summary>
+        internal static Action PrepareForShutdown;
+
         public static void Shutdown()
         {
-            // Just drop our reference; never dispose the persistent mask while
-            // WodTileJob handles may still be in flight (play-mode exit/quitting).
             Enabled = false;
+            Action prepare = PrepareForShutdown;
+            PrepareForShutdown = null;
+            if (prepare != null)
+                prepare();
+            DisposeMask();
+        }
+
+        public static void DisposeMask()
+        {
+            if (biomeMask.IsCreated)
+                biomeMask.Dispose();
             biomeMask = default(NativeArray<byte>);
             maskWidth = 0;
             maskHeight = 0;
@@ -91,14 +106,6 @@ namespace DaggerfallWorkshop
         {
             HookQuitting();
             Reset();
-            DaggerfallUnity dfu = DaggerfallUnity.Instance;
-            bool requested = DaggerfallUnity.Settings != null && DaggerfallUnity.Settings.UseWodTerrain;
-            if (!requested)
-            {
-                Debug.Log("[ProjectN WOD] Disabled (UseWodTerrain=False).");
-                return;
-            }
-
             string path = Path.Combine(Application.streamingAssetsPath, DataRelativePath);
             if (!File.Exists(path))
             {
