@@ -71,6 +71,21 @@ namespace DaggerfallWorkshop.Game.Items
         Dictionary<int, Type> customItemTypes = new Dictionary<int, Type>();
         Dictionary<ItemGroups, List<int>> customItemGroups = new Dictionary<ItemGroups, List<int>>();
 
+        static Texture2D blankMaskTexture;
+        static Texture2D BlankMaskTexture
+        {
+            get
+            {
+                if (blankMaskTexture == null)
+                {
+                    blankMaskTexture = new Texture2D(1, 1, TextureFormat.ARGB32, false);
+                    blankMaskTexture.SetPixel(0, 0, Color.clear);
+                    blankMaskTexture.Apply(false, false);
+                }
+                return blankMaskTexture;
+            }
+        }
+
         #endregion
 
         #region Properties
@@ -569,22 +584,20 @@ namespace DaggerfallWorkshop.Game.Items
 
             // Get mask texture where alpha 0 is umasked areas of image and alpha 1 are masked areas of image
             Texture2D maskTexture;
-            bool hasCustomMask = false;
             if (IsIndexedImage(archive))
             {
                 if (TextureReplacement.TryImportCustomTexture(archive, record, 0, item.dyeColor, TextureMap.Mask, out maskTexture, out byte[] bitmapData))
                 {
-                    hasCustomMask = true;
                     data.dfBitmap = new DFBitmap(data.width, data.height);
                     data.dfBitmap.Data = bitmapData;
                     ImageReader.UpdateMaskTexture(ref data);
                 }
                 else
                 {
-                    // No custom _Mask.png for this frame (e.g. circlets):
-                    // never leave maskTexture null or the paper-doll shader
-                    // treats the whole sprite rectangle as masked and clears it.
-                    ImageReader.UpdateMaskTexture(ref data);
+                    // No custom _Mask.png for this frame (e.g. circlets/headbands):
+                    // use a definitely-empty mask so the paper-doll shader does
+                    // not clear the sprite rectangle.
+                    data.maskTexture = BlankMaskTexture;
                 }
             }
             else if (TextureReplacement.TryImportCustomTexture(archive, record, 0, item.dyeColor, TextureMap.Mask, out maskTexture))
@@ -604,8 +617,6 @@ namespace DaggerfallWorkshop.Game.Items
                     {
                         data.dfBitmap = new DFBitmap(tex.width, tex.height);
                         data.dfBitmap.Data = dfBitmap;
-                        if (!hasCustomMask)
-                            ImageReader.UpdateMaskTexture(ref data);
                     }
                     data.texture = tex;
                     if (removeMask)
