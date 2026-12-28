@@ -1588,21 +1588,29 @@ namespace DaggerfallWorkshop.Game.Entity
 
         public bool PlayerHasTownMap(ItemCollection items)
         {
-            if (items.Contains(ItemGroups.Maps, 302))
-            {
-                List<DaggerfallUnityItem> inventoryMaps = items.SearchItems(ItemGroups.Maps, 302);
+            if (items == null || !items.Contains(ItemGroups.Maps, 302))
+                return false;
 
-                (int, int) tile =  GameManager.Instance.PlayerGPS.CurrentTile;
-                int tileIndex = tile.Item1 + (tile.Item2 * MapsFile.TileX);
-                if (startingState.primaryPosition == GameManager.Instance.PlayerGPS.CurrentMapPixel && startingState.areaKnowledge.Item1 >= 5)
+            // startingState is only assigned during character creation; loaded
+            // saves can leave it null.
+            if (startingState != null)
+            {
+                if (startingState.primaryPosition == GameManager.Instance.PlayerGPS.CurrentMapPixel &&
+                    startingState.areaKnowledge.Item1 >= 5)
                     return true;
-                if (startingState.secondaryPosition == GameManager.Instance.PlayerGPS.CurrentMapPixel && startingState.areaKnowledge.Item2 >= 5)
-                foreach (DaggerfallUnityItem map in inventoryMaps)
-                {
-                    if (((map.message / 10000) == tileIndex) &&
-                        ((map.message % 10000) == GameManager.Instance.PlayerGPS.CurrentLocationIndex))
-                        return true;
-                }
+                if (startingState.secondaryPosition == GameManager.Instance.PlayerGPS.CurrentMapPixel &&
+                    startingState.areaKnowledge.Item2 >= 5)
+                    return true;
+            }
+
+            List<DaggerfallUnityItem> inventoryMaps = items.SearchItems(ItemGroups.Maps, 302);
+            (int, int) tile = GameManager.Instance.PlayerGPS.CurrentTile;
+            int tileIndex = tile.Item1 + (tile.Item2 * MapsFile.TileX);
+            foreach (DaggerfallUnityItem map in inventoryMaps)
+            {
+                if (((map.message / 10000) == tileIndex) &&
+                    ((map.message % 10000) == GameManager.Instance.PlayerGPS.CurrentLocationIndex))
+                    return true;
             }
 
             return false;
