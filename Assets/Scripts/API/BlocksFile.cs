@@ -378,6 +378,12 @@ namespace DaggerfallConnect.Arena2
                         return false;
                 }
 
+                // The JSON Index field is not reliable across all block files
+                // (different blocks can share the same serialized Index, e.g.
+                // GRVEAL12 and CLO0AL02 both say 609). The BSA record index is
+                // authoritative for door/interior block matching.
+                blocks[block].DFBlock.Index = block;
+
                 // // Set record type
                 // blocks[block].DFBlock.Type = GetBlockType(block);
 
