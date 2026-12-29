@@ -1849,8 +1849,10 @@ namespace DaggerfallWorkshop
             return locationObject;
         }
 
-        // Rebuild active non-location neighbours after a location tile is updated
-        // so their edge blend uses the freshly cached location height.
+        // Rebuild active neighbours after a location tile is updated so their
+        // edge blend uses the freshly cached location height. Location tiles can
+        // qualify too when the new location reaches their edge from outside their
+        // own footprint (e.g. a small generated location next to a full-tile city).
         private void MarkNeighbourTerrainsForBlendUpdate(int mapPixelX, int mapPixelY)
         {
             for (int dy = -1; dy <= 1; dy++)
@@ -1864,7 +1866,6 @@ namespace DaggerfallWorkshop
                     int index;
                     if (terrainIndexDict.TryGetValue(key, out index) &&
                         terrainArray[index].active &&
-                        !terrainArray[index].hasLocation &&
                         TerrainHelper.HasNeighbourBlendForTile(mapPixelX + dx, mapPixelY + dy))
                     {
                         terrainArray[index].updateData = true;

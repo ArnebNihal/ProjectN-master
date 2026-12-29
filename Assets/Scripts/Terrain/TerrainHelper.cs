@@ -563,25 +563,67 @@ namespace DaggerfallWorkshop
             return blendLocationTerrainJob.Schedule(dependencies);
         }
 
+        static bool OwnLocationTouchesSide(Rect rect, byte side)
+        {
+            const float tileDim = MapsFile.WorldMapTileDim;
+            switch (side)
+            {
+                // Match BlendNeighbourLocationTerrainJob blend-space axes:
+                // side 0/3 blend at u/v = 0, side 1/2 blend at u/v = 1.
+                case 0: return rect.xMin <= 0f;            // west edge
+                case 1: return rect.xMax >= tileDim;       // east edge
+                case 2: return rect.yMax >= tileDim;       // north edge (v = 1)
+                default: return rect.yMin <= 0f;           // south edge (v = 0)
+            }
+        }
+
+        // A location's own plateau always owns the side it touches. Only blend a
+        // location tile toward an adjacent location on sides outside its own
+        // footprint (e.g. a small generated 1x1 location next to a full-tile city).
+        static NeighbourBlend MaskBlendByOwnLocation(NeighbourBlend blend, Rect ownRect, byte sideA, byte sideB)
+        {
+            if (!blend.Active)
+                return blend;
+            if (OwnLocationTouchesSide(ownRect, sideA) ||
+                (sideB != 255 && OwnLocationTouchesSide(ownRect, sideB)))
+            {
+                blend.Active = false;
+            }
+            return blend;
+        }
+
         public static bool HasNeighbourBlendForTile(int mapPixelX, int mapPixelY)
         {
             int x = mapPixelX;
             int y = mapPixelY;
-            return GetWestNeighbourBlend(x, y).Active ||
-                   GetEastNeighbourBlend(x, y).Active ||
-                   GetNorthNeighbourBlend(x, y).Active ||
-                   GetSouthNeighbourBlend(x, y).Active ||
-                   GetDiagonalNeighbourBlend(x - 1, y - 1, 0, 2).Active ||
-                   GetDiagonalNeighbourBlend(x + 1, y - 1, 1, 2).Active ||
-                   GetDiagonalNeighbourBlend(x - 1, y + 1, 0, 3).Active ||
-                   GetDiagonalNeighbourBlend(x + 1, y + 1, 1, 3).Active;
+            NeighbourBlend west = GetWestNeighbourBlend(x, y);
+            NeighbourBlend east = GetEastNeighbourBlend(x, y);
+            NeighbourBlend north = GetNorthNeighbourBlend(x, y);
+            NeighbourBlend south = GetSouthNeighbourBlend(x, y);
+            NeighbourBlend northWest = GetDiagonalNeighbourBlend(x - 1, y - 1, 0, 2);
+            NeighbourBlend northEast = GetDiagonalNeighbourBlend(x + 1, y - 1, 1, 2);
+            NeighbourBlend southWest = GetDiagonalNeighbourBlend(x - 1, y + 1, 0, 3);
+            NeighbourBlend southEast = GetDiagonalNeighbourBlend(x + 1, y + 1, 1, 3);
+
+            LocationBlendInfo own;
+            if (TryGetLocationBlend(x, y, out own))
+            {
+                west = MaskBlendByOwnLocation(west, own.Rect, 0, 255);
+                east = MaskBlendByOwnLocation(east, own.Rect, 1, 255);
+                north = MaskBlendByOwnLocation(north, own.Rect, 2, 255);
+                south = MaskBlendByOwnLocation(south, own.Rect, 3, 255);
+                northWest = MaskBlendByOwnLocation(northWest, own.Rect, 0, 2);
+                northEast = MaskBlendByOwnLocation(northEast, own.Rect, 1, 2);
+                southWest = MaskBlendByOwnLocation(southWest, own.Rect, 0, 3);
+                southEast = MaskBlendByOwnLocation(southEast, own.Rect, 1, 3);
+            }
+
+            return west.Active || east.Active || north.Active || south.Active ||
+                   northWest.Active || northEast.Active || southWest.Active || southEast.Active;
         }
 
         public static JobHandle ScheduleBlendNeighbourLocationTerrainJob(ref MapPixelData mapPixel, JobHandle dependencies)
         {
-            if (mapPixel.hasLocation)
-                return dependencies;
-
             int x = mapPixel.mapPixelX;
             int y = mapPixel.mapPixelY;
             NeighbourBlend west = GetWestNeighbourBlend(x, y);
@@ -592,6 +634,19 @@ namespace DaggerfallWorkshop
             NeighbourBlend northEast = GetDiagonalNeighbourBlend(x + 1, y - 1, 1, 2);
             NeighbourBlend southWest = GetDiagonalNeighbourBlend(x - 1, y + 1, 0, 3);
             NeighbourBlend southEast = GetDiagonalNeighbourBlend(x + 1, y + 1, 1, 3);
+
+            if (mapPixel.hasLocation)
+            {
+                Rect ownRect = mapPixel.locationRect;
+                west = MaskBlendByOwnLocation(west, ownRect, 0, 255);
+                east = MaskBlendByOwnLocation(east, ownRect, 1, 255);
+                north = MaskBlendByOwnLocation(north, ownRect, 2, 255);
+                south = MaskBlendByOwnLocation(south, ownRect, 3, 255);
+                northWest = MaskBlendByOwnLocation(northWest, ownRect, 0, 2);
+                northEast = MaskBlendByOwnLocation(northEast, ownRect, 1, 2);
+                southWest = MaskBlendByOwnLocation(southWest, ownRect, 0, 3);
+                southEast = MaskBlendByOwnLocation(southEast, ownRect, 1, 3);
+            }
 
             if (!west.Active && !east.Active && !north.Active && !south.Active &&
                 !northWest.Active && !northEast.Active && !southWest.Active && !southEast.Active)
