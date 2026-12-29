@@ -1047,7 +1047,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             }
 
-            switch (playerGPS.CurrentClimateIndex)
+            switch (MapsFile.GetBaseClimate(playerGPS.CurrentClimateIndex))
             {
                 case (int)MapsFile.Climates.Savannah:
                 case (int)MapsFile.Climates.Desert:

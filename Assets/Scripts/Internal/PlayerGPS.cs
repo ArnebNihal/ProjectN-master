@@ -764,7 +764,8 @@ namespace DaggerfallWorkshop
             int skillFlag = (int)survivalSkill;
             for (int i = Enum.GetNames(typeof(MapsFile.Climates)).Length; i >= 0; i--)
             {
-                if ((int)Math.Pow(2, GameManager.Instance.PlayerGPS.currentClimateIndex - (int)MapsFile.Climates.Ocean) == skillFlag)
+                int baseClimate = MapsFile.GetBaseClimate(currentClimateIndex);
+                if ((int)Math.Pow(2, baseClimate - (int)MapsFile.Climates.Ocean) == skillFlag)
                     return true;
                 
                 if (skillFlag >= (int)(Math.Pow(2, i)))

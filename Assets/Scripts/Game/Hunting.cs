@@ -247,7 +247,7 @@ namespace DaggerfallWorkshop.Game
 
             huntingTimer = UnityEngine.Random.Range(100, 500);
 
-            climate = GameManager.Instance.PlayerGPS.CurrentClimateIndex;
+            climate = MapsFile.GetBaseClimate(GameManager.Instance.PlayerGPS.CurrentClimateIndex);
 
             if ((climate == (int)MapsFile.Climates.Desert || climate == (int)MapsFile.Climates.Savannah))
             {

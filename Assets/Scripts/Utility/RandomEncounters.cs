@@ -1369,7 +1369,7 @@ namespace DaggerfallWorkshop.Utility
             }
             else
             {
-                int climate = playerGPS.CurrentClimateIndex;
+                int climate = MapsFile.GetBaseClimate(playerGPS.CurrentClimateIndex);
                 bool isDay = DaggerfallUnity.Instance.WorldTime.Now.IsDay;
 
                 if (playerGPS.IsPlayerInLocationRect)

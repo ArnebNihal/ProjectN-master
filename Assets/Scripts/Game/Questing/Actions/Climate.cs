@@ -78,7 +78,8 @@ namespace DaggerfallWorkshop.Game.Questing.Actions
             }
             else
             {
-                return GameManager.Instance.PlayerGPS.ClimateSettings.WorldClimate == (int)climate;
+                return MapsFile.GetBaseClimate(GameManager.Instance.PlayerGPS.ClimateSettings.WorldClimate) ==
+                       MapsFile.GetBaseClimate((int)climate);
             }
         }
 

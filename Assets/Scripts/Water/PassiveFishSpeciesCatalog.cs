@@ -310,6 +310,7 @@ namespace DeepWaters
 
         internal static WaterBiome ClimateToBiome(int climateIndex)
         {
+            climateIndex = MapsFile.GetBaseClimate(climateIndex);
             switch (climateIndex)
             {
                 case (int)MapsFile.Climates.Ocean:            return WaterBiome.OpenOcean;

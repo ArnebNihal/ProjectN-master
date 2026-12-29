@@ -30,7 +30,7 @@ namespace DaggerfallWorkshop
             else
                 climateTextureArchives = new short[] { 19, 119, 119, 319, 419 }; // Values for climate-based algorithm. Index 2 (unused) is a dummy value.
 
-            int climate = Game.GameManager.Instance.PlayerGPS.CurrentClimateIndex;
+            int climate = MapsFile.GetBaseClimate(Game.GameManager.Instance.PlayerGPS.CurrentClimateIndex);
             if (climate == (int)MapsFile.Climates.Ocean)
                 climate = (int)MapsFile.Climates.Swamp;
 

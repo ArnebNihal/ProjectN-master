@@ -735,7 +735,7 @@ namespace DaggerfallConnect.Arena2
         static bool IsLandClimate(int climateIndex)
         {
             return climateIndex > (int)MapsFile.Climates.Ocean &&
-                   climateIndex <= (int)MapsFile.Climates.Maquis;
+                   climateIndex <= (int)MapsFile.Climates.MountainHF;
         }
 
         /// <summary>

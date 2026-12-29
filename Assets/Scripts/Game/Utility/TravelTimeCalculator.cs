@@ -133,6 +133,7 @@ namespace DaggerfallWorkshop.Game.Utility
                     WorldMaps.GetRelativeTile(playerXMapPixel, playerYMapPixel) > 8)
                     terrain = ClimateData.GetClimateValue(playerXMapPixel, playerYMapPixel, true);
                 else terrain = ClimateData.GetClimateValue(playerXMapPixel, playerYMapPixel);
+                terrain = MapsFile.GetBaseClimate(terrain);
                 if (terrain == (int)MapsFile.Climates.Ocean)
                 {
                     ++pixelsTraveledOnOcean;

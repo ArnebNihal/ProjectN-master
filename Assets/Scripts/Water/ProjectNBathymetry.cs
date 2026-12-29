@@ -226,6 +226,7 @@ namespace DaggerfallWorkshop
 
         internal static float ClimateBaseDepth(int climateIndex)
         {
+            climateIndex = MapsFile.GetBaseClimate(climateIndex);
             switch (climateIndex)
             {
                 case (int)MapsFile.Climates.Ocean:            return ClimateBaseOcean;
@@ -248,6 +249,7 @@ namespace DaggerfallWorkshop
         // it blends the base depth, keeping the texture continuous too.
         internal static float ClimateBandSignal(int climateIndex)
         {
+            climateIndex = MapsFile.GetBaseClimate(climateIndex);
             switch (climateIndex)
             {
                 case (int)MapsFile.Climates.Ocean:            return 1.00f;

@@ -446,6 +446,7 @@ namespace DaggerfallWorkshop
         /// </summary>
         public int GetTextureNumber(Races race, MapsFile.Climates climate, DaggerfallDateTime.Seasons season, Genders gender, ref int personVariant, int personFaceVariant, out int faceRecordId)
         {
+            climate = (MapsFile.Climates)MapsFile.GetBaseClimate((int)climate);
             int texture, resultRace, resultTemp;
             // Races enum is now 0-based, so we modify it for the subsequent operations.
             // Yeah, I know, this will cause me many problems in the near future...

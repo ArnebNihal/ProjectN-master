@@ -84,7 +84,7 @@ namespace DaggerfallWorkshop.Game
         // ProjectN: added Maquis to the available climate types.
         static int Climate()
         {
-            switch (playerGPS.CurrentClimateIndex)
+            switch (MapsFile.GetBaseClimate(playerGPS.CurrentClimateIndex))
             {
                 case (int)MapsFile.Climates.Savannah:
                     return 50;
@@ -161,7 +161,7 @@ namespace DaggerfallWorkshop.Game
                  clock <= (worldTime.Now.DawnHour + 30)) && 
                 !playerEnterExit.IsPlayerInsideDungeon)
             {
-                int climate = playerGPS.CurrentClimateIndex;
+                int climate = MapsFile.GetBaseClimate(playerGPS.CurrentClimateIndex);
                 int night = 1;
 
                 switch (climate)

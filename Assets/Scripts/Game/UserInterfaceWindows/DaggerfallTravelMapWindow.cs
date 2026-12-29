@@ -1809,28 +1809,24 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             switch (value)
             {
-                case 223:   // Ocean
-                    return new Color32(0, 0, 0, 0);
-                case 224:   // Desert
-                    return new Color32(217, 217, 217, mapAlphaChannel);
-                case 225:   // Savannah
-                    return new Color32(255, 255, 255, mapAlphaChannel);
-                case 226:   // Mountains
-                    return new Color32(230, 196, 230, mapAlphaChannel);
-                case 227:   // RainForest
-                    return new Color32(0, 152, 25, mapAlphaChannel);
-                case 228:   // Swamp
-                    return new Color32(115, 153, 141, mapAlphaChannel);
-                case 229:   // Sub tropical
-                    return new Color32(180, 180, 179, mapAlphaChannel);
-                case 230:   // Woodland hills (aka Mountain Woods)
-                    return new Color32(191, 143, 191, mapAlphaChannel);
-                case 231:   // TemperateWoodland (aka Woodlands)
-                    return new Color32(0, 190, 0, mapAlphaChannel);
-                case 232:   // Haunted woodland
-                    return new Color32(190, 166, 143, mapAlphaChannel);
-                default:
-                    return new Color32(0, 0, 0, 0);
+                case 223: return new Color32(0, 0, 0, 0);                        // Ocean
+                case 224: return new Color32(255, 255, 255, mapAlphaChannel);    // Desert
+                case 225: return new Color32(180, 180, 180, mapAlphaChannel);    // Subhumid
+                case 226: return new Color32(230, 195, 230, mapAlphaChannel);    // Mountain
+                case 227: return new Color32(0, 152, 25, mapAlphaChannel);       // Rainforest
+                case 228: return new Color32(117, 155, 142, mapAlphaChannel);    // Swamp
+                case 229: return new Color32(217, 217, 217, mapAlphaChannel);    // Subtropical
+                case 230: return new Color32(192, 143, 191, mapAlphaChannel);    // Highland
+                case 231: return new Color32(0, 190, 1, mapAlphaChannel);        // Woodlands
+                case 232: return new Color32(190, 167, 143, mapAlphaChannel);    // Steppes
+                case 233: return new Color32(130, 235, 66, mapAlphaChannel);     // Maquis
+                case 234: return new Color32(139, 167, 104, mapAlphaChannel);    // MaquisHR
+                case 235: return new Color32(130, 145, 111, mapAlphaChannel);    // MaquisHF
+                case 236: return new Color32(169, 144, 118, mapAlphaChannel);    // SteppesHF
+                case 237: return new Color32(155, 136, 77, mapAlphaChannel);     // DryMountain
+                case 238: return new Color32(26, 56, 40, mapAlphaChannel);       // SwampHR
+                case 239: return new Color32(117, 117, 106, mapAlphaChannel);    // MountainHF
+                default:  return new Color32(0, 0, 0, 0);
             }
         }
 

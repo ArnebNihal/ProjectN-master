@@ -297,6 +297,7 @@ namespace DaggerfallWorkshop.Game
 
         public static bool IsSnowFreeClimate(int climateIndex)
         {
+            climateIndex = MapsFile.GetBaseClimate(climateIndex);
             var climate = (MapsFile.Climates)climateIndex;
             switch (climate)
             {

@@ -199,6 +199,7 @@ namespace DaggerfallWorkshop.Game.Weather
         /// <returns>Next random weather</returns>
         public WeatherType GetWeather(int climate, DaggerfallDateTime.Seasons season)
         {
+            climate = MapsFile.GetBaseClimate(climate);
             var mapClimate = (MapsFile.Climates) climate;
             switch (mapClimate)
             {

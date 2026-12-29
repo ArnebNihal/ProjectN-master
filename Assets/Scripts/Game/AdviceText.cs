@@ -121,7 +121,7 @@ namespace DaggerfallWorkshop.Game
             string climateTxt = "";
             string suitabilityTxt = " is suitable for you.";
 
-            int climate = playerGPS.CurrentClimateIndex;
+            int climate = MapsFile.GetBaseClimate(playerGPS.CurrentClimateIndex);
 
             bool isRaining = GameManager.Instance.WeatherManager.IsRaining;
             bool isOvercast = GameManager.Instance.WeatherManager.IsOvercast;
@@ -415,8 +415,9 @@ namespace DaggerfallWorkshop.Game
             bool isSnowing = GameManager.Instance.WeatherManager.IsSnowing;
             bool isWeather = isRaining || isStorming || isSnowing;
             bool isNight = DaggerfallUnity.Instance.WorldTime.Now.IsNight;
-            bool isDesert = playerGPS.CurrentClimateIndex == (int)MapsFile.Climates.Desert || playerGPS.CurrentClimateIndex == (int)MapsFile.Climates.Savannah || playerGPS.CurrentClimateIndex == (int)MapsFile.Climates.Subtropical;
-            bool isMountain = playerGPS.CurrentClimateIndex == (int)MapsFile.Climates.Mountain || playerGPS.CurrentClimateIndex == (int)MapsFile.Climates.MountainWoods;
+            int climate = MapsFile.GetBaseClimate(playerGPS.CurrentClimateIndex);
+            bool isDesert = climate == (int)MapsFile.Climates.Desert || climate == (int)MapsFile.Climates.Savannah || climate == (int)MapsFile.Climates.Subtropical;
+            bool isMountain = climate == (int)MapsFile.Climates.Mountain || climate == (int)MapsFile.Climates.MountainWoods;
             DaggerfallUnityItem cloak1 = playerEntity.ItemEquipTable.GetItem(EquipSlots.Cloak1);
             DaggerfallUnityItem cloak2 = playerEntity.ItemEquipTable.GetItem(EquipSlots.Cloak2);
             DaggerfallUnityItem shoes = playerEntity.ItemEquipTable.GetItem(EquipSlots.Feet);

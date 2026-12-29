@@ -17,7 +17,8 @@
   "origin": "image row 0 = north. Runtime v = mapY - fy, where v=0 is north; sample uv.y = 1 - v/WorldHeight so north reads image row 0.",
   "sampling": "bilinear clamp; texel centers at (x+0.5)/width, (y+0.5)/height",
   "climate_source": "/home/splatplays/Documents/Bypass/Project N/ProjectN-World/work/climate_27008x13504.png",
-  "climate_sha256": "66697812fd25bc6d53fb739119d467b8debb914d2d1d72b0456654f85ce1989d",
+  "biomes_source": "/home/splatplays/Documents/Bypass/Project N/biomes.csv",
+  "climate_sha256": "87435af100a6d5f718f1284298a046e357d13c999f0f7fbb41b1cc7aa2ea0763",
   "heightmap_source": "/home/splatplays/Documents/Bypass/Project N/ProjectN-World/work/heightmap_27008x13504.png",
   "heightmap_sha256": "eb132fe67226471f2adc8c9d723f942f6147238862347750b2f9b051ad308d42",
   "relief": {
@@ -27,91 +28,154 @@
     "hills_add": 0.1
   },
   "coverage": {
-    "Steppes": {
-      "pixels": 683423,
-      "share_of_land": 0.443,
-      "weights": {
-        "mountain": 0.0,
-        "desert": 0.08,
-        "hills": 0.08
-      }
-    },
-    "Rainforest": {
-      "pixels": 399205,
-      "share_of_land": 0.2588,
-      "weights": {
-        "mountain": 0.02,
-        "desert": 0.0,
-        "hills": 0.11
-      }
-    },
-    "Woodlands": {
-      "pixels": 315898,
-      "share_of_land": 0.2048,
-      "weights": {
-        "mountain": 0.02,
-        "desert": 0.0,
-        "hills": 0.1
-      }
-    },
-    "Swamp": {
-      "pixels": 44055,
-      "share_of_land": 0.0286,
-      "weights": {
-        "mountain": 0.0,
-        "desert": 0.0,
-        "hills": 0.03
-      }
-    },
-    "Mountain": {
-      "pixels": 40278,
-      "share_of_land": 0.0261,
-      "weights": {
-        "mountain": 0.3,
-        "desert": 0.0,
-        "hills": 0.02
-      }
-    },
-    "MountainWoods": {
-      "pixels": 32723,
-      "share_of_land": 0.0212,
-      "weights": {
-        "mountain": 0.2,
-        "desert": 0.0,
-        "hills": 0.05
-      }
-    },
-    "Subtropical": {
-      "pixels": 15679,
-      "share_of_land": 0.0102,
-      "weights": {
-        "mountain": 0.04,
-        "desert": 0.04,
-        "hills": 0.11
-      }
-    },
     "Desert": {
-      "pixels": 10023,
-      "share_of_land": 0.0065,
+      "pixels": 5898,
+      "share_of_land": 0.0038,
       "weights": {
         "mountain": 0.0,
         "desert": 0.65,
         "hills": 0.0
       }
     },
-    "Maquis": {
-      "pixels": 1260,
-      "share_of_land": 0.0008,
+    "Subhumid": {
+      "pixels": 900,
+      "share_of_land": 0.0006,
       "weights": {
         "mountain": 0.06,
         "desert": 0.1,
         "hills": 0.08
       }
+    },
+    "Mountain": {
+      "pixels": 31067,
+      "share_of_land": 0.0201,
+      "weights": {
+        "mountain": 0.3,
+        "desert": 0.0,
+        "hills": 0.02
+      }
+    },
+    "Rainforest": {
+      "pixels": 398582,
+      "share_of_land": 0.2584,
+      "weights": {
+        "mountain": 0.02,
+        "desert": 0.0,
+        "hills": 0.11
+      }
+    },
+    "Swamp": {
+      "pixels": 44016,
+      "share_of_land": 0.0285,
+      "weights": {
+        "mountain": 0.0,
+        "desert": 0.0,
+        "hills": 0.03
+      }
+    },
+    "Subtropical": {
+      "pixels": 20277,
+      "share_of_land": 0.0131,
+      "weights": {
+        "mountain": 0.04,
+        "desert": 0.04,
+        "hills": 0.11
+      }
+    },
+    "Highland": {
+      "pixels": 24734,
+      "share_of_land": 0.016,
+      "weights": {
+        "mountain": 0.2,
+        "desert": 0.0,
+        "hills": 0.05
+      }
+    },
+    "Woodlands": {
+      "pixels": 314897,
+      "share_of_land": 0.2041,
+      "weights": {
+        "mountain": 0.02,
+        "desert": 0.0,
+        "hills": 0.1
+      }
+    },
+    "Steppes": {
+      "pixels": 678515,
+      "share_of_land": 0.4399,
+      "weights": {
+        "mountain": 0.0,
+        "desert": 0.08,
+        "hills": 0.08
+      }
+    },
+    "Maquis": {
+      "pixels": 432,
+      "share_of_land": 0.0003,
+      "weights": {
+        "mountain": 0.06,
+        "desert": 0.1,
+        "hills": 0.08
+      }
+    },
+    "MaquisHR": {
+      "pixels": 348,
+      "share_of_land": 0.0002,
+      "weights": {
+        "mountain": 0.06,
+        "desert": 0.1,
+        "hills": 0.08
+      }
+    },
+    "MaquisHF": {
+      "pixels": 234,
+      "share_of_land": 0.0002,
+      "weights": {
+        "mountain": 0.06,
+        "desert": 0.1,
+        "hills": 0.08
+      }
+    },
+    "SteppesHF": {
+      "pixels": 12056,
+      "share_of_land": 0.0078,
+      "weights": {
+        "mountain": 0.0,
+        "desert": 0.08,
+        "hills": 0.08
+      }
+    },
+    "DryMountain": {
+      "pixels": 2269,
+      "share_of_land": 0.0015,
+      "weights": {
+        "mountain": 0.3,
+        "desert": 0.0,
+        "hills": 0.02
+      }
+    },
+    "SwampHR": {
+      "pixels": 334,
+      "share_of_land": 0.0002,
+      "weights": {
+        "mountain": 0.0,
+        "desert": 0.0,
+        "hills": 0.03
+      }
+    },
+    "MountainHF": {
+      "pixels": 7986,
+      "share_of_land": 0.0052,
+      "weights": {
+        "mountain": 0.3,
+        "desert": 0.0,
+        "hills": 0.02
+      }
     }
   },
-  "mountain_active_share_of_land": 0.0473,
-  "mountain_full_share_of_land": 0.0351,
-  "mask_sha256": "3468864c2a49a5f3c957e3e04d7b6925afbd8e0712d4b5b95fade9acef18f9ac",
+  "mountain_active_share_of_land": 0.0428,
+  "mountain_full_share_of_land": 0.0298,
+  "mask_sha256": "2f1eec52bb9d1ac580bd0fa5a2457b5e2a2de776d7836c38faa4e1d093821454",
   "ocean_padding_px": {
     "right": 8,
     "bottom": 4

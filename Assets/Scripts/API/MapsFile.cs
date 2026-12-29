@@ -287,7 +287,37 @@ namespace DaggerfallConnect.Arena2
             MountainWoods = 230,
             Woodlands = 231,
             Steppes = 232,
-            Maquis = 233
+            Maquis = 233,
+            MaquisHR = 234,
+            MaquisHF = 235,
+            SteppesHF = 236,
+            DryMountain = 237,
+            SwampHR = 238,
+            MountainHF = 239
+        }
+
+        /// <summary>
+        /// Maps split climate variants to the base climate used for weather,
+        /// temperature, hunting, travel time and other gameplay switches.
+        /// </summary>
+        public static int GetBaseClimate(int worldClimate)
+        {
+            switch ((Climates)worldClimate)
+            {
+                case Climates.MaquisHR:
+                case Climates.MaquisHF:
+                    return (int)Climates.Maquis;
+                case Climates.SteppesHF:
+                    return (int)Climates.Steppes;
+                case Climates.DryMountain:
+                    return (int)Climates.Desert;
+                case Climates.SwampHR:
+                    return (int)Climates.Swamp;
+                case Climates.MountainHF:
+                    return (int)Climates.Mountain;
+                default:
+                    return worldClimate;
+            }
         }
 
         /// <summary>
@@ -523,6 +553,29 @@ namespace DaggerfallConnect.Arena2
         /// <param name="worldClimate">Climate value from CLIMATE.PAK. Valid range is 223-233.</param>
         /// <returns>Climate settings for specified world climate value.</returns>
         public static DFLocation.ClimateSettings GetWorldClimateSettings(int worldClimate)
+        {
+            int baseClimate = GetBaseClimate(worldClimate);
+            DFLocation.ClimateSettings settings = GetBaseWorldClimateSettings(baseClimate);
+            settings.WorldClimate = worldClimate;
+
+            // Split biomes keep the base climate's nature, sky, ground and weather,
+            // but can override the building texture climate.
+            switch ((Climates)worldClimate)
+            {
+                case Climates.MaquisHR:
+                case Climates.SwampHR:
+                    settings.ClimateType = DFLocation.ClimateBaseType.Temperate; // Woodland building textures
+                    break;
+                case Climates.MaquisHF:
+                case Climates.SteppesHF:
+                case Climates.MountainHF:
+                    settings.ClimateType = DFLocation.ClimateBaseType.Desert;   // Desert building textures
+                    break;
+            }
+            return settings;
+        }
+
+        static DFLocation.ClimateSettings GetBaseWorldClimateSettings(int worldClimate)
         {
             // Create settings struct
             DFLocation.ClimateSettings settings = new DFLocation.ClimateSettings();
