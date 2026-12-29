@@ -675,15 +675,19 @@ namespace DaggerfallWorkshop.Utility
             int archive,
             bool stayReadable = false)
         {
-            const int atlasDim = 2048;
             const int gutterSize = 32;
 
             GetTextureResults results = new GetTextureResults();
 
-            // Load texture file and check count matches terrain tiles
+            // Load texture file and check record range. 0-254 are usable ground tile
+            // records; 255 is reserved as the RMB blend marker.
             TextureFile textureFile = new TextureFile(Arena2Overlay.Resolve(Path.Combine(Arena2Path, TextureFile.IndexToFileName(archive))), FileUsage.UseMemory, true);
-            if (textureFile.RecordCount != 56)
+            if (textureFile.RecordCount <= 0 || textureFile.RecordCount > DFBlock.GroundTileMarkerRecord)
                 return results;
+
+            // Keep the legacy 2048 atlas for the original 56-64 records and grow
+            // to 4096 when an expanded archive needs more than 256 variants.
+            int atlasDim = textureFile.RecordCount <= 64 ? 2048 : 4096;
 
             // Rollout tiles into atlas.
             // This is somewhat inefficient, but fortunately atlases only
@@ -799,7 +803,7 @@ namespace DaggerfallWorkshop.Utility
             // Load texture file and check count matches terrain tiles
             TextureFile textureFile = new TextureFile(Arena2Overlay.Resolve(Path.Combine(Arena2Path, TextureFile.IndexToFileName(archive))), FileUsage.UseMemory, true);
             int numSlices = 0;
-            if (textureFile.RecordCount <= 68)
+            if (textureFile.RecordCount > 0 && textureFile.RecordCount <= DFBlock.GroundTileMarkerRecord)
                 numSlices = textureFile.RecordCount;
             else
                 return null;

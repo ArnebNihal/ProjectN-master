@@ -125,7 +125,7 @@ namespace DaggerfallWorkshop
                         continue;
 
                     // Chance also determined by tile type
-                    int tile = dfTerrain.MapData.tilemapSamples[x, y] & 0x3F;
+                    int tile = dfTerrain.MapData.tilemapSamples[x, y];
                     if (tile == 1)
                     {   // Dirt
                         if (Random.Range(0f, 1f) > chanceOnDirt)

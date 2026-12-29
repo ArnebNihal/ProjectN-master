@@ -190,9 +190,14 @@ namespace DaggerfallWorkshop
             Material tileSetMaterial = DaggerfallUnity.Instance.MaterialReader.GetTerrainTilesetMaterial(GetGroundArchive(terrainMaterialData.WorldClimate, terrainMaterialData.Season));
 
             // Assign textures
-            terrainMaterialData.Material.SetTexture(TileUniforms.TileAtlasTex, tileSetMaterial.GetTexture(TileUniforms.TileAtlasTex));
+            Texture tileAtlas = tileSetMaterial.GetTexture(TileUniforms.TileAtlasTex);
+            terrainMaterialData.Material.SetTexture(TileUniforms.TileAtlasTex, tileAtlas);
             terrainMaterialData.Material.SetTexture(TileUniforms.TilemapTex, terrainMaterialData.TileMapTexture);
             terrainMaterialData.Material.SetInt(TileUniforms.TilemapDim, MapsFile.WorldMapTileDim);
+            int atlasDim = tileAtlas != null ? tileAtlas.width : 2048;
+            terrainMaterialData.Material.SetInt(TileUniforms.TilesetDim, Mathf.Max(1, atlasDim / 128));
+            terrainMaterialData.Material.SetFloat(TileUniforms.AtlasSize, atlasDim);
+            terrainMaterialData.Material.SetFloat(TileUniforms.GutterSize, 32f);
         }
     }
 

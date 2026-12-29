@@ -363,7 +363,7 @@ namespace DaggerfallWorkshop
                             int xpos = tilePos.X + blockX * RMBLayout.RMBTilesPerBlock + tileX;
                             int ypos = tilePos.Y + blockY * RMBLayout.RMBTilesPerBlock + tileY;
 
-                            if (tile.TextureRecord < 67)
+                            if (tile.TextureRecord >= 0)
                             {
                                 // Track interior bounds of location tiled area
                                 if (xpos < xmin) xmin = xpos;
@@ -371,11 +371,12 @@ namespace DaggerfallWorkshop
                                 if (ypos < ymin) ymin = ypos;
                                 if (ypos > ymax) ymax = ypos;
 
-                                // Only copy real ground tiles (records 0-55) into the terrain tilemap.
-                                // Records 56-66 are blend/boundary markers and have no valid terrain tile
-                                // texture; writing them produces invalid tilemap indices.
-                                if (tile.TextureRecord < 56)
-                                    mapPixel.tilemapData[JobA.Idx(xpos, ypos, MapsFile.WorldMapTileDim)] = tile.TileBitfield == 0 ? byte.MaxValue : tile.TileBitfield;
+                                // Copy real ground tiles into the terrain tilemap using the
+                                // explicit record/orientation fields. The legacy TileBitfield
+                                // and marker record 255 are ignored by the renderer.
+                                if (tile.TextureRecord != DFBlock.GroundTileMarkerRecord)
+                                    mapPixel.tilemapData[JobA.Idx(xpos, ypos, MapsFile.WorldMapTileDim)] =
+                                        DFBlock.PackGroundTile(tile.TextureRecord, tile.IsRotated, tile.IsFlipped);
                             }
                         }
                     }
@@ -675,13 +676,11 @@ namespace DaggerfallWorkshop
         public static JobHandle ScheduleUpdateTileMapDataJob(ref MapPixelData mapPixel, JobHandle dependencies)
         {
             int tilemapDim = MapsFile.WorldMapTileDim;
-            bool convertWater = DaggerfallUnity.Instance.TerrainTexturing.ConvertWaterTiles();
             UpdateTileMapDataJob updateTileMapDataJob = new UpdateTileMapDataJob()
             {
                 tilemapData = mapPixel.tilemapData,
                 tileMap = mapPixel.tileMap,
                 tDim = tilemapDim,
-                convertWater = convertWater,
             };
             return updateTileMapDataJob.Schedule(tilemapDim * tilemapDim, 64, dependencies);
         }
@@ -882,12 +881,11 @@ namespace DaggerfallWorkshop
         struct UpdateTileMapDataJob : IJobParallelFor
         {
             [ReadOnly]
-            public NativeArray<byte> tilemapData;
+            public NativeArray<ushort> tilemapData;
             [WriteOnly]
             public NativeArray<Color32> tileMap;
 
             public int tDim;
-            public bool convertWater;
 
             public void Execute(int index)
             {
@@ -898,23 +896,12 @@ namespace DaggerfallWorkshop
                 Color32 tileColor = new Color32(0, 0, 0, 0);
 
                 // Get sample tile data
-                byte tile = tilemapData[JobA.Idx(x, y, tDim)];
+                ushort tile = tilemapData[JobA.Idx(x, y, tDim)];
 
-                // Convert from [flip,rotate,6bit-record] => [6bit-record,flip,rotate]
-                int record;
-                if (convertWater && tile == byte.MaxValue)
-                {   // Zeros are converted to FF so assign tiles doesn't overwrite location tiles, convert back.
-                    record = 0;
-                }
-                else
-                {
-                    record = tile * 4;
-                    if ((tile & rotBit) != 0) record += 1;
-                    if ((tile & flipBit) != 0) record += 2;
-                }
-
-                // Assign to tileMap
-                tileColor.r = tileColor.a = (byte)record;
+                // R/A hold the texture record, G holds orientation:
+                // 0 = none, 1 = rotated, 2 = flipped, 3 = both.
+                tileColor.r = tileColor.a = (byte)DFBlock.GetGroundTileRecord(tile);
+                tileColor.g = (byte)DFBlock.GetGroundTileOrientation(tile);
                 tileMap[y * tDim + x] = tileColor;
             }
         }

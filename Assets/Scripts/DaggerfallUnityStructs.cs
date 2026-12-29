@@ -394,7 +394,7 @@ namespace DaggerfallWorkshop
         public NativeArray<float> heightmapData;    // Heightmap data for terrain jobs (unmanaged memory)
 
         [HideInInspector, NonSerialized]
-        public NativeArray<byte> tilemapData;       // Tilemap data for terrain jobs (unmanaged memory)
+        public NativeArray<ushort> tilemapData;     // Tilemap data for terrain jobs (unmanaged memory)
 
         [HideInInspector, NonSerialized]
         public NativeArray<Color32> tileMap;        // Tilemap color data for shader (unmanaged memory)

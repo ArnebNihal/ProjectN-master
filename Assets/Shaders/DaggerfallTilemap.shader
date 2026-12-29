@@ -64,18 +64,22 @@ Shader "Daggerfall/Tilemap" {
 		{
 			float2 unwrappedUV = IN.uv_MainTex * _TilemapDim;
 
-			// Get offset to tile in atlas
-			uint index = tex2D(_TilemapTex, floor(unwrappedUV) / _TilemapDim).a * _MaxIndex + 0.5;
+			// Tilemap stores record in R and orientation in G. The atlas has four
+			// variants per record laid out sequentially in record * 4 + orientation order.
+			fixed4 tileSample = tex2D(_TilemapTex, floor(unwrappedUV) / _TilemapDim);
+			uint record = tileSample.r * _MaxIndex + 0.5;
+			uint orientation = tileSample.g * _MaxIndex + 0.5;
+			uint index = record * 4 + orientation;
 			uint xpos = index % _TilesetDim;
 			uint ypos = index / _TilesetDim;
 			float2 uv = float2(xpos, ypos) / _TilesetDim;
 
 			// Offset to fragment position inside tile
-			float2 offset = frac(unwrappedUV) / _GutterSize;
-			uv += offset + _GutterSize / _AtlasSize;
-
-			// Sample based on gradient and set output
-			float2 uvr = unwrappedUV / _GutterSize;
+			float slotUV = 1.0 / _TilesetDim;
+			float gutterUV = _GutterSize / _AtlasSize;
+			float contentUV = max(0.0001, slotUV - 2.0 * gutterUV);
+			float2 uvr = unwrappedUV * contentUV;
+			uv += gutterUV + frac(unwrappedUV) * contentUV;
 			half4 c = tex2Dgrad(_TileAtlasTex, uv, ddx(uvr), ddy(uvr));
 			o.Albedo = c.rgb;
 			o.Alpha = c.a;

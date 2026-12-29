@@ -8,6 +8,7 @@ using System.IO;
 using UnityEngine;
 using Unity.Collections;
 using Unity.Jobs;
+using DaggerfallConnect;
 using DaggerfallConnect.Arena2;
 using DaggerfallWorkshop;
 using DaggerfallConnect.Utility;
@@ -35,7 +36,7 @@ namespace DaggerfallWorkshop
         public const byte road = 46;
         public const byte road_dirt = 47;
         public const byte road_grass = 55;
-        public const byte water_temp = byte.MaxValue;
+        public const ushort water_temp = DFBlock.GroundTileAssignedFlag;
         public const byte no_change = 99;
 
         public const byte W = 128;//0b_1000_0000;
@@ -308,7 +309,7 @@ namespace DaggerfallWorkshop
             JobHandle paintRoadsHandle = SchedulePaintRoadsJob(ref mapData, ref tileData, tileDataHandle);
 
             // Assign tile data to terrain (using default job)
-            NativeArray<byte> lookupData = new NativeArray<byte>(lookupTable, Allocator.Persistent);
+            NativeArray<ushort> lookupData = new NativeArray<ushort>(lookupTable, Allocator.Persistent);
             AssignTilesJob assignTilesJob = new AssignTilesJob
             {
                 lookupTable = lookupData,
@@ -427,7 +428,7 @@ namespace DaggerfallWorkshop
             [ReadOnly]
             public NativeArray<byte> tileData;
 
-            public NativeArray<byte> tilemapData;
+            public NativeArray<ushort> tilemapData;
 
             public int tdDim;
             public int tDim;
@@ -494,10 +495,7 @@ namespace DaggerfallWorkshop
                         tile = grass;
                     if (pathTile[tile] != no_change)// && pathTile[tile] != tile)
                     {
-                        tilemapData[index] = pathTile[tile];
-                        RotateFlipTile(index, rotate, flip);
-                        if (tilemapData[index] == 0)
-                            tilemapData[index] = water_temp;
+                        tilemapData[index] = DFBlock.PackGroundTile(pathTile[tile], rotate, flip);
                         return true;
                     }
                 }
@@ -527,18 +525,7 @@ namespace DaggerfallWorkshop
 
             private void SetPathTile(int index, byte pathTile, bool rotate, bool flip)
             {
-                tilemapData[index] = pathTile;
-                RotateFlipTile(index, rotate, flip);
-                if (tilemapData[index] == 0)
-                    tilemapData[index] = water_temp;
-            }
-
-            private void RotateFlipTile(int index, bool rotate, bool flip)
-            {
-                if (rotate)
-                    tilemapData[index] += 64;
-                if (flip)
-                    tilemapData[index] += 128;
+                tilemapData[index] = DFBlock.PackGroundTile(pathTile, rotate, flip);
             }
 
             private byte ConvertToExp(int coordinate)
@@ -1342,7 +1329,7 @@ namespace DaggerfallWorkshop
         struct SmoothRoadsTerrainJob : IJob
         {
             [ReadOnly]
-            public NativeArray<byte> tilemapData;
+            public NativeArray<ushort> tilemapData;
 
             public NativeArray<float> heightmapData;
 
@@ -1361,8 +1348,8 @@ namespace DaggerfallWorkshop
                             int idx = JobA.Idx(y, x, hDim);
                             int tIdx = JobA.Idx(x, y, tDim);
 
-                            byte tile = tilemapData[tIdx];
-                            if (tIdx < tilemapData.Length && (tile == road || tile == water_temp)) // || (tile >= 5 && tile <= 7) || (tile >= 20 && tile <= 22) || (tile >= 30 && tile <= 32)))
+                            int tileRecord = tIdx < tilemapData.Length ? DFBlock.GetGroundTileRecord(tilemapData[tIdx]) : -1;
+                            if (tileRecord == road || tileRecord == water) // || (tile >= 5 && tile <= 7) || (tile >= 20 && tile <= 22) || (tile >= 30 && tile <= 32)))
                             {
                                 SmoothRoad(idx);
                                 SmoothRoad(idx + 1);

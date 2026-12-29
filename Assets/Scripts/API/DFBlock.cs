@@ -24,6 +24,29 @@ namespace DaggerfallConnect
     public struct DFBlock
     {
         public const int RMBTilesPerBlock = 16;
+        public const int GroundTileMarkerRecord = 255;
+        public const ushort GroundTileAssignedFlag = 0x8000;
+
+        /// <summary>
+        /// Packs an RMB ground tile into the terrain tilemap representation:
+        /// bits 0-7 = texture record, bits 8-9 = orientation (1 rotated, 2 flipped, 3 both),
+        /// bit 15 = assigned marker so record 0 remains distinct from an empty cell.
+        /// </summary>
+        public static ushort PackGroundTile(int textureRecord, bool isRotated, bool isFlipped)
+        {
+            int orientation = (isRotated ? 1 : 0) | (isFlipped ? 2 : 0);
+            return (ushort)(GroundTileAssignedFlag | (textureRecord & 0xFF) | (orientation << 8));
+        }
+
+        public static int GetGroundTileRecord(ushort packed)
+        {
+            return packed & 0xFF;
+        }
+
+        public static int GetGroundTileOrientation(ushort packed)
+        {
+            return (packed >> 8) & 0x3;
+        }
 
         #region Structure Variables
 

@@ -471,19 +471,17 @@ namespace DaggerfallWorkshop
                     // Get source tile data
                     DFBlock.RmbGroundTiles tile = blockData.RmbBlock.FldHeader.GroundData.GroundTiles[x, (tileDim - 1) - y];
 
-                    // Calculate tile index
-                    byte record = (byte)(tile.TextureRecord * 4);
-                    if (tile.IsRotated && !tile.IsFlipped)
-                        record += 1;
-                    if (!tile.IsRotated && tile.IsFlipped)
-                        record += 2;
-                    if (tile.IsRotated && tile.IsFlipped)
-                        record += 3;
+                    // Pack record into R/A and orientation into G:
+                    // 0 = none, 1 = rotated, 2 = flipped, 3 = both.
+                    int orientation = (tile.IsRotated ? 1 : 0) | (tile.IsFlipped ? 2 : 0);
 
-                    // Assign tile index, setting random marker back to grass
+                    // Assign tile index, setting the blend marker back to grass
                     int offset = (y * tileDim) + x;
-                    if (tile.TextureRecord < 56)
-                        tileMap[offset] = new Color32(record, 0, 0, record);
+                    if (tile.TextureRecord >= 0 && tile.TextureRecord < DFBlock.GroundTileMarkerRecord)
+                    {
+                        byte record = (byte)tile.TextureRecord;
+                        tileMap[offset] = new Color32(record, (byte)orientation, 0, record);
+                    }
                     else
                         tileMap[offset] = new Color32(8, 0, 0, 8);      // Index 8 is grass
                 }

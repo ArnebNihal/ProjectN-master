@@ -601,7 +601,7 @@ namespace DaggerfallWorkshop
             int y = Mathf.Clamp((int)(MapsFile.WorldMapTileDim * v), 0, MapsFile.WorldMapTileDim - 1);
 
             // Update index - divide by 4 to find actual tile base as each tile has 4x variants (flip, rotate, etc.)
-            playerTilemapIndex = playerTerrain.TileMap[y * MapsFile.WorldMapTileDim + x].r / 4;
+            playerTilemapIndex = playerTerrain.TileMap[y * MapsFile.WorldMapTileDim + x].r;
 
             //Debug.LogFormat("X={0}, Z={1}, Index={2}", x, y, playerTilemapIndex);
         }

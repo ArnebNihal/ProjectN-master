@@ -195,7 +195,7 @@ namespace DaggerfallWorkshop
             MapData.heightmapData = new NativeArray<float>(heightmapDim * heightmapDim, Allocator.Persistent);
 
             // Create data array for tilemap data.
-            MapData.tilemapData = new NativeArray<byte>(tilemapDim * tilemapDim, Allocator.Persistent);
+            MapData.tilemapData = new NativeArray<ushort>(tilemapDim * tilemapDim, Allocator.Persistent);
 
             // Create data array for shader tile map data.
             MapData.tileMap = new NativeArray<Color32>(tilemapDim * tilemapDim, Allocator.Persistent);
@@ -321,9 +321,7 @@ namespace DaggerfallWorkshop
             MapData.tilemapSamples = new byte[tilemapDim, tilemapDim];
             for (int i = 0; i < MapData.tilemapData.Length; i++)
             {
-                byte tile = MapData.tilemapData[i];
-                if (tile == byte.MaxValue)
-                    tile = 0;
+                byte tile = (byte)DFBlock.GetGroundTileRecord(MapData.tilemapData[i]);
                 MapData.tilemapSamples[JobA.Row(i, tilemapDim), JobA.Col(i, tilemapDim)] = tile;
             }
 

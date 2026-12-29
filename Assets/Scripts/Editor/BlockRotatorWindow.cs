@@ -1961,7 +1961,7 @@ namespace BlockRotator
         public static DFBlock.RmbGroundTiles RotateGroundTiles(DFBlock.RmbGroundTiles tile, int rotation)
         {
             DFBlock.RmbGroundTiles resultingTile = new DFBlock.RmbGroundTiles();
-            resultingTile.TileBitfield = (byte)tile.TextureRecord;
+            resultingTile.TileBitfield = 0; // Legacy field, ignored at runtime.
             resultingTile.TextureRecord = tile.TextureRecord;
 
             switch (rotation)
@@ -1989,11 +1989,6 @@ namespace BlockRotator
                     Debug.Log("RotateGroundTiles = wrong rotation value!");
                     break;
             }
-
-            if (resultingTile.IsRotated)
-                resultingTile.TileBitfield += 64;
-            if (resultingTile.IsFlipped)
-                resultingTile.TileBitfield += 128;
 
             return resultingTile;
         }

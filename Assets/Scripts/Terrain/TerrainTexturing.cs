@@ -11,6 +11,7 @@
 
 using UnityEngine;
 using System;
+using DaggerfallConnect;
 using DaggerfallConnect.Arena2;
 using Unity.Jobs;
 using Unity.Collections;
@@ -48,7 +49,7 @@ namespace DaggerfallWorkshop
 
         protected static readonly int assignTilesDim = MapsFile.WorldMapTileDim;
 
-        protected byte[] lookupTable;
+        protected ushort[] lookupTable;
 
         public DefaultTerrainTexturing()
         {
@@ -79,7 +80,7 @@ namespace DaggerfallWorkshop
             JobHandle tileDataHandle = tileDataJob.Schedule(tileDataDim * tileDataDim, 64, dependencies);
 
             // Assign tile data to terrain
-            NativeArray<byte> lookupData = new NativeArray<byte>(lookupTable, Allocator.Persistent);
+            NativeArray<ushort> lookupData = new NativeArray<ushort>(lookupTable, Allocator.Persistent);
             AssignTilesJob assignTilesJob = new AssignTilesJob
             {
                 lookupTable = lookupData,
@@ -110,9 +111,9 @@ namespace DaggerfallWorkshop
             [ReadOnly]
             public NativeArray<byte> tileData;
             [ReadOnly]
-            public NativeArray<byte> lookupTable;
+            public NativeArray<ushort> lookupTable;
 
-            public NativeArray<byte> tilemapData;
+            public NativeArray<ushort> tilemapData;
 
             public int tdDim;
             public int tDim;
@@ -146,7 +147,7 @@ namespace DaggerfallWorkshop
                 }
                 else
                 {
-                    tilemapData[index] = tileData[JobA.Idx(x, y, tdDim)];
+                    tilemapData[index] = DFBlock.PackGroundTile(tileData[JobA.Idx(x, y, tdDim)], false, false);
                 }
             }
         }
@@ -245,7 +246,7 @@ namespace DaggerfallWorkshop
         // Creates lookup table
         void CreateLookupTable()
         {
-            lookupTable = new byte[64];
+            lookupTable = new ushort[64];
             AddLookupRange(0, 1, 5, 48, false, 0);
             AddLookupRange(2, 1, 10, 51, true, 16);
             AddLookupRange(2, 3, 15, 53, false, 32);
@@ -297,15 +298,13 @@ namespace DaggerfallWorkshop
             }
         }
 
-        // Encodes a byte with Daggerfall tile lookup
-        byte MakeLookup(int index, bool rotate, bool flip)
+        // Encodes a tile lookup value with record and orientation
+        ushort MakeLookup(int index, bool rotate, bool flip)
         {
-            if (index > 67)
-                throw new IndexOutOfRangeException("Index out of range. Valid range 0-55");
-            if (rotate) index += 64;
-            if (flip) index += 128;
+            if (index < 0 || index >= DFBlock.GroundTileMarkerRecord)
+                throw new IndexOutOfRangeException("Index out of range. Valid range 0-254");
 
-            return (byte)index;
+            return DFBlock.PackGroundTile(index, rotate, flip);
         }
 
         #endregion

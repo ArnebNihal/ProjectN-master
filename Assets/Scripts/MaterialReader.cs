@@ -68,6 +68,9 @@ namespace DaggerfallWorkshop
         public static readonly int TileAtlasTex                   = Shader.PropertyToID("_TileAtlasTex");
         public static readonly int TilemapTex                     = Shader.PropertyToID("_TilemapTex");
         public static readonly int TilemapDim                     = Shader.PropertyToID("_TilemapDim");
+        public static readonly int TilesetDim                     = Shader.PropertyToID("_TilesetDim");
+        public static readonly int AtlasSize                      = Shader.PropertyToID("_AtlasSize");
+        public static readonly int GutterSize                     = Shader.PropertyToID("_GutterSize");
     }
 
     public static class TileTexArrUniforms
@@ -691,6 +694,10 @@ namespace DaggerfallWorkshop
             Material material = new Material(shader);
             material.name = string.Format("TEXTURE.{0:000} [Tilemap]", archive);
             material.SetTexture("_TileAtlasTex", results.albedoMap);
+            int atlasDim = results.albedoMap != null ? results.albedoMap.width : 2048;
+            material.SetInt(TileUniforms.TilesetDim, Mathf.Max(1, atlasDim / 128));
+            material.SetFloat(TileUniforms.AtlasSize, atlasDim);
+            material.SetFloat(TileUniforms.GutterSize, 32f);
 
             CachedMaterial newcm = new CachedMaterial()
             {

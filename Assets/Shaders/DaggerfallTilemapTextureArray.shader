@@ -105,10 +105,10 @@ Shader "Daggerfall/TilemapTextureArray" {
         {
             float2 unwrappedUV = IN.uv_MainTex * _TilemapDim;
 
-            // Get offset to tile in atlas
-            uint tileData = tex2D(_TilemapTex, floor(unwrappedUV) / _TilemapDim).a * _MaxIndex + 0.5;
-            uint tileIndex = tileData >> 2; // compute correct texture array index from data
-            uint tileTransformation = tileData & 0x3;
+            // Tilemap stores record in R and orientation in G.
+            fixed4 tileSample = tex2D(_TilemapTex, floor(unwrappedUV) / _TilemapDim);
+            uint tileIndex = tileSample.r * _MaxIndex + 0.5;
+            uint tileTransformation = tileSample.g * _MaxIndex + 0.5;
 
             // Offset to fragment position inside tile
             float2 tileUV = frac(unwrappedUV);
