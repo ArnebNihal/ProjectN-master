@@ -164,7 +164,7 @@ namespace DaggerfallWorkshop.Game
             if (PlayerWeather == null || PlayerWeather.PlayerGps == null)
                 return;
 
-            int climate = PlayerWeather.PlayerGps.CurrentClimateIndex;
+            int climate = PlayerWeather.PlayerGps.WeatherBiomeIndex;
             DaggerfallDateTime.Seasons season = _dfUnity.WorldTime.Now.GenericSeasonValue;
             if (!weatherContextInitialised)
             {
@@ -172,7 +172,9 @@ namespace DaggerfallWorkshop.Game
                 return;
             }
 
-            if (climate != lastWeatherClimateIndex || season != lastWeatherSeason)
+            if (climate != lastWeatherClimateIndex)
+                PollWeatherChanges(false);
+            else if (season != lastWeatherSeason)
                 PollWeatherChanges(true);
         }
 
@@ -185,7 +187,7 @@ namespace DaggerfallWorkshop.Game
             if (dfUnity == null)
                 return;
 
-            lastWeatherClimateIndex = PlayerWeather.PlayerGps.CurrentClimateIndex;
+            lastWeatherClimateIndex = PlayerWeather.PlayerGps.WeatherBiomeIndex;
             lastWeatherSeason = dfUnity.WorldTime.Now.GenericSeasonValue;
             weatherContextInitialised = true;
         }
@@ -429,7 +431,7 @@ namespace DaggerfallWorkshop.Game
             // Reset timer
             _pollTimer = 0;
 
-            var climate = PlayerWeather.PlayerGps.CurrentClimateIndex;
+            var climate = PlayerWeather.PlayerGps.WeatherBiomeIndex;
             var season = _dfUnity.WorldTime.Now.GenericSeasonValue;
             lastWeatherClimateIndex = climate;
             lastWeatherSeason = season;
@@ -472,7 +474,7 @@ namespace DaggerfallWorkshop.Game
             // The classic six-climate forecast is kept for save compatibility, but live weather must be
             // rolled from the current pixel's own climate and season. A forecast rolled in another pixel's
             // season can otherwise keep snow in summer or rain in winter until the next day.
-            int climate = PlayerWeather.PlayerGps.CurrentClimateIndex;
+            int climate = PlayerWeather.PlayerGps.WeatherBiomeIndex;
             DaggerfallDateTime.Seasons season = _dfUnity.WorldTime.Now.GenericSeasonValue;
             WeatherType weather = _weatherTable.GetWeather(climate, season);
             lastWeatherClimateIndex = climate;

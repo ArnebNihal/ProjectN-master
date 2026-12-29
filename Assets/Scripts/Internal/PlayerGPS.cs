@@ -39,6 +39,8 @@ namespace DaggerfallWorkshop
         #region Fields
 
         const float refreshNearbyObjectsInterval = 0.33f;
+        const float ClimateLatchSeconds = 3f;
+        const int CoastalBiomeSearchRadius = 2; // map pixels
 
         // Default location is outside Privateer's Hold
         [Range(0, int.MaxValue)]
@@ -49,7 +51,14 @@ namespace DaggerfallWorkshop
         DaggerfallUnity dfUnity;
         int lastMapPixelX = -1;
         int lastMapPixelY = -1;
+        int rawClimateIndex;
+        int resolvedClimateIndex;
         int currentClimateIndex;
+        int pendingClimateIndex;
+        float pendingClimateSeconds;
+        bool climateInitialized;
+        bool snapClimateOnNextUpdate = true;
+        bool isUsingCoastalLandBiome;
         int currentPoliticIndex;
         DFRegion currentRegion;
         DFLocation currentLocation;
@@ -150,11 +159,40 @@ namespace DaggerfallWorkshop
         }
 
         /// <summary>
-        /// Gets climate index based on player world position.
+        /// Gets the latched climate/biome index used for weather, sky and
+        /// background context. Coastal water inherits the nearest land biome;
+        /// changes are held for ClimateLatchSeconds so crossing a boundary tile
+        /// does not instantly switch weather or background.
         /// </summary>
         public int CurrentClimateIndex
         {
             get { return currentClimateIndex; }
+        }
+
+        /// <summary>
+        /// Raw climate map value at the player's current map pixel, before
+        /// coastal-water resolution or latching.
+        /// </summary>
+        public int RawClimateIndex
+        {
+            get { return rawClimateIndex; }
+        }
+
+        /// <summary>
+        /// Stable weather biome index (same latched value as CurrentClimateIndex).
+        /// </summary>
+        public int WeatherBiomeIndex
+        {
+            get { return currentClimateIndex; }
+        }
+
+        /// <summary>
+        /// True when the player's current map pixel is Ocean but weather context
+        /// has resolved it to a nearby coastal land biome.
+        /// </summary>
+        public bool IsUsingCoastalLandBiome
+        {
+            get { return isUsingCoastalLandBiome; }
         }
 
         /// <summary>
@@ -350,6 +388,9 @@ namespace DaggerfallWorkshop
                 lastMapPixelY = pos.Y;
             }
 
+            // Commit a pending biome change once it has been stable long enough
+            UpdateClimateLatch();
+
             // Raise other events
             RaiseEvents();
 
@@ -409,6 +450,27 @@ namespace DaggerfallWorkshop
         {
             isPlayerInLocationRect = false;
             currentLocationType = DFRegion.LocationTypes.None;
+            pendingClimateIndex = 0;
+            pendingClimateSeconds = 0f;
+            climateInitialized = false;
+            snapClimateOnNextUpdate = true;
+        }
+
+        void UpdateClimateLatch()
+        {
+            if (!climateInitialized || pendingClimateIndex == 0 || pendingClimateIndex == currentClimateIndex)
+                return;
+
+            pendingClimateSeconds += Time.deltaTime;
+            if (pendingClimateSeconds < ClimateLatchSeconds)
+                return;
+
+            currentClimateIndex = pendingClimateIndex;
+            climateSettings = MapsFile.GetWorldClimateSettings(currentClimateIndex);
+            isUsingCoastalLandBiome = ClimateData.IsOceanClimate(rawClimateIndex) &&
+                                      !ClimateData.IsOceanClimate(currentClimateIndex);
+            pendingClimateIndex = 0;
+            pendingClimateSeconds = 0f;
         }
 
         #endregion
@@ -805,7 +867,30 @@ namespace DaggerfallWorkshop
             if (!ReadyCheck())
                 return;
 
-            currentClimateIndex = ClimateData.GetClimateValue(x, y);
+            rawClimateIndex = ClimateData.GetClimateValue(x, y);
+            resolvedClimateIndex = ClimateData.ResolveCoastBiome(x, y, rawClimateIndex, CoastalBiomeSearchRadius);
+
+            if (!climateInitialized || snapClimateOnNextUpdate)
+            {
+                currentClimateIndex = resolvedClimateIndex;
+                pendingClimateIndex = 0;
+                pendingClimateSeconds = 0f;
+                climateInitialized = true;
+                snapClimateOnNextUpdate = false;
+            }
+            else if (resolvedClimateIndex == currentClimateIndex)
+            {
+                pendingClimateIndex = 0;
+                pendingClimateSeconds = 0f;
+            }
+            else if (resolvedClimateIndex != pendingClimateIndex)
+            {
+                pendingClimateIndex = resolvedClimateIndex;
+                pendingClimateSeconds = 0f;
+            }
+
+            isUsingCoastalLandBiome = ClimateData.IsOceanClimate(rawClimateIndex) &&
+                                      !ClimateData.IsOceanClimate(currentClimateIndex);
             currentPoliticIndex = PoliticData.GetPoliticValue(x, y, false);
             climateSettings = MapsFile.GetWorldClimateSettings(currentClimateIndex);
 

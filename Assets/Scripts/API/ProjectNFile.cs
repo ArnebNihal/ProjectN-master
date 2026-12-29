@@ -727,6 +727,68 @@ namespace DaggerfallConnect.Arena2
             return climate[mapPixelX % MapsFile.TileDim, mapPixelY % MapsFile.TileDim];
         }
 
+        public static bool IsOceanClimate(int climateIndex)
+        {
+            return climateIndex == (int)MapsFile.Climates.Ocean;
+        }
+
+        static bool IsLandClimate(int climateIndex)
+        {
+            return climateIndex > (int)MapsFile.Climates.Ocean &&
+                   climateIndex <= (int)MapsFile.Climates.Maquis;
+        }
+
+        /// <summary>
+        /// Resolves the climate used for weather and background context. Land
+        /// pixels always keep their own land biome. Ocean pixels near land
+        /// inherit the nearest land biome so stepping into shallow coastal
+        /// water does not instantly switch weather/sky to the Ocean climate
+        /// (which is presented as swamp in MapsFile.GetWorldClimateSettings).
+        /// Deep ocean without land within radius stays Ocean.
+        /// </summary>
+        public static int ResolveCoastBiome(int mapPixelX, int mapPixelY, int rawClimateIndex, int radius)
+        {
+            if (!IsOceanClimate(rawClimateIndex) || radius <= 0)
+                return rawClimateIndex;
+
+            int bestClimate = rawClimateIndex;
+            int bestDistanceSq = int.MaxValue;
+            for (int dy = -radius; dy <= radius; dy++)
+            {
+                for (int dx = -radius; dx <= radius; dx++)
+                {
+                    if (dx == 0 && dy == 0)
+                        continue;
+
+                    int distanceSq = dx * dx + dy * dy;
+                    if (distanceSq > radius * radius)
+                        continue;
+
+                    int nx = mapPixelX + dx;
+                    int ny = mapPixelY + dy;
+                    if (nx < 0 || nx >= MapsFile.WorldWidth || ny < 0 || ny >= MapsFile.WorldHeight)
+                        continue;
+
+                    int candidate = GetClimateValue(nx, ny, true);
+                    if (!IsLandClimate(candidate))
+                        continue;
+
+                    if (distanceSq < bestDistanceSq)
+                    {
+                        bestDistanceSq = distanceSq;
+                        bestClimate = candidate;
+                    }
+                }
+            }
+            return bestClimate;
+        }
+
+        public static int ResolveCoastBiome(int mapPixelX, int mapPixelY, int radius)
+        {
+            int rawClimateIndex = GetClimateValue(mapPixelX, mapPixelY);
+            return ResolveCoastBiome(mapPixelX, mapPixelY, rawClimateIndex, radius);
+        }
+
         static readonly Dictionary<int, int[,]> climateTileCache = new Dictionary<int, int[,]>();
 
         static int[,] GetClimateTile(int tileX, int tileY)

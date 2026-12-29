@@ -32,7 +32,6 @@ namespace DaggerfallWorkshop.Game
 
         PlayerEnterExit playerEnterExit;
         WeatherType _currentWeatherType = WeatherType.Sunny;
-        DFLocation.ClimateBaseType currentClimateType = DFLocation.ClimateBaseType.None;
         bool isInside = false;
 
         void Start()
@@ -46,13 +45,13 @@ namespace DaggerfallWorkshop.Game
 
         void Update()
         {
-            // Update weather if context changes
+            // Update weather particles if weather or inside/outside context changes.
+            // Climate/biome transitions are owned by WeatherManager so crossing a
+            // tile boundary cannot force an immediate weather presentation change.
             if (WeatherType != _currentWeatherType ||
-                playerEnterExit.IsPlayerInside != isInside ||
-                PlayerGps.ClimateSettings.ClimateType != currentClimateType)
+                playerEnterExit.IsPlayerInside != isInside)
             {
                 isInside = playerEnterExit.IsPlayerInside;
-                currentClimateType = PlayerGps.ClimateSettings.ClimateType;
                 _currentWeatherType = WeatherType;
                 SetWeather();
             }
