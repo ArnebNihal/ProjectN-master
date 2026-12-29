@@ -71,6 +71,18 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 Author = "monobelisk, Freak2121, carademono, & Ninelan",
                 Url = "https://github.com/drcarademono/wod-terrain",
             },
+            new ThankYouMod
+            {
+                Name = "Elves and Beastfolk",
+                Author = "Wilhelm Black",
+                Url = "https://www.nexusmods.com/daggerfallunity/mods/509",
+            },
+            new ThankYouMod
+            {
+                Name = "Redguards of Hammerfell",
+                Author = "Wilhelm Black",
+                Url = "https://www.nexusmods.com/daggerfallunity/mods/666",
+            },
         };
 
         Panel mainPanel = new Panel();
@@ -102,7 +114,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             mainPanel.BackgroundColor = backgroundColor;
             mainPanel.HorizontalAlignment = HorizontalAlignment.Center;
             mainPanel.VerticalAlignment = VerticalAlignment.Middle;
-            mainPanel.Size = new Vector2(306, 176);
+            mainPanel.Size = new Vector2(306, 192);
             mainPanel.Outline.Enabled = true;
             NativePanel.Components.Add(mainPanel);
 

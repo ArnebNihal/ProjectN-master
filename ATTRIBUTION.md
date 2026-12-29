@@ -18,6 +18,7 @@ Credits:
 - Kamer: RMB Resource Pack - bridges
 - Mothsbee: Tamriel Atelier, RMB Resource Pack - object sprites
 - carademono: RMB Resource Pack - compilation and catalog, model and sprite assets
+- Wilhelm Black: Elves and Beastfolk, Redguards of Hammerfell
 - podleron: Creation of the RMB Editor
 - monobelisk, Freak2121, carademono, Ninelan: World of Daggerfall - Terrain (based on Interesting Terrains)
 - jet082: Iliac Puddle No More
