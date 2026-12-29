@@ -344,6 +344,11 @@ namespace DaggerfallWorkshop
                 if (personVariant < 0 || personVariant >= guardTextures.Length)
                     return true;
                 texture = guardTextures[personVariant];
+
+                // Guards use dedicated body sprites, but still need a valid common
+                // face record for the talk-window portrait.
+                int[] guardFaceRecords = GetFaceRecordArray(race, gender);
+                faceRecordId = guardFaceRecords[0] + Mathf.Clamp(personFaceVariant, 0, 23);
             }
             else
             {

@@ -359,25 +359,55 @@ namespace DaggerfallWorkshop.Game.UserInterface
         public virtual void SetNPCPortrait(FacePortraitArchive facePortraitArchive, int recordId)
         {
             // Load npc portrait
+            texturePortrait = null;
             string imageName = facePortraitArchive == FacePortraitArchive.CommonFaces ? portraitImgName : facesImgName;
-            if (!TextureReplacement.TryImportCifRci(imageName, recordId, 0, false, out texturePortrait))
+            if (!TextureReplacement.TryImportCifRci(imageName, recordId, 0, false, out texturePortrait) || texturePortrait == null)
             {
-                CifRciFile rciFile = new CifRciFile(Path.Combine(DaggerfallUnity.Instance.Arena2Path, imageName), FileUsage.UseMemory, true);
-                rciFile.LoadPalette(Path.Combine(DaggerfallUnity.Instance.Arena2Path, rciFile.PaletteName));
-                DFBitmap bitmap = rciFile.GetDFBitmap(recordId, 0);
-                texturePortrait = new Texture2D(bitmap.Width, bitmap.Height, TextureFormat.ARGB32, false);
-                texturePortrait.SetPixels32(rciFile.GetColor32(bitmap, 0));
-                texturePortrait.Apply(false, false); // make readable
+                texturePortrait = null;
+                try
+                {
+                    CifRciFile rciFile = new CifRciFile(Path.Combine(DaggerfallUnity.Instance.Arena2Path, imageName), FileUsage.UseMemory, true);
+                    rciFile.LoadPalette(Path.Combine(DaggerfallUnity.Instance.Arena2Path, rciFile.PaletteName));
+
+                    // Fall back to the safe "oops" face for common faces if a bad
+                    // NPC record id somehow reaches the talk window.
+                    if (recordId < 0 || recordId >= rciFile.RecordCount)
+                    {
+                        if (facePortraitArchive == FacePortraitArchive.CommonFaces && rciFile.RecordCount > 410)
+                            recordId = 410;
+                        else if (rciFile.RecordCount > 0)
+                            recordId = 0;
+                        else
+                            throw new InvalidOperationException("Portrait archive has no records: " + imageName);
+                    }
+
+                    DFBitmap bitmap = rciFile.GetDFBitmap(recordId, 0);
+                    if (bitmap == null || bitmap.Width <= 0 || bitmap.Height <= 0)
+                        throw new InvalidOperationException("Portrait record " + recordId + " is empty in " + imageName);
+
+                    Color32[] colors = rciFile.GetColor32(bitmap, 0);
+                    if (colors == null || colors.Length != bitmap.Width * bitmap.Height)
+                        throw new InvalidOperationException("Portrait record " + recordId + " returned " + (colors == null ? "null" : colors.Length.ToString()) + " pixels for " + bitmap.Width + "x" + bitmap.Height);
+
+                    texturePortrait = new Texture2D(bitmap.Width, bitmap.Height, TextureFormat.ARGB32, false);
+                    texturePortrait.SetPixels32(colors);
+                    texturePortrait.Apply(false, false); // make readable
+                }
+                catch (Exception e)
+                {
+                    Debug.LogWarning("Failed to load NPC portrait " + imageName + " record " + recordId + ": " + e.Message);
+                    texturePortrait = null;
+                }
             }
 
-            texturePortrait.filterMode = DaggerfallUI.Instance.GlobalFilterMode;
-            if (!texturePortrait)
+            if (texturePortrait == null)
             {
-                Debug.LogError(string.Format("Failed to load portrait image {0} for talk window", texturePortrait));
+                Debug.LogError(string.Format("Failed to load portrait image {0} for talk window", imageName));
                 CloseWindow();
                 return;
             }
 
+            texturePortrait.filterMode = DaggerfallUI.Instance.GlobalFilterMode;
             if (panelPortrait != null)
                 panelPortrait.BackgroundTexture = texturePortrait;
         }
