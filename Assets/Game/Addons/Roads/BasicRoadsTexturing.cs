@@ -8,7 +8,6 @@ using System.IO;
 using UnityEngine;
 using Unity.Collections;
 using Unity.Jobs;
-using DaggerfallConnect;
 using DaggerfallConnect.Arena2;
 using DaggerfallWorkshop;
 using DaggerfallConnect.Utility;
@@ -26,7 +25,7 @@ namespace DaggerfallWorkshop
     public class BasicRoadsTexturing : DefaultTerrainTexturing
     {
         public const int MP_ARRAY_SIZE = (MapsFile.TileDim * 3) * (MapsFile.TileDim * 3);
-        public const int MP_ARRAY_SIZE_EXP = (MapsFile.TileDim * 5 * 3) * (MapsFile.TileDim * 5 * 3);
+        public const int MP_ARRAY_SIZE_EXP = (MapsFile.TileDim * 8 * 3) * (MapsFile.TileDim * 8 * 3);
 
         public const byte water = 0;
         public const byte dirt = 1;
@@ -36,7 +35,7 @@ namespace DaggerfallWorkshop
         public const byte road = 46;
         public const byte road_dirt = 47;
         public const byte road_grass = 55;
-        public const ushort water_temp = DFBlock.GroundTileAssignedFlag;
+        public const byte water_temp = byte.MaxValue;
         public const byte no_change = 99;
 
         public const byte W = 128;//0b_1000_0000;
@@ -70,30 +69,30 @@ namespace DaggerfallWorkshop
             null                            // Cardinal - Inside 90o Corners
         };
         static readonly byte[][] dirtRoadTiles = {
-            new byte[] { 01, 01, 01, 01 },  // Cardinal - Inner
-            new byte[] { 06, 01, 11, 26 },  // Cardinal - Outer
-            new byte[] { 01, 01, 01, 01 },  // Diagonal - Inner
-            new byte[] { 07, 01, 10, 25 },  // Daigonal - Outer
-            new byte[] { 05, 01, 12, 27 },  // Diagonal - Gaps
-            new byte[] { 07, 01, 10, 25 },  // Cardinal - Inside 90o Corners
+            new byte[] { 56, 56, 56, 56 },  // Cardinal - Inner
+            new byte[] { 58, 61, 61, 64 },  // Cardinal - Outer
+            new byte[] { 56, 56, 56, 56 },  // Diagonal - Inner
+            new byte[] { 59, 60, 60, 63 },  // Daigonal - Outer
+            new byte[] { 57, 62, 62, 65 },  // Diagonal - Gaps
+            new byte[] { 59, 56, 60, 63 },  // Cardinal - Inside 90o Corners
         };
-        static readonly byte[][] trackTilesNorm = {
-            new byte[] { 00, 99, 11, 26 },  // Cardinal - Inner
+        static readonly byte[][] trackTiles = {
+            new byte[] { 00, 99, 61, 64 },  // Cardinal - Inner
             null,                           // Cardinal - Outer 
-            new byte[] { 00, 99, 51, 52 },  // Diagonal - Inner
-            new byte[] { 00, 99, 12, 27 },  // Diagonal - Outer 
+            new byte[] { 00, 99, 66, 67 },  // Diagonal - Inner
+            new byte[] { 00, 99, 62, 65 },  // Diagonal - Outer 
             null,                           // Diagonal - Gaps
-            new byte[] { 00, 99, 10, 25 },  // Cardinal - Inside 90o Corners
+            new byte[] { 00, 99, 60, 63 },  // Cardinal - Inside 90o Corners
         };
-        static readonly byte[][] trackTilesSplat = {
-            new byte[] { 00, 99, 01, 01 },  // Cardinal - Inner
-            null,                           // Cardinal - Outer 
-            new byte[] { 00, 99, 01, 01 },  // Diagonal - Inner
-            new byte[] { 00, 99, 10, 25 },  // Diagonal - Outer 
-            new byte[] { 00, 99, 12, 27 },  // Diagonal - Gaps
-            new byte[] { 00, 99, 10, 25 },  // Cardinal - Inside 90o Corners
-        };
-        static byte[][] trackTiles = trackTilesNorm;
+        // static readonly byte[][] trackTilesSplat = {
+        //     new byte[] { 00, 99, 01, 01 },  // Cardinal - Inner
+        //     null,                           // Cardinal - Outer 
+        //     new byte[] { 00, 99, 01, 01 },  // Diagonal - Inner
+        //     new byte[] { 00, 99, 10, 25 },  // Diagonal - Outer 
+        //     new byte[] { 00, 99, 12, 27 },  // Diagonal - Gaps
+        //     new byte[] { 00, 99, 10, 25 },  // Cardinal - Inside 90o Corners
+        // };
+        // static byte[][] trackTiles = trackTilesNorm;
         static readonly byte[][] streamTiles = {
             new byte[] { 00, 06, 21, 31 },  // Cardinal - Inner
             null,                           // Cardinal - Outer 
@@ -140,8 +139,8 @@ namespace DaggerfallWorkshop
             renderWater = riversStreams;
             editing = editingEnabled;
 
-            if (splatModEnabled)
-                trackTiles = trackTilesSplat;
+            // if (splatModEnabled)
+            //     trackTiles = trackTilesSplat;
         }
 
         private static byte[] ReadPathData(string filename, out long[] pathDataExp)
@@ -199,7 +198,7 @@ namespace DaggerfallWorkshop
             // int yPos = position.Y / MapsFile.TileDim;
             int sizeModifier = 1;
             if (matrixType.Equals("trailExp"))
-                sizeModifier = 5;
+                sizeModifier = 8;
 
             long[,] matrix = new long[MapsFile.TileDim * 3 * sizeModifier, MapsFile.TileDim * 3 * sizeModifier];
             long[][,] textureArray = new long[9][,];
@@ -215,9 +214,9 @@ namespace DaggerfallWorkshop
                 if (posY >= MapsFile.TileY) posY = MapsFile.TileY - 1;
 
                 Texture2D textureTiles = new Texture2D(MapsFile.TileDim * sizeModifier, MapsFile.TileDim * sizeModifier);
-                if (Arena2Overlay.FileExists(Path.Combine(DaggerfallUnity.Instance.Arena2Path, "Maps", "Tiles", matrixType + "_" + posX + "_" + posY + ".png")))
+                if (File.Exists(Path.Combine(DaggerfallUnity.Instance.Arena2Path, "Maps", "Tiles", matrixType + "_" + posX + "_" + posY + ".png")))
                 {
-                    if (!ImageConversion.LoadImage(textureTiles, Arena2Overlay.ReadAllBytes(Path.Combine(DaggerfallUnity.Instance.Arena2Path, "Maps", "Tiles", matrixType + "_" + posX + "_" + posY + ".png"))))
+                    if (!ImageConversion.LoadImage(textureTiles, File.ReadAllBytes(Path.Combine(DaggerfallUnity.Instance.Arena2Path, "Maps", "Tiles", matrixType + "_" + posX + "_" + posY + ".png"))))
                         Debug.Log("Failed to load tile " + matrixType + "_" + posX + "_" + posY + ".png");
                     else Debug.Log("Tile " + matrixType + "_" + posX + "_" + posY + ".png succesfully loaded");
 
@@ -290,7 +289,7 @@ namespace DaggerfallWorkshop
         public override JobHandle ScheduleAssignTilesJob(ITerrainSampler terrainSampler, ref MapPixelData mapData, JobHandle dependencies, bool march = true)
         {
             // Cache tile data to minimise noise sampling during march (using default job)
-            NativeArray<byte> tileData = new NativeArray<byte>(tileDataDim * tileDataDim, Allocator.Persistent);
+            NativeArray<byte> tileData = new NativeArray<byte>(tileDataDim * tileDataDim, Allocator.TempJob);
             GenerateTileDataJob tileDataJob = new GenerateTileDataJob
             {
                 heightmapData = mapData.heightmapData,
@@ -309,7 +308,7 @@ namespace DaggerfallWorkshop
             JobHandle paintRoadsHandle = SchedulePaintRoadsJob(ref mapData, ref tileData, tileDataHandle);
 
             // Assign tile data to terrain (using default job)
-            NativeArray<ushort> lookupData = new NativeArray<ushort>(lookupTable, Allocator.Persistent);
+            NativeArray<int> lookupData = new NativeArray<int>(lookupTable, Allocator.TempJob);
             AssignTilesJob assignTilesJob = new AssignTilesJob
             {
                 lookupTable = lookupData,
@@ -368,8 +367,8 @@ namespace DaggerfallWorkshop
                 tdDim = tileDataDim,
                 tDim = assignTilesDim,
                 locationRect = mapData.locationRect,
-                midLo = 12,
-                midHi = 13,
+                midLo = 7,
+                midHi = 8,
                 // borderLo = 11,
                 // borderHi = 12,
                 // halfLo = 37,
@@ -408,15 +407,15 @@ namespace DaggerfallWorkshop
 
         protected int[] GetTrailDataPtExp(int index)
         {
-            int[] trailDataPtExp = new int[25];
+            int[] trailDataPtExp = new int[64];
             // Debug.Log("GetTrailDataPtExp index: " + index);
             int x = index % MapsFile.MaxMapPixelX;
             int y = index / MapsFile.MaxMapPixelX;
 
-            for (int i = 0; i < 5; i++)
+            for (int i = 0; i < 8; i++)
             {
-                int indexExp = y * 5 * (MapsFile.MaxMapPixelX * 5 - 1) + x * 5;
-                Array.Copy(pathsDataExp, indexExp, trailDataPtExp, 5 * i, 5);
+                int indexExp = y * 8 * (MapsFile.MaxMapPixelX * 8 - 1) + x * 8;
+                Array.Copy(pathsDataExp, indexExp, trailDataPtExp, 8 * i, 8);
             }
 
             return trailDataPtExp;
@@ -428,13 +427,13 @@ namespace DaggerfallWorkshop
             [ReadOnly]
             public NativeArray<byte> tileData;
 
-            public NativeArray<ushort> tilemapData;
+            public NativeArray<int> tilemapData;
 
             public int tdDim;
             public int tDim;
             public Rect locationRect;
-            public int midLo;   // 12
-            public int midHi;   // 13
+            public int midLo;   // 7
+            public int midHi;   // 8
             // public int borderLo;    // 11
             // public int borderHi;    // 12
             // public int halfLo;  // 37
@@ -483,10 +482,10 @@ namespace DaggerfallWorkshop
                 //     (renderWater && PaintPathWithSubPathJoins(x, y, index, riverTiles, riverDataPt, riverCorners, streamDataPt)) ||
                 //     (renderWater && PaintPath(x, y, index, streamTiles, streamDataPt, streamCorners)) ||
                 //     PaintPath(x, y, index, trackTiles, trackDataPt, trackCorners)
-                
+
             }
 
-            private bool PaintPathTile(int x, int y, int index, byte[] pathTile, bool rotate, bool flip, bool overwrite = true)
+            private bool PaintPathTile(int x, int y, int index, byte[] pathTile, bool rotate, bool flip, bool overwrite = true, bool conditionalOverwriting = false)
             {
                 if (overwrite || tilemapData[index] == 0)
                 {
@@ -495,11 +494,23 @@ namespace DaggerfallWorkshop
                         tile = grass;
                     if (pathTile[tile] != no_change)// && pathTile[tile] != tile)
                     {
-                        tilemapData[index] = DFBlock.PackGroundTile(pathTile[tile], rotate, flip);
+
+                        tilemapData[index] = pathTile[tile];
+                        RotateFlipTile(index, rotate, flip);
+                        if (tilemapData[index] == 0)
+                            tilemapData[index] = water_temp;
                         return true;
                     }
                 }
                 return false;
+            }
+
+            private void ConditionalOverwriting(ref byte ogTile, byte newTile, ref bool rotate, ref bool flip)
+            {
+                switch (ogTile)
+                {
+                    
+                }
             }
 
             private void CleanCorners(byte trail1, byte trail2, byte trail3, byte trail4, byte trail5, byte trail6, byte direction, out byte trailResult1, out byte trailResult2, out byte trailResult3, out byte trailResult4, out byte trailResult5, out byte trailResult6)
@@ -511,88 +522,91 @@ namespace DaggerfallWorkshop
                 trailResult5 = trail5;
                 trailResult6 = trail6;
 
-               if (trail1 >= direction) trailResult1 = (byte)(trail1 - direction);
-               if (trail2 >= direction) trailResult2 = (byte)(trail2 - direction);
-               if (trail3 >= direction) trailResult3 = (byte)(trail3 - direction);
-               if (trail4 >= direction) trailResult4 = (byte)(trail4 - direction);
-               if (trail5 >= direction) trailResult5 = (byte)(trail5 - direction);
-               if (trail6 >= direction) trailResult6 = (byte)(trail6 - direction);
+                if (trail1 >= direction) trailResult1 = (byte)(trail1 - direction);
+                if (trail2 >= direction) trailResult2 = (byte)(trail2 - direction);
+                if (trail3 >= direction) trailResult3 = (byte)(trail3 - direction);
+                if (trail4 >= direction) trailResult4 = (byte)(trail4 - direction);
+                if (trail5 >= direction) trailResult5 = (byte)(trail5 - direction);
+                if (trail6 >= direction) trailResult6 = (byte)(trail6 - direction);
 
-               // Debug.Log("roadD: " + trail1 + ", roadU: " + trail2 + ", direction: " + direction + ", resultD: " + trailResult1 + ", resultU: " + trailResult2);
+                // Debug.Log("roadD: " + trail1 + ", roadU: " + trail2 + ", direction: " + direction + ", resultD: " + trailResult1 + ", resultU: " + trailResult2);
 
-               return;
+                return;
             }
 
             private void SetPathTile(int index, byte pathTile, bool rotate, bool flip)
             {
-                tilemapData[index] = DFBlock.PackGroundTile(pathTile, rotate, flip);
+                tilemapData[index] = pathTile;
+                RotateFlipTile(index, rotate, flip);
+                if (tilemapData[index] == 0)
+                    tilemapData[index] = water_temp;
+            }
+
+            private void RotateFlipTile(int index, bool rotate, bool flip)
+            {
+                if (rotate)
+                    tilemapData[index] += 64;
+                if (flip)
+                    tilemapData[index] += 128;
             }
 
             private byte ConvertToExp(int coordinate)
             {
-                if (coordinate < 25)
-                    return 0;
-                else if (coordinate < 51)
-                    return 1;
-                else if (coordinate < 77)
-                    return 2;
-                else if (coordinate < 103)
-                    return 3;
-                else return 4;
+                return (byte)(coordinate / 16);
             }
 
-            private void GetMod(byte expX, byte expY, out int xMod, out int yMod, out int xShift, out int yShift, out int shift)
-            {
-                xMod = yMod = xShift = yShift = shift = 0;
-                // if (expX < 4)
-                //     yMod = -1;
-                // if (expY < 4)
-                //     xMod = -1;
-                // if (expX == 0)
-                // {
-                //     if (expY == 4)
-                //         xShift = -1;
-                //     yShift = -1;   
-                // }
-                // if (expY == 0)
-                // {
-                //     if (expX == 4)
-                //         yShift = -1;
-                //     xShift = -1;
-                // }
+            // private void GetMod(byte expX, byte expY, out int xMod, out int yMod, out int xShift, out int yShift, out int shift)
+            // {
+            //     xMod = yMod = xShift = yShift = shift = 0;
+            // if (expX < 4)
+            //     yMod = -1;
+            // if (expY < 4)
+            //     xMod = -1;
+            // if (expX == 0)
+            // {
+            //     if (expY == 4)
+            //         xShift = -1;
+            //     yShift = -1;   
+            // }
+            // if (expY == 0)
+            // {
+            //     if (expX == 4)
+            //         yShift = -1;
+            //     xShift = -1;
+            // }
 
-                if ((expX == 0 && expY == 4) || (expX == 4 && expY == 0))
-                    shift = 1;
+            //     if ((expX == 0 && expY == 7) || (expX == 4 && expY == 0))
+            //         shift = 1;
 
-                return;
-            }
+            //     return;
+            // }
 
             private bool PaintPath(int x, int y, int index, byte[][] pathTiles, byte pathDataPt, int pathInd, byte pathCorners)
             {
                 // Paint path sections if path data is present:
                 y = 127 - y;
                 bool hasPath = false;
-                byte expX = ConvertToExp(x);    // expX and expY are the coordinates of the 5x5 tile
+                byte expX = ConvertToExp(x);    // expX and expY are the coordinates of the (5x5) 8x8 tile
                 byte expY = ConvertToExp(y);
                 int xCoord = pathInd % (MapsFile.TileDim * 3);
                 int yCoord = pathInd / (MapsFile.TileDim * 3);
                 // GetMod(expX, expY, out xMod, out yMod, out xShift, out yShift, out shift);
-                int xComp = 26 * expX -1;
-                int yComp = 26 * expY -1;
-                int pathIndExp = ((xCoord * 5) + (yCoord * 5) * (5 * MapsFile.TileDim * 3)) + (expY * (5 * MapsFile.TileDim * 3) + expX);
+                int xComp = 16 * expX;
+                int yComp = 16 * expY;
+                int pathIndExp = ((xCoord * 8) + (yCoord * 8) * (8 * MapsFile.TileDim * 3)) + (expY * (8 * MapsFile.TileDim * 3) + expX);
                 long pathDataExpUsed = pathsDataExp[pathIndExp];
 
                 long pathValue = CleanPathValueAndCatchApproachingTrail(pathsDataExp[pathIndExp], out bool isApproachingTrail);
                 byte roadExp = (byte)(pathValue % DIRTINDEX);
                 byte dirtExp = (byte)((pathValue % TRACKINDEX) / DIRTINDEX);
-                byte trackExp = (byte)((pathValue / FUNCINDEX) / TRACKINDEX);
-                
-                byte roadCornerD = (byte)(CleanPathValueAndCatchApproachingTrail(pathsDataExp[pathIndExp + MapsFile.TileDim * 15], out bool isRoadDApproachingTrail) % DIRTINDEX);
-                byte roadCornerU = (byte)(CleanPathValueAndCatchApproachingTrail(pathsDataExp[pathIndExp - MapsFile.TileDim * 15], out bool isRoadUApproachingTrail) % DIRTINDEX);
-                byte dirtCornerD = (byte)((CleanPathValueAndCatchApproachingTrail(pathsDataExp[pathIndExp + MapsFile.TileDim * 15], out bool isDirtDApproachingTrail) % TRACKINDEX) / DIRTINDEX);
-                byte dirtCornerU = (byte)((CleanPathValueAndCatchApproachingTrail(pathsDataExp[pathIndExp - MapsFile.TileDim * 15], out bool isDirtUApproachingTrail) % TRACKINDEX) / DIRTINDEX);
-                byte trackCornerD = (byte)((CleanPathValueAndCatchApproachingTrail(pathsDataExp[pathIndExp + MapsFile.TileDim * 15], out bool isTrackDApproachingTrail) % FUNCINDEX) / TRACKINDEX);
-                byte trackCornerU = (byte)((CleanPathValueAndCatchApproachingTrail(pathsDataExp[pathIndExp - MapsFile.TileDim * 15], out bool isTrackUApproachingTrail) % FUNCINDEX) / TRACKINDEX);
+                byte trackExp = (byte)((pathValue % FUNCINDEX) / TRACKINDEX);
+
+                byte roadCornerD = (byte)(CleanPathValueAndCatchApproachingTrail(pathsDataExp[pathIndExp + MapsFile.TileDim * 24], out bool isRoadDApproachingTrail) % DIRTINDEX);
+                byte roadCornerU = (byte)(CleanPathValueAndCatchApproachingTrail(pathsDataExp[pathIndExp - MapsFile.TileDim * 24], out bool isRoadUApproachingTrail) % DIRTINDEX);
+                byte dirtCornerD = (byte)((CleanPathValueAndCatchApproachingTrail(pathsDataExp[pathIndExp + MapsFile.TileDim * 24], out bool isDirtDApproachingTrail) % TRACKINDEX) / DIRTINDEX);
+                byte dirtCornerU = (byte)((CleanPathValueAndCatchApproachingTrail(pathsDataExp[pathIndExp - MapsFile.TileDim * 24], out bool isDirtUApproachingTrail) % TRACKINDEX) / DIRTINDEX);
+                byte trackCornerD = (byte)((CleanPathValueAndCatchApproachingTrail(pathsDataExp[pathIndExp + MapsFile.TileDim * 24], out bool isTrackDApproachingTrail) % FUNCINDEX) / TRACKINDEX);
+                byte trackCornerU = (byte)((CleanPathValueAndCatchApproachingTrail(pathsDataExp[pathIndExp - MapsFile.TileDim * 24], out bool isTrackUApproachingTrail) % FUNCINDEX) / TRACKINDEX);
                 int diagComp = 0;
                 bool w, nw, n, ne, e, se, s, sw;
                 w = nw = n = ne = e = se = s = sw = false;
@@ -603,43 +617,32 @@ namespace DaggerfallWorkshop
                 if (pathDataPt != 0)
                 {
                     // West
-                    if (roadExp >= W || dirtExp >= W || trackExp >= W)
+                    if (roadExp >= W)
                     {
-                        if ((y == (midLo + yComp) || y == (midHi + yComp)) && (x <= (midLo + xComp) && x >= xComp))
-                        {
-                            if (roadExp >= W)                            
-                                hasPath |= PaintPathTile(x, y, index, roadTiles[CardInn], false, false);
-                            else if (dirtExp >= W)
-                            {
-                                if (y == (midHi + yComp))
-                                    hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[CardOut], true, false, false);
-                                else
-                                    hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[CardInn], false, false, false);
-                            }
-                            else                            
-                                hasPath |= PaintPathTile(x, y, index, trackTiles[CardInn], true, (y == (midLo + yComp)), false);
-                        }
-                        // Adding this condition for dirt roads, since they take three tiles instead of two;
-                        if (y == (midLo + yComp - 1) && (x <= (midLo + xComp) && x >= xComp))
-                        {
-                            if (dirtExp >= W)
-                                hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[CardOut], true, true, false);
-                        }
-                        if (roadExp >= W)
-                        {
-                            roadExp -= W;
-                            isRoad = true;
-                        }
-                        if (dirtExp >= W)
-                        {
-                            dirtExp -= W;
-                            isDirtRoad = true;
-                        }
-                        if (trackExp >= W)
-                        {
-                            trackExp -= W;
-                            isTrack = true;
-                        }
+                        if ((y == midLo + yComp || y == midHi + yComp) && x <= midLo + xComp && x >= xComp)
+                            hasPath |= PaintPathTile(x, y, index, roadTiles[CardInn], false, false);
+                        roadExp -= W;
+                        isRoad = true;
+                        w = true;
+                    }
+                    else if (dirtExp >= W)
+                    {
+                        if (y == midHi + yComp && x <= midLo + xComp && x >= xComp)
+                            hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[CardOut], true, false, false);
+                        else if (y == midLo + yComp && x <= midLo + xComp && x >= xComp)
+                            hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[CardInn], false, false, false);
+                        else if (y == midLo + yComp - 1 && x <= midLo + xComp && x >= xComp)
+                            hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[CardOut], true, true, false);
+                        dirtExp -= W;
+                        isDirtRoad = true;
+                        w = true;
+                    }
+                    else if (trackExp >= W)
+                    {
+                        if ((y == midLo + yComp || y == midHi + yComp) && x <= midLo + xComp && x >= xComp)
+                            hasPath |= PaintPathTile(x, y, index, trackTiles[CardInn], true, (y == (midLo + yComp)), false);
+                        trackExp -= W;
+                        isTrack = true;
                         w = true;
                     }
 
@@ -647,336 +650,449 @@ namespace DaggerfallWorkshop
                     if (roadExp >= NW || dirtExp >= NW || trackExp >= NW)
                     {
                         diagComp = Math.Abs(xComp - yComp);
-                        if (expX == 0)
-                            diagComp++;
-                        if (expY == 0)
-                            diagComp--;
-                        if ((x <= (midLo + xComp) && x >= xComp && y <= (midLo + yComp) && y >= yComp && Math.Abs(x - y) == diagComp))
-                        {
-                            if (roadExp >= NW)
-                                hasPath |= PaintPathTile(x, y, index, roadTiles[DiagInn], false, false);
-                            else if (dirtExp >= NW)
-                                hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagInn], false, false, false);
-                            else
-                                hasPath |= PaintPathTile(x, y, index, trackTiles[DiagInn], true, false, false);
-                        }
-                        if ((x <= (midHi + xComp) && x >= xComp && y <= (midHi + yComp) && y >= yComp && 
+                        // if (expX == 0 ^ expY == 0)
+                        //     diagComp--;
+                    }
+                    if (roadExp >= NW)
+                    {
+                        if (x <= midLo + xComp && x >= xComp && y <= midLo + yComp && y >= yComp && Math.Abs(x - y) == diagComp)
+                            hasPath |= PaintPathTile(x, y, index, roadTiles[DiagInn], false, false);
+                        else if ((x <= (midHi + xComp) && x >= xComp && y <= (midHi + yComp) && y >= yComp &&
                             (Math.Abs(x - 1 - y) == diagComp ||
                              Math.Abs(x + 1 - y) == diagComp)))
-                        {
-                            if (roadExp >= NW)
-                                hasPath |= PaintPathTile(x, y, index, roadTiles[DiagOut], true, (Math.Abs(x - 1 - y) == diagComp), false);
-                            else if (dirtExp >= NW)
-                                hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagOut], true, (Math.Abs(x - 1 - y) == diagComp), false);
-                            else
-                                hasPath |= PaintPathTile(x, y, index, trackTiles[DiagOut], true, (Math.Abs(x - 1 - y) == diagComp), false);
-
-                        }
-                        if (x <= (midLo + xComp) && x >= xComp && y <= (midLo + yComp) && y >= yComp && (Math.Abs(x - 2 - y) == diagComp || Math.Abs(x + 2 - y) == diagComp))
-                        {
-                            if (dirtExp >= NW)
-                                hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagGap], true, (Math.Abs(x + 2 - y) == diagComp), false);
-                        }
-                        if (roadExp >= NW)
-                        {
-                            roadExp -= NW;
-                            isRoad = true;
-                        }
-                        if (dirtExp >= NW)
-                        {
-                            dirtExp -= NW;
-                            isDirtRoad = true;
-                        }
-                        if (trackExp >= NW)
-                        {
-                            trackExp -= NW;
-                            isTrack = true;
-                        }
+                            hasPath |= PaintPathTile(x, y, index, roadTiles[DiagOut], true, (Math.Abs(x - 1 - y) == diagComp), false);
+                        roadExp -= NW;
+                        isRoad = true;
+                        nw = true;
+                    }
+                    else if (dirtExp >= NW)
+                    {
+                        if (x <= midLo + xComp && x >= xComp && y <= midLo + yComp && y >= yComp && Math.Abs(x - y) == diagComp)
+                            hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagInn], false, false, false);
+                        else if (x <= midLo + xComp && x >= xComp && y <= midHi + yComp && y >= yComp &&
+                            (Math.Abs(x - 1 - y) == diagComp ||
+                             Math.Abs(x + 1 - y) == diagComp))
+                            hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagOut], true, (Math.Abs(x - 1 - y) == diagComp), false);
+                        else if (x <= (midLo + xComp) && x >= xComp && y <= (midHi + yComp) && y >= yComp && (Math.Abs(x - 2 - y) == diagComp || Math.Abs(x + 2 - y) == diagComp))
+                            hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagGap], true, (Math.Abs(x - 2 - y) == diagComp), false);
+                        dirtExp -= NW;
+                        isDirtRoad = true;
+                        nw = true;
+                    }
+                    else if (trackExp >= NW)
+                    {
+                        if (x <= midLo + xComp && x >= xComp && y <= midLo + yComp && y >= yComp && Math.Abs(x - y) == diagComp)
+                            hasPath |= PaintPathTile(x, y, index, trackTiles[DiagInn], true, false, false);
+                        else if ((x <= (midHi + xComp) && x >= xComp && y <= (midHi + yComp) && y >= yComp &&
+                            (Math.Abs(x - 1 - y) == diagComp ||
+                             Math.Abs(x + 1 - y) == diagComp)))
+                            hasPath |= PaintPathTile(x, y, index, trackTiles[DiagOut], true, (Math.Abs(x - 1 - y) == diagComp), false);
+                        trackExp -= NW;
+                        isTrack = true;
                         nw = true;
                     }
 
                     // North
-                    if (roadExp >= N || dirtExp >= N || trackExp >= N)
+                    if (roadExp >= N)
                     {
-                        if ((x == (midLo + xComp) || x == (midHi + xComp)) && (y <= (midLo + yComp) && y >= yComp))
-                        {
-                            if (roadExp >= N)                            
-                               hasPath |= PaintPathTile(x, y, index, roadTiles[CardInn], false, false);
-                            else if (dirtExp >= N)
-                            {
-                                if (x == (midHi + xComp))
-                                    hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[CardInn], false, false, false);
-                                else
-                                    hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[CardOut], false, false, false);
-                            }
-                            else                            
-                               hasPath |= PaintPathTile(x, y, index, trackTiles[CardInn], false, (x == (midHi + xComp)), false);                            
-                        }
-                        if (x == (midHi + xComp + 1) && (y <= (midLo + yComp) && y >= yComp))
-                        {
-                            if (dirtExp >= W)
-                                hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[CardOut], false, true, false);
-                        }
-                        if (roadExp >= N)
-                        {
-                            roadExp -= N;
-                            isRoad = true;
-                        }
-                        if (dirtExp >= N)
-                        {
-                            dirtExp -= N;
-                            isDirtRoad = true;
-                        }
-                        if (trackExp >= N)
-                        {
-                            trackExp -= N;
-                            isTrack = true;
-                        }                            
+                        if ((x == midLo + xComp || x == midHi + xComp) && y <= midLo + yComp && y >= yComp)
+                            hasPath |= PaintPathTile(x, y, index, roadTiles[CardInn], false, false);
+                        roadExp -= N;
+                        isRoad = true;
+                        n = true;
+                    }
+                    else if (dirtExp >= N)
+                    {
+                        if (x == midHi + xComp && y <= midLo + yComp && y >= yComp)
+                            hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[CardOut], false, true, false);
+                        else if (x == midLo + xComp && y <= midLo + yComp && y >= yComp)
+                            hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[CardInn], false, false, false);
+                        else if (x == midLo + xComp - 1 && y <= midLo + yComp && y >= yComp)
+                            hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[CardOut], false, false, false);
+                        dirtExp -= N;
+                        isDirtRoad = true;
+                        n = true;
+                    }
+                    else if (trackExp >= N)
+                    {
+                        if ((x == midLo + xComp || x == midHi + xComp) && y <= midLo + yComp && y >= yComp)
+                            hasPath |= PaintPathTile(x, y, index, trackTiles[CardInn], false, (x == (midHi + xComp)), false);
+                        trackExp -= N;
+                        isTrack = true;
                         n = true;
                     }
 
                     // NE
                     if (roadExp >= NE || dirtExp >= NE || trackExp >= NE)
                     {
-                        diagComp = xComp + yComp + 25;
-                        if (expX == 4)
-                            diagComp--;
-                        if (expY == 0)
-                            diagComp++;
-                        if ((x >= (midHi + xComp) && x <= (xComp + 26) && y <= (midLo + yComp) && y >= yComp && (x + y) == diagComp))
-                        {
-                            if (roadExp >= NE)
-                                hasPath |= PaintPathTile(x, y, index, roadTiles[DiagInn], false, false);
-                            if (dirtExp >= NE)
-                                hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagInn], false, false, false);
-                            else
-                                hasPath |= PaintPathTile(x, y, index, trackTiles[DiagInn], false, false, false);
-                        }
-                        if (x >= (midLo + xComp) && x <= (xComp + 26) && y <= (midHi + yComp) && y >= yComp && 
+                        diagComp = xComp + yComp + 15;
+                        // if (expX == 4)
+                        //     diagComp--;
+                        // if (expY == 0)
+                        // {
+                        //     diagComp++;
+                        //     fineMod = 1;
+                        // }
+
+                    }
+                    if (roadExp >= NE)
+                    {
+                        if (x >= midHi + xComp && x <= xComp + 16 && y <= midLo + yComp && y >= yComp && x + y == diagComp)
+                            hasPath |= PaintPathTile(x, y, index, roadTiles[DiagInn], false, false);
+                        else if (x >= (midLo + xComp) && x <= (xComp + 16) && y <= (midHi + yComp) && y >= yComp &&
                             ((x - 1 + y) == diagComp ||
                              (x + 1 + y) == diagComp))
-                        {
-                            if (roadExp >= NE)
-                                hasPath |= PaintPathTile(x, y, index, roadTiles[DiagOut], false, ((x - 1 + y) == diagComp), false);
-                            if (dirtExp >= NE)
-                                hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagOut], false, ((x - 1 + y) == diagComp), false);
-                            else
-                                hasPath |= PaintPathTile(x, y, index, trackTiles[DiagOut], false, ((x + 1 + y) == diagComp), false);
-                        }
-                        if (x >= (midLo + xComp) && x <= (xComp + 26) && y <= (midHi + yComp) && y >= yComp && 
+                            hasPath |= PaintPathTile(x, y, index, roadTiles[DiagOut], false, ((x - 1 + y) == diagComp), false);
+                        roadExp -= NE;
+                        isRoad = true;
+                        ne = true;
+                    }
+                    else if (dirtExp >= NE)
+                    {
+                        if (x >= midHi + xComp && x <= xComp + 16 && y <= midLo + yComp && y >= yComp && x + y == diagComp)
+                            hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagInn], false, false, false);
+                        else if (x >= (midLo + xComp) && x <= (xComp + 16) && y <= (midHi + yComp) && y >= yComp &&
+                            ((x - 1 + y) == diagComp ||
+                             (x + 1 + y) == diagComp))
+                            hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagOut], false, ((x - 1 + y) == diagComp), false);
+                        else if (x >= (midLo + xComp) && x <= (xComp + 16) && y <= (midHi + yComp) && y >= yComp &&
                             ((x - 2 + y) == diagComp ||
                              (x + 2 + y) == diagComp))
-                        {
-                            if (dirtExp >= NE)
-                                hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagGap], false, ((x + 2 + y) == diagComp), false);
-                        }
-                        if (roadExp >= NE)
-                        {
-                            roadExp -= NE;
-                            isRoad = true;
-                        }
-                        if (dirtExp >= NE)
-                        {
-                            dirtExp -= NE;
-                            isDirtRoad = true;
-                        }
-                        if (trackExp >= NE)
-                        {
-                            trackExp -= NE;
-                            isTrack = true;
-                        }                           
+                            hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagGap], false, ((x - 2 + y) == diagComp), false);
+                        dirtExp -= NE;
+                        isDirtRoad = true;
+                        ne = true;
+                    }
+                    else if (trackExp >= NE)
+                    {
+                        if (x >= midHi + xComp && x <= xComp + 16 && y <= midLo + yComp && y >= yComp && x + y == diagComp)
+                            hasPath |= PaintPathTile(x, y, index, trackTiles[DiagInn], false, false, false);
+                        else if (x >= (midLo + xComp) && x <= (xComp + 16) && y <= (midHi + yComp) && y >= yComp &&
+                            ((x - 1 + y) == diagComp ||
+                             (x + 1 + y) == diagComp))
+                            hasPath |= PaintPathTile(x, y, index, trackTiles[DiagOut], false, ((x + 1 + y) == diagComp), false);
+                        trackExp -= NE;
+                        isTrack = true;
                         ne = true;
                     }
 
                     // East
-                    if (roadExp >= E || dirtExp >= E || trackExp >= E)
+                    if (roadExp >= E)
                     {
-                        if ((y == (midLo + yComp) || y == (midHi + yComp)) && (x >= (midHi + xComp) && x < (xComp + 26)))
-                        {
-                            if (roadExp >= E)                            
-                                hasPath |= PaintPathTile(x, y, index, roadTiles[CardInn], false, false);
-                            if (dirtExp >= E)
-                            {
-                                if (y == (midHi + yComp))
-                                    hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[CardInn], false, false, false);
-                                else
-                                    hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[CardOut], true, true, false);
-                            }
-                            else                            
-                               hasPath |= PaintPathTile(x, y, index, trackTiles[CardInn], true, y == (midLo + yComp), false);                            
-                        }
-                        if (y == (midHi + yComp + 1) && (x <= (midLo + xComp) && x >= xComp))
-                        {
-                            if (dirtExp >= E)
-                                hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[CardOut], true, false, false);
-                        }
-                        if (roadExp >= E)
-                        {
-                            roadExp -= E;
-                            isRoad = true;
-                        }
-                        if (dirtExp >= E)
-                        {
-                            dirtExp -= E;
-                            isDirtRoad = true;
-                        }
-                        if (trackExp >= E)
-                            trackExp -= E;
+                        if ((y == midLo + yComp || y == midHi + yComp) && x >= midHi + xComp && x < xComp + 16)
+                            hasPath |= PaintPathTile(x, y, index, roadTiles[CardInn], false, false);
+                        roadExp -= E;
+                        isRoad = true;
+                        e = true;
+                    }
+                    else if (dirtExp >= E)
+                    {
+                        if (y == midLo + yComp && x >= midHi + xComp && x < xComp + 16)
+                            hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[CardInn], false, false, false);
+                        else if (y == midHi + yComp && x >= midHi + xComp && x < xComp + 16)
+                            hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[CardOut], true, false, false);
+                        else if (y == midLo + yComp - 1 && x >= midHi + xComp && x < xComp + 16)
+                            hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[CardOut], true, true, false);
+                        dirtExp -= E;
+                        isDirtRoad = true;
+                        e = true;
+                    }
+                    else if (trackExp >= E)
+                    {
+                        if ((y == midLo + yComp || y == midHi + yComp) && x >= midHi + xComp && x < xComp + 16)
+                            hasPath |= PaintPathTile(x, y, index, trackTiles[CardInn], true, y == midLo + yComp, false);
+                        trackExp -= E;
+                        isTrack = true;
                         e = true;
                     }
 
                     // SE
                     if (roadExp >= SE || dirtExp >= SE || trackExp >= SE)
                     {
-                        diagComp = xComp - yComp;
-                        if (expX == 4)
-                            diagComp--;
-                        if (expY == 4)
-                            diagComp++;
-                        diagComp = Math.Abs(diagComp);
-                        if ((x >= (midHi + xComp) && x <= (xComp + 26) && y >= (midHi + yComp) && y <= (yComp + 26) && Math.Abs(x - y) == diagComp))
-                        {
-                            if (roadExp >= SE)
-                                hasPath |= PaintPathTile(x, y, index, roadTiles[DiagInn], false, false);
-                            else if (dirtExp >= SE)
-                                hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagInn], false, false, false);
-                            else
-                                hasPath |= PaintPathTile(x, y, index, trackTiles[DiagInn], true, false, false);
-                        }
-                        if ((x >= (midLo + xComp) && x <= (xComp + 26) && y >= (midLo + yComp) && y <= (yComp + 26) && 
+                        diagComp = Math.Abs(xComp - yComp);
+                        // if (expX == 4)
+                        //     diagComp--;
+                        // if (expY == 4)
+                        //     diagComp++;
+                        // diagComp = Math.Abs(diagComp);
+                    }
+                    if (roadExp >= SE)
+                    {
+                        if ((x >= (midHi + xComp) && x <= (xComp + 16) && y >= (midHi + yComp) && y <= (yComp + 16) && Math.Abs(x - y) == diagComp))
+                            hasPath |= PaintPathTile(x, y, index, roadTiles[DiagInn], false, false);
+                        else if ((x >= (midLo + xComp) && x <= (xComp + 16) && y >= (midLo + yComp) && y <= (yComp + 16) &&
                             (Math.Abs(x - 1 - y) == diagComp ||
                              Math.Abs(x + 1 - y) == diagComp)))
-                        {
-                            if (roadExp >= SE)
-                                hasPath |= PaintPathTile(x, y, index, roadTiles[DiagOut], true, (Math.Abs(x - 1 - y) == diagComp), false);
-                            else if (dirtExp >= SE)
-                                hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagOut], true, (Math.Abs(x - 1 - y) == diagComp), false);
-                            else
-                                hasPath |= PaintPathTile(x, y, index, trackTiles[DiagOut], true, (Math.Abs(x - 1 - y) == diagComp), false);
-                        }
-                        if ((x >= (midLo + xComp) && x <= (xComp + 26) && y >= (midLo + yComp) && y <= (yComp + 26) && 
-                            (Math.Abs(x - 2 - y) == diagComp ||
-                             Math.Abs(x + 2 - y) == diagComp)))
-                        {
-                            if (dirtExp >= SE)
-                                hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagGap], true, ((x - 2 + y) == diagComp), false);
-                        }
-                        if (roadExp >= SE)
-                        {
-                            roadExp -= SE;
-                            isRoad = true;
-                        }
-                        if (dirtExp >= SE)
-                        {
-                            dirtExp -= SE;
-                            isDirtRoad = true;
-                        }
-                        if (trackExp >= SE)
-                        {
-                            trackExp -= SE;
-                            isTrack = true;
-                        }
+                            hasPath |= PaintPathTile(x, y, index, roadTiles[DiagOut], true, (Math.Abs(x - 1 - y) == diagComp), false);
+                        roadExp -= SE;
+                        isRoad = true;
+                        se = true;
+                    }
+                    else if (dirtExp >= SE)
+                    {
+                        if ((x >= (midHi + xComp) && x <= (xComp + 16) && y >= (midHi + yComp) && y <= (yComp + 16) && Math.Abs(x - y) == diagComp))
+                            hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagInn], false, false, false);
+                        else if ((x >= (midLo + xComp) && x <= (xComp + 16) && y >= (midLo + yComp) && y <= (yComp + 16) &&
+                            (Math.Abs(x - 1 - y) == diagComp ||
+                             Math.Abs(x + 1 - y) == diagComp)))
+                            hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagOut], true, (Math.Abs(x - 1 - y) == diagComp), false);
+                        else if ((x >= (midHi + xComp) && x <= (xComp + 16) && y >= (midLo + yComp) && y <= (yComp + 16) &&
+                        (Math.Abs(x - 2 - y) == diagComp ||
+                         Math.Abs(x + 2 - y) == diagComp)))
+                            hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagGap], true, ((x - 2 - y) == diagComp), false);
+                        dirtExp -= SE;
+                        isDirtRoad = true;
+                        se = true;
+                    }
+                    else if (trackExp >= SE)
+                    {
+                        if ((x >= (midHi + xComp) && x <= (xComp + 16) && y >= (midHi + yComp) && y <= (yComp + 16) && Math.Abs(x - y) == diagComp))
+                            hasPath |= PaintPathTile(x, y, index, trackTiles[DiagInn], true, false, false);
+                        else if ((x >= (midLo + xComp) && x <= (xComp + 16) && y >= (midLo + yComp) && y <= (yComp + 16) &&
+                            (Math.Abs(x - 1 - y) == diagComp ||
+                             Math.Abs(x + 1 - y) == diagComp)))
+                            hasPath |= PaintPathTile(x, y, index, trackTiles[DiagOut], true, (Math.Abs(x - 1 - y) == diagComp), false);
+                        trackExp -= SE;
+                        isTrack = true;
                         se = true;
                     }
 
                     // South
-                    if (roadExp >= S || dirtExp >= S || trackExp >= S)
+                    if (roadExp >= S)
                     {
-                        if ((x == (midLo + xComp) || x == (midHi + xComp)) && (y >= (midHi + yComp) && y < (yComp + 26)))
-                        {
-                            if (roadExp >= S)                            
-                               hasPath |= PaintPathTile(x, y, index, roadTiles[CardInn], false, false);                            
-                            if (dirtExp >= S)
-                            {
-                                if (x == (midLo + xComp))
-                                    hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[CardInn], false, false, false);
-                                else
-                                    hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[CardOut], false, true, false);
-                            }
-                            else                            
-                               hasPath |= PaintPathTile(x, y, index, trackTiles[CardInn], false, x == (midHi + xComp), false);
-                        }
-                        if (x == (midLo + xComp - 1) && (y >= (midHi + yComp) && y < (yComp + 26)))
+                        // Debug.Log("Trying to paint south road at " + x + ", " + y + ", with xComp = " + xComp + ", yComp = " + yComp);
+                        if ((x == (midLo + xComp) || x == (midHi + xComp)) && (y >= (midHi + yComp) && y < (yComp + 16)))
+                            hasPath |= PaintPathTile(x, y, index, roadTiles[CardInn], false, false);
+
+                        roadExp -= S;
+                        isRoad = true;
+                        s = true;
+                    }
+                    else if (dirtExp >= S)
+                    {
+                        if (x == midLo + xComp && y >= midHi + yComp && y < yComp + 16)
+                            hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[CardInn], false, false, false);
+                        else if (x == midHi + xComp && y >= midHi + yComp && y < yComp + 16)
+                            hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[CardOut], false, true, false);
+                        else if (x == (midLo + xComp - 1) && (y >= (midHi + yComp) && y < (yComp + 16)))
                             hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[CardOut], false, false);
-                        if (roadExp >= S)
-                        {
-                            roadExp -= S;
-                            isRoad = true;
-                        }
-                        if (dirtExp >= S)
-                        {
-                            dirtExp -= S;
-                            isDirtRoad = true;
-                        }
-                        if (trackExp >= S)
-                        {
-                            trackExp -= S;
-                            isTrack = true;
-                        }
+                        dirtExp -= S;
+                        isDirtRoad = true;
+                        s = true;
+                    }
+                    else if (trackExp >= S)
+                    {
+                        if ((x == (midLo + xComp) || x == (midHi + xComp)) && (y >= (midHi + yComp) && y < (yComp + 16)))
+                            hasPath |= PaintPathTile(x, y, index, trackTiles[CardInn], false, x == (midHi + xComp), false);
+                        trackExp -= S;
+                        isTrack = true;
                         s = true;
                     }
 
                     // SW
                     if (roadExp >= SW || dirtExp >= SW || trackExp >= SW)
                     {
-                        diagComp = xComp + yComp + 25;
-                        if (expX == 0)
-                            diagComp++;
-                        if (expY == 4)
-                            diagComp--;
-                        if ((x <= (midLo + xComp) && x >= xComp && y >= (midHi + yComp) && y <= (yComp + 26) && (x + y) == diagComp))
-                        {
-                            if (roadExp >= SW)
-                                hasPath |= PaintPathTile(x, y, index, roadTiles[DiagInn], false, false);
-                            else if (dirtExp >= SW)
-                                hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagInn], false, false, false);
-                            else
-                                hasPath |= PaintPathTile(x, y, index, trackTiles[DiagInn], false, false, false);
-                        }
-                        if (x <= (midHi + xComp) && x >= (xComp - 1) && y >= (midLo + yComp) && y <= (yComp + 26) && 
-                          ((x + 1 + y == diagComp) || (x - 1 + y == diagComp)))
-                        {
-                            if (roadExp >= SW)
-                                hasPath |= PaintPathTile(x, y, index, roadTiles[DiagOut], false, (x - 1 + y == diagComp), false);
-                            if (dirtExp >= SW)
-                                hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagOut], false, (x - 1 + y == diagComp), false);
-                            else
-                                hasPath |= PaintPathTile(x, y, index, trackTiles[DiagOut], false, (x + 1 + y == diagComp), false);
+                        diagComp = xComp + yComp + 15;
+                        // if (expX == 0)
+                        // {
+                        //     diagComp++;
+                        //     fineMod = 1;
+                        // }
 
-                        }
-                        if (x <= (midHi + xComp) && x >= (xComp - 1) && y >= (midLo + yComp) && y <= (yComp + 26) && 
-                          ((x + 2 + y == diagComp) || (x - 2 + y == diagComp)))
-                        {
-                            if (dirtExp >= SW)
-                                hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagOut], false, (x - 2 + y == diagComp), false);
-                        }
-                        if (roadExp >= SW)
-                        {
-                            roadExp -= SW;
-                            isRoad = true;
-                        }
-                        if (dirtExp >= SW)
-                        {
-                            dirtExp -= SW;
-                            isDirtRoad = true;
-                        }
-                        if (trackExp >= SW)
-                        {
-                            trackExp -= SW;
-                            isTrack = true;
-                        }
+                        // if (expY == 4)
+                        //     diagComp--;
+                    }
+                    if (roadExp >= SW)
+                    {
+                        if (x <= midLo + xComp && x >= xComp && y >= midHi + yComp && y <= yComp + 16 && x + y == diagComp)
+                            hasPath |= PaintPathTile(x, y, index, roadTiles[DiagInn], false, false);
+                        else if (x <= (midHi + xComp) && x >= (xComp - 1) && y >= (midLo + yComp) && y <= (yComp + 16) &&
+                          ((x + 1 + y == diagComp) || (x - 1 + y == diagComp)))
+                            hasPath |= PaintPathTile(x, y, index, roadTiles[DiagOut], false, (x - 1 + y == diagComp), false);
+                        roadExp -= SW;
+                        isRoad = true;
+                        sw = true;
+                    }
+                    else if (dirtExp >= SW)
+                    {
+                        if (x <= midLo + xComp && x >= xComp && y >= midHi + yComp && y <= yComp + 16 &&
+                            x + y == diagComp)
+                            hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagInn], false, false);
+                        else if (x <= midHi + xComp && x >= xComp - 1 && y >= midLo + yComp && y <= yComp + 16 &&
+                           (x + 1 + y == diagComp || x - 1 + y == diagComp))
+                            hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagOut], false, x - 1 + y == diagComp, false);
+                        else if (x <= midHi + xComp && x >= xComp - 1 && y >= midLo + yComp && y <= yComp + 16 &&
+                           (x + 2 + y == diagComp || x - 2 + y == diagComp))
+                            hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagGap], false, (x - 2 + y == diagComp), false);
+                        dirtExp -= SW;
+                        isDirtRoad = true;
+                        sw = true;
+                    }
+                    else if (trackExp >= SW)
+                    {
+                        if (x <= midLo + xComp && x >= xComp && y >= midHi + yComp && y <= yComp + 16 && x + y == diagComp)
+                            hasPath |= PaintPathTile(x, y, index, trackTiles[DiagInn], false, false, false);
+                        else if (x <= (midHi + xComp) && x >= (xComp - 1) && y >= (midLo + yComp) && y <= (yComp + 16) &&
+                          ((x + 1 + y == diagComp) || (x - 1 + y == diagComp)))
+                            hasPath |= PaintPathTile(x, y, index, trackTiles[DiagOut], false, (x + 1 + y == diagComp), false);
+                        trackExp -= SW;
+                        isTrack = true;
                         sw = true;
                     }
 
-                    if ((x == midLo + xComp || x == midHi + xComp) && (y == midLo + yComp || y == midHi + yComp) && (w || n || e || s) && (!nw && !ne && !se && !sw))
+                    if (IsCentralTile(x, y, xComp, yComp) && isRoad)
                     {
-                        if (isRoad)
-                            hasPath |= PaintPathTile(x, y, index, roadTiles[CardInn], false, false);
-                        if (isDirtRoad)
-                            hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[CardInn], false, false);
-                        if (isTrack)
-                            hasPath |= PaintPathTile(x, y, index, trackTiles[CardInn], false, false);
+                        if ((w && (n || e || s)) ||
+                           (n && (e || s)) ||
+                           (e && s))
+                            hasPath |= PaintPathTile(x, y, index, roadTiles[CardInn], (x == midLo + xComp && y == midHi + yComp) || (x == midHi + xComp && y == midLo + xComp), x == midHi + xComp, false);
                     }
+                    else if (isDirtRoad)
+                    {
+                        GetTrailTypeAndShape(pathInd, false, true, false, out byte trailShape);
+                        switch (trailShape)
+                        {
+                            case 3:
+                                hasPath |= PaintPathTile(x, y, index, roadTiles[CardInn], (x == midLo + xComp && y == midHi + yComp) || (x == midHi + xComp && y == midLo + xComp), x == midHi + xComp, false);
+                                break;
+                        }
+                    }
+                    else if (IsLargeCentralTile(x, y, xComp, yComp) && isTrack)
+                    {
+                        GetTrailTypeAndShape(pathInd, false, false, true, out byte trailShape);
+                        switch (trailShape)
+                        {
+                            case 3:
+                                if (x == midLo + xComp && y == midLo + yComp)
+                                    hasPath |= PaintPathTile(x, y, index, trackTiles[DiagOut], false, false);
+                                if (x == midHi + xComp && y == midHi + yComp)
+                                    hasPath |= PaintPathTile(x, y, index, trackTiles[ICorner], true, true);
+                                if (x == midLo + xComp && y == midHi + yComp)
+                                    hasPath |= PaintPathTile(x, y, index, trackTiles[ICorner], false, false);
+                                if (x == midLo + xComp && y == midHi + yComp + 1)
+                                    hasPath |= PaintPathTile(x, y, index, trackTiles[ICorner], true, false);
+                                    break;
+                            case 5:
+                                if (x == midLo + xComp && y == midLo + yComp)
+                                    hasPath |= PaintPathTile(x, y, index, trackTiles[DiagOut], false, false);
+                                if (x == midHi + xComp && y == midHi + yComp)
+                                    hasPath |= PaintPathTile(x, y, index, trackTiles[ICorner], true, true);
+                                break;
+                            case 6:
+                                if (x == midLo + xComp && y == midLo + yComp)
+                                    hasPath |= PaintPathTile(x, y, index, trackTiles[DiagOut], false, false);
+                                if (x == midHi + xComp && y == midHi + yComp)
+                                    hasPath |= PaintPathTile(x, y, index, trackTiles[ICorner], true, true);
+                                if (x == midHi + xComp && y == midHi + yComp)
+                                    hasPath |= PaintPathTile(x, y, index, trackTiles[ICorner], true, true);
+                                if (x == midLo + xComp && y == midHi + yComp + 1)
+                                    hasPath |= PaintPathTile(x, y, index, trackTiles[ICorner], false, true);
+                                break;
+                            case 7:
+                                if (x == midLo + xComp && y == midLo + yComp)
+                                    hasPath |= PaintPathTile(x, y, index, trackTiles[DiagOut], false, false);
+                                if (x == midHi + xComp && y == midHi + yComp)
+                                    hasPath |= PaintPathTile(x, y, index, trackTiles[ICorner], true, true);
+                                if (x == midLo + xComp && y == midHi + yComp)
+                                    hasPath |= PaintPathTile(x, y, index, trackTiles[ICorner], false, false);
+                                if (x == midLo + xComp && y == midHi + yComp + 1)
+                                    hasPath |= PaintPathTile(x, y, index, trackTiles[ICorner], true, false);
+                                if (x == midHi + xComp && y == midHi + yComp)
+                                    hasPath |= PaintPathTile(x, y, index, trackTiles[ICorner], true, true);
+                                if (x == midLo + xComp && y == midHi + yComp + 1)
+                                    hasPath |= PaintPathTile(x, y, index, trackTiles[ICorner], false, true);
+                                break;
+                            case 9:
+                                if (x == midLo + xComp && y == midLo + yComp)
+                                    hasPath |= PaintPathTile(x, y, index, trackTiles[DiagOut], false, false);
+                                break;
+                            case 10:
+                                if (x == midLo + xComp && y == midLo + yComp)
+                                    hasPath |= PaintPathTile(x, y, index, trackTiles[DiagOut], false, false);
+                                if (x == midHi + xComp && y == midHi + yComp)
+                                    hasPath |= PaintPathTile(x, y, index, trackTiles[ICorner], false, true);
+                                break;
+                            case 11:
+                                if (x == midLo + xComp && y == midLo + yComp)
+                                    hasPath |= PaintPathTile(x, y, index, trackTiles[DiagOut], false, false);
+                                if (x == midHi + xComp && y == midHi + yComp)
+                                    hasPath |= PaintPathTile(x, y, index, trackTiles[ICorner], false, true);
+                                if (x == midLo + xComp && y == midHi + yComp)
+                                    hasPath |= PaintPathTile(x, y, index, trackTiles[ICorner], false, false);
+                                if (x == midLo + xComp && y == midHi + yComp + 1)
+                                    hasPath |= PaintPathTile(x, y, index, trackTiles[ICorner], true, false);
+                                    break;
+                            // case 12:
+
+                        }
+                    }
+
+                    // First handling special cases (border tiles of the 5x5 grid)
+                    // if (x >= midLo + xComp - 1 && x <= midHi + xComp + 1 &&
+                    //     y >= midLo + yComp - 1 && y <= midHi + yComp + 1)
+                    // {
+                    //     int centralTileKey = GetCentralTileKey(x, y, xComp, yComp, expX, expY, GetTrailTypeAndShape(pathValue, isRoad, isDirtRoad, isTrack, out byte trailShape), trailShape);
+                    //     if (TracksFineDetails.CentralTileSpecialCases.Keys.Contains(centralTileKey))
+                    //     {
+                    //         (int, bool, bool, bool) centralTile = TracksFineDetails.CentralTileSpecialCases[centralTileKey];
+                    //         hasPath |= PaintPathTile(x, y, index, GetTileArray(centralTile.Item1), centralTile.Item2, centralTile.Item3, centralTile.Item4);
+                    //     }
+                    // }
+
+                    // // Roads
+                    // else if (((IsCentralTile(x, y, xComp, yComp) && (w || n || e || s) && (!nw && !ne && !se && !sw)) ||
+                    //       (x == midLo + xComp && y == midHi + yComp && sw) ||
+                    //       (x == midHi + xComp && y == midHi + yComp && se) ||
+                    //       (x == midHi + xComp && y == midLo + yComp && ne) ||
+                    //       (x == midLo + xComp && y == midLo + yComp && nw)) &&
+                    //        isRoad)
+                    //     hasPath |= PaintPathTile(x, y, index, roadTiles[CardInn], false, false, true);
+
+                    // // Dirt Roads
+                    // else if (((x == midLo + xComp && y == midLo + yComp && (w || nw || n)) ||
+                    //           (x == midHi + xComp && y == midLo + yComp && (e || ne)) ||
+                    //           (x == midLo + xComp && y == midHi + yComp && (s || sw))) &&
+                    //            isDirtRoad)
+                    //     hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[CardInn], false, false, true);
+
+                    // else if (isTrack)
+                    //     hasPath |= PaintPathTile(x, y, index, trackTiles[CardInn], false, false);
+
+                    // // Putting CardOut where required
+                    // else if (x == midHi + xComp && y == midHi + yComp &&
+                    //          ne && w)
+                    //     hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[CardOut], true, false);
+
+                    // // Putting DiagOut where required
+                    // else if (x == midHi + xComp && y == midHi + yComp && e && sw)
+                    // {
+                    //     if (isRoad)
+                    //         hasPath |= PaintPathTile(x, y, index, roadTiles[DiagOut], false, true);
+                    //     else if (isDirtRoad)
+                    //         hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagOut], false, true);
+                    //     else if (isTrack)
+                    //         hasPath |= PaintPathTile(x, y, index, trackTiles[DiagOut], false, true);
+                    // }
+                    // else if (x == midHi + xComp && y == midLo + yComp - 1 && e && nw)
+                    // {
+                    //     if (isRoad)
+                    //         hasPath |= PaintPathTile(x, y, index, roadTiles[DiagOut], false, true);
+                    //     else if (isDirtRoad)
+                    //         hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagOut], false, true);
+                    //     else if (isTrack)
+                    //         hasPath |= PaintPathTile(x, y, index, trackTiles[DiagOut], false, true);
+                    // }
+
+                    // // Finally putting DiagGap for dirt roads
+                    // else if (((x == midLo + xComp && y == midHi + yComp + 1) || (x == midHi + xComp && y == midHi + yComp + 1)) &&
+                    //           nw && ne)
+                    //     hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagGap], (x == midLo + xComp && y == midHi + yComp + 1), (x == midHi + xComp && y == midHi + yComp + 1));
+                    // else if (((x == midLo + xComp && y == midLo + yComp - 1) || (x == midHi + xComp && y == midLo + yComp - 1)) &&
+                    //           se && sw)
+                    //     hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagGap], (x == midHi + xComp && y == midLo + yComp - 1), (x == midHi + xComp && y == midLo + yComp - 1));
+                    // else if (x == midLo + xComp && y == midLo + yComp - 1 && e && sw &&
+                    //          isDirtRoad)
+                    //     hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagGap], false, false);
 
                     // Paint roads around locations
                     // if (x > locationRect.xMin && x < locationRect.xMax && y > locationRect.yMin && y < locationRect.yMax && pathTiles == roadTiles)
@@ -989,18 +1105,17 @@ namespace DaggerfallWorkshop
                     // }
                 }
 
-                int checkX = 0;
-                int checkY = 0;
+                int checkX, checkY;
 
-                CleanCorners(roadCornerD, roadCornerU, dirtCornerD, dirtCornerU, trackCornerD, trackCornerU, W, out roadCornerD, out roadCornerU, out dirtCornerU, out trackCornerD, out trackCornerD, out trackCornerU);
+                CleanCorners(roadCornerD, roadCornerU, dirtCornerD, dirtCornerU, trackCornerD, trackCornerU, W, out roadCornerD, out roadCornerU, out dirtCornerD, out dirtCornerU, out trackCornerD, out trackCornerU);
 
                 if (roadCornerD >= NW || dirtCornerD >= NW || trackCornerD >= NW)
                 {
                     // Debug.Log("NW - roadCornerD: " + roadCornerD + ", pathIndExp: " + pathIndExp);
-                    checkX = (expX * 26);
-                    if (expX > 0) checkX--;
-                    checkY = ((expY + 1) * 26) - 2;
-                    if (expY == 4) checkY--;
+                    checkX = (expX * 16);
+                    // if (expX > 0) checkX--;
+                    checkY = ((expY + 1) * 16) - 2;
+                    // if (expY == 4) checkY--;
 
                     if (x == checkX && y == checkY)
                     {
@@ -1011,18 +1126,21 @@ namespace DaggerfallWorkshop
                         else
                             hasPath |= PaintPathTile(x, y, index, trackTiles[DiagOut], true, true);
                     }
+                    else if (((x == checkX + 1 && y == checkY) || (x == checkX && y == checkY - 1)) &&
+                              dirtCornerD >= NW)
+                        hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagGap], true, true);
                 }
 
-                CleanCorners(roadCornerD, roadCornerU, dirtCornerD, dirtCornerU, trackCornerD, trackCornerU, NW, out roadCornerD, out roadCornerU, out dirtCornerU, out trackCornerD, out trackCornerD, out trackCornerU);
-                CleanCorners(roadCornerD, roadCornerU, dirtCornerD, dirtCornerU, trackCornerD, trackCornerU, N, out roadCornerD, out roadCornerU, out dirtCornerU, out trackCornerD, out trackCornerD, out trackCornerU);
+                CleanCorners(roadCornerD, roadCornerU, dirtCornerD, dirtCornerU, trackCornerD, trackCornerU, NW, out roadCornerD, out roadCornerU, out dirtCornerD, out dirtCornerU, out trackCornerD, out trackCornerU);
+                CleanCorners(roadCornerD, roadCornerU, dirtCornerD, dirtCornerU, trackCornerD, trackCornerU, N, out roadCornerD, out roadCornerU, out dirtCornerD, out dirtCornerU, out trackCornerD, out trackCornerU);
 
                 if (roadCornerD >= NE || dirtCornerD >= NE || trackCornerD >= NE)
                 {
                     // Debug.Log("NE - roadCornerD: " + roadCornerD + ", pathIndExp: " + pathIndExp);
-                    checkX = ((expX + 1) * 26) - 2;
-                    if (expX == 4) checkX--;
-                    checkY = ((expY + 1) * 26) - 2;
-                    if (expY == 4) checkY--;
+                    checkX = ((expX + 1) * 16) - 2;
+                    // if (expX == 4) checkX--;
+                    checkY = ((expY + 1) * 16) - 2;
+                    // if (expY == 4) checkY--;
 
                     if (x == checkX && y == checkY)
                     {
@@ -1033,18 +1151,21 @@ namespace DaggerfallWorkshop
                         else
                             hasPath |= PaintPathTile(x, y, index, trackTiles[DiagOut], false, false);
                     }
+                    else if (((x == checkX - 1 && y == checkY) || (x == checkX && y == checkY - 1)) &&
+                              dirtCornerD >= NE)
+                        hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagGap], false, false);
                 }
 
-                CleanCorners(roadCornerD, roadCornerU, dirtCornerD, dirtCornerU, trackCornerD, trackCornerU, NE, out roadCornerD, out roadCornerU, out dirtCornerU, out trackCornerD, out trackCornerD, out trackCornerU);
-                CleanCorners(roadCornerD, roadCornerU, dirtCornerD, dirtCornerU, trackCornerD, trackCornerU, E, out roadCornerD, out roadCornerU, out dirtCornerU, out trackCornerD, out trackCornerD, out trackCornerU);
+                CleanCorners(roadCornerD, roadCornerU, dirtCornerD, dirtCornerU, trackCornerD, trackCornerU, NE, out roadCornerD, out roadCornerU, out dirtCornerD, out dirtCornerU, out trackCornerD, out trackCornerU);
+                CleanCorners(roadCornerD, roadCornerU, dirtCornerD, dirtCornerU, trackCornerD, trackCornerU, E, out roadCornerD, out roadCornerU, out dirtCornerD, out dirtCornerU, out trackCornerD, out trackCornerU);
 
                 if (roadCornerU >= SE || dirtCornerU >= SE || trackCornerU >= SE)
                 {
                     // Debug.Log("SE - roadCornerU: " + roadCornerU + ", pathIndExp: " + pathIndExp);
-                    checkX = ((expX + 1) * 26) - 2;
-                    if (expX == 4) checkX--;
-                    checkY = (expY * 26);
-                    if (expY > 0) checkY--;
+                    checkX = ((expX + 1) * 16) - 2;
+                    // if (expX == 4) checkX--;
+                    checkY = expY * 16;
+                    // if (expY > 0) checkY--;
 
                     if (x == checkX && y == checkY)
                     {
@@ -1055,18 +1176,21 @@ namespace DaggerfallWorkshop
                         else
                             hasPath |= PaintPathTile(x, y, index, trackTiles[DiagOut], true, false);
                     }
+                    else if (((x == checkX - 1 && y == checkY) || (x == checkX && y == checkY + 1)) &&
+                              dirtCornerU >= SE)
+                        hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagGap], true, false);
                 }
 
-                CleanCorners(roadCornerD, roadCornerU, dirtCornerD, dirtCornerU, trackCornerD, trackCornerU, SE, out roadCornerD, out roadCornerU, out dirtCornerU, out trackCornerD, out trackCornerD, out trackCornerU);
-                CleanCorners(roadCornerD, roadCornerU, dirtCornerD, dirtCornerU, trackCornerD, trackCornerU, S, out roadCornerD, out roadCornerU, out dirtCornerU, out trackCornerD, out trackCornerD, out trackCornerU);
+                CleanCorners(roadCornerD, roadCornerU, dirtCornerD, dirtCornerU, trackCornerD, trackCornerU, SE, out roadCornerD, out roadCornerU, out dirtCornerD, out dirtCornerU, out trackCornerD, out trackCornerU);
+                CleanCorners(roadCornerD, roadCornerU, dirtCornerD, dirtCornerU, trackCornerD, trackCornerU, S, out roadCornerD, out roadCornerU, out dirtCornerD, out dirtCornerU, out trackCornerD, out trackCornerU);
 
                 if (roadCornerU >= SW || dirtCornerU >= SW || trackCornerU >= SW)
                 {
                     // Debug.Log("SW - roadCornerU: " + roadCornerU + ", pathIndExp: " + pathIndExp);
-                    checkX = (expX * 26);
-                    if (expX > 0) checkX--;
-                    checkY = (expY * 26);
-                    if (expY > 0) checkY--;
+                    checkX = (expX * 16);
+                    // if (expX > 0) checkX--;
+                    checkY = (expY * 16);
+                    // if (expY > 0) checkY--;
 
                     if (x == checkX && y == checkY)
                     {
@@ -1077,9 +1201,12 @@ namespace DaggerfallWorkshop
                         else
                             hasPath |= PaintPathTile(x, y, index, trackTiles[DiagOut], false, true);
                     }
+                    else if (((x == checkX + 1 && y == checkY) || (x == checkX && y == checkY + 1)) &&
+                              dirtCornerU >= SW)
+                        hasPath |= PaintPathTile(x, y, index, dirtRoadTiles[DiagGap], false, true);
                 }
 
-                CleanCorners(roadCornerD, roadCornerU, dirtCornerD, dirtCornerU, trackCornerD, trackCornerU, SW, out roadCornerD, out roadCornerU, out dirtCornerU, out trackCornerD, out trackCornerD, out trackCornerU);
+                CleanCorners(roadCornerD, roadCornerU, dirtCornerD, dirtCornerU, trackCornerD, trackCornerU, SW, out roadCornerD, out roadCornerU, out dirtCornerD, out dirtCornerU, out trackCornerD, out trackCornerU);
 
                 // // Paint map pixel corners in adjacent pixels
                 // if (pathCorners != 0)
@@ -1109,12 +1236,161 @@ namespace DaggerfallWorkshop
                 isApproachingTrail = false;
                 if (pathValue >= FUNCINDEX)
                 {
-                    if (pathValue / FUNCINDEX > 25)
+                    if (pathValue / FUNCINDEX > 64)
                         isApproachingTrail = true;
                     pathValue %= FUNCINDEX;
                 }
                 return pathValue;
             }
+
+            private bool IsCentralTile(int x, int y, int xComp, int yComp)
+            {
+                if (x != midLo + xComp && x != midHi + xComp) return false;
+                if (y != midLo + yComp && y != midHi + yComp) return false;
+                return true;
+            }
+
+            private bool IsLargeCentralTile(int x, int y, int xComp, int yComp)
+            {
+                if (x < midLo + xComp - 1 || x > midHi + xComp + 1) return false;
+                if (y < midLo + yComp - 1 || y > midHi + yComp + 1) return false;
+                return true;
+            }
+
+            // For border tiles of the 5x5 grid
+            // private bool IsCentralTileSpecialCase(int expX, int expY)
+            // {
+            //     if (expX == 0 || expX == 4 &&
+            //         expY == 0 && expY == 4) return true;
+            //     return false;
+            // }
+
+            // private int GetCentralTileKey(int x, int y, int xComp, int yComp, int expX, int expY, byte trailType, byte trailShape)
+            // {
+            //     int gridRef = TracksFineDetails.CentralTilesGridRef[x - (midLo + xComp) + 1, y - (midLo + yComp) + 1];
+            //     return trailShape + (int)(gridRef * Math.Pow(0xff, 2)) + (int)(trailType * Math.Pow(0xff, 3)) + (int)(expY * Math.Pow(0xff, 4)) + (int)(expX * Math.Pow(0xff, 5));
+            // }
+
+            private byte GetTrailTypeAndShape(long pathInd, bool isRoad, bool isDirtRoad, bool isTrack, out byte trailShape)
+            {
+                if (isRoad)
+                {
+                    trailShape = (byte)(pathInd % DIRTINDEX);
+                    return 0;
+                }
+                if (isDirtRoad)
+                {
+                    trailShape = (byte)(pathInd % TRACKINDEX / DIRTINDEX);
+                    return 1;
+                }
+                if (isTrack)
+                {
+                    trailShape = (byte)(pathInd / FUNCINDEX / TRACKINDEX);
+                    return 2;
+                }
+
+                Debug.Log("No trail type found!");
+                trailShape = 255;
+                return byte.MaxValue;
+            }
+
+            // private byte[] GetTileArray(int arrayIndex)
+            // {
+            //     int trailType = arrayIndex / 10;
+            //     int subType = arrayIndex % 10;
+
+            //     switch (trailType)
+            //     {
+            //         case 0:
+            //             return roadTiles[subType];
+            //         case 1:
+            //             return dirtRoadTiles[subType];
+            //         case 2:
+            //             return trackTiles[subType];
+            //         default:
+            //             Debug.Log("Wrong trail index!");
+            //             return new byte[0];
+            //     }
+            // }
+
+            // private byte GetProblematicJunctions(byte expX, byte expY, bool w, bool nw, bool n, bool ne, bool e, bool se, bool s, bool sw)
+            // {
+            //     byte result = 0;
+            //     byte relX = GetRelativeTileCoord(expX);
+            //     byte relY = GetRelativeTileCoord(expY);
+
+            //     switch (relX)
+            //     {
+            //         case 0:
+            //             switch (relY)
+            //             {
+            //                 case 0:
+            //                     if (e && !n && !nw && !w)
+            //                         result += 0x09;                  // 1 03, false, false
+            //                     if ((nw && !e && !ne && !w) ||
+            //                         (w && !e && !ne && !n) ||
+            //                         (nw && w && !e && !ne && !n))
+            //                         result += 0x41;                 // 1 03, true, true
+            //                     if (ne && (nw || w) && !e && !n)
+            //                         result += 0x50;                 // 1 00, false, false
+            //                     if (s && e && !ne && !n && !nw && !w)
+            //                         result += 0x0A;                 // 0 03, false, false
+            //                     if ((sw && s && se && e && !ne && n && !nw && !w) ||
+            //                         (ne && !n && !nw && !w))
+            //                         result += 0x0F;                 // 2 03, false, false
+            //                     if ((ne && (se || e) && !nw!w) ||
+            //                         ((n || nw) && (se || e || ne) && !sw && !s && !w))
+            //                         result += 0x1A;                 // 2 03, true, false
+            //                     if (sw && (n || nw) && !s && !w)
+            //                         result += 0x25;                 // 2 00, false, false
+            //                     if (se && ne)
+            //                         result += 0x14;                 // B 00, false, false
+            //                     if (sw && n && !s && !se && !e && !ne && !nw && !w)
+            //                         result += 0x21;                 // D 00, false, false
+            //                     if (sw && se && !s)
+            //                         result += 0x05;                 // E 00, false, false
+            //                     if (sw && ne && !s && !se && !e && !n && !nw && !w)
+            //                         result += 0x11;                 // E 03, false true
+            //                     break;
+            //             }
+            //             break;
+            //         case 1:
+            //             switch (relY)
+            //             {
+            //                 case 1:
+            //                     if (sw && se )
+            //             }
+            //             break;
+            //     }
+            //     return result;
+            // }
+
+            // private byte GetRelativeTileCoord(int exp)
+            // {
+            //     switch (exp)
+            //     {
+            //         case 0:
+            //             return 0;
+            //         case 1:
+            //         case 2:
+            //         case 3:
+            //             return 1;
+            //         case 4:
+            //             return 2;
+            //         default:
+            //             return byte.MaxValue;
+            //     }
+            // }
+
+            // private byte[] RefineCentralTiles(int x, int y, int xComp, int yComp, bool w, bool nw, bool n, bool ne, bool e, bool se, bool s, bool sw)
+            // {
+            //     // Central Upper Left
+            //     if (x == midLo + xComp && y == midLo + xComp)
+            //     {
+            //         if (nw)
+
+            //     }
+            // }
 
             // Special handling for sub path joins if required (rivers only presently)
             // private bool PaintPathWithSubPathJoins(int x, int y, int index, byte[][] pathTiles, byte pathDataPt, byte pathCorners, byte subPathDataPt)
@@ -1329,7 +1605,7 @@ namespace DaggerfallWorkshop
         struct SmoothRoadsTerrainJob : IJob
         {
             [ReadOnly]
-            public NativeArray<ushort> tilemapData;
+            public NativeArray<byte> tilemapData;
 
             public NativeArray<float> heightmapData;
 
@@ -1339,17 +1615,17 @@ namespace DaggerfallWorkshop
 
             public void Execute()
             {
-                for (int y = 1; y < hDim-2; y++)
+                for (int y = 1; y < hDim - 2; y++)
                 {
-                    for (int x = 1; x < hDim-2; x++)
+                    for (int x = 1; x < hDim - 2; x++)
                     {
                         if (!locationRect.Contains(new Vector2(x, y)))
                         {
                             int idx = JobA.Idx(y, x, hDim);
                             int tIdx = JobA.Idx(x, y, tDim);
 
-                            int tileRecord = tIdx < tilemapData.Length ? DFBlock.GetGroundTileRecord(tilemapData[tIdx]) : -1;
-                            if (tileRecord == road || tileRecord == water) // || (tile >= 5 && tile <= 7) || (tile >= 20 && tile <= 22) || (tile >= 30 && tile <= 32)))
+                            byte tile = tilemapData[tIdx];
+                            if (tIdx < tilemapData.Length && (tile == road || tile == water_temp)) // || (tile >= 5 && tile <= 7) || (tile >= 20 && tile <= 22) || (tile >= 30 && tile <= 32)))
                             {
                                 SmoothRoad(idx);
                                 SmoothRoad(idx + 1);

@@ -1660,7 +1660,499 @@ namespace DaggerfallWorkshop
                 null
                 }
             }
+        };
 
+        public static readonly int[,] CentralTilesGridRef = 
+        {
+            { 0x4, 0x5, 0x6, 0x7 },
+            { 0x8, 0x0, 0x1, 0x9 },
+            { 0xA, 0x2, 0x3, 0xB },
+            { 0xC, 0xD, 0xE, 0xF }
+        };
+
+        // To select which tiles must be used for the central part of each 5x5 piece. I'm using it for special cases at the moment, later I'll see if it could be convenient to use it for standard cases too.
+        // Key is expX (0-4), expY (0-4), trail type (0-2), central tile position (follows the schema down there) and then a byte that point the trail directions from there (0-255) written in hex.
+        // Trail type is: 0 road, 1 dirt road, 2 track;
+        // central tile position schema:    4 | 5 | 6 | 7
+        //                                  8 | 0 | 1 | 9
+        //                                  A | 2 | 3 | B
+        //                                  C | D | E | F
+        // Value is: trail type * 10 + subTile type (CardInn, CardOut, etc); -1 is no tile needed.
+        public static readonly Dictionary<int, (int, bool, bool, bool)> CentralTileSpecialCases = new Dictionary<int, (int, bool, bool, bool)>
+        {
+            // 0,X road sw+se
+            { 0x000E05, ( 00, false, false, true ) },
+            { 0x010E05, ( 00, false, false, true ) },
+
+            // 0,0 road sw+e
+            { 0x000109, ( 03, false, false, true ) },
+            { 0x010109, ( 03, false, false, true ) },
+
+            // 0,0 road s+e
+            { 0x00000A, ( 03, false, false, true ) },
+            { 0x01000A, ( 03, false, false, true ) },
+
+            // 0,0 road sw+s+e
+            { 0x00000B, ( 03, false, false, true ) },
+            { 0x01000B, ( 03, false, false, true ) },
+        
+            // 0,0 road sw+se+e
+            { 0x00010D, ( 03, false, false, true ) },
+            { 0x000E0D, ( 00, false, false, true ) },
+            { 0x01010D, ( 03, false, false, true ) },
+            { 0x010E0D, ( 00, false, false, true ) },
+
+            // 0,0 road s+se+e
+            { 0x00000E, ( 03, false, false, true ) },
+            { 0x01000E, ( 03, false, false, true ) },
+
+            // 0,0 road sw+s+se+e
+            { 0x00010F, ( 03, false, false, true ) },
+            { 0x00020F, ( 03, false, false, true ) },
+
+            // 0,0 road sw+ne
+            { 0x000211, ( 03, false, false, true ) },
+            { 0x000E11, ( 03, false, true, true ) },
+            // 0,1 road sw+ne
+            { 0x010011, ( 03, false, false, true ) },
+            { 0x010211, ( 00, false, false, true ) },
+
+            // 0,0 road s+ne
+            { 0x000212, ( 03, false, false, true ) },
+            // 0,1 road s+ne
+            { 0x010012, ( 03, false, false, true ) },
+
+            // 0,0 road sw+s+ne
+            { 0x000213, ( 03, false, false, true ) },
+            { 0x010213, ( 03, false, false, true ) },
+
+            // 0,0 road se+ne
+            { 0x000B14, ( 00, false, false, true ) },
+            { 0x010014, ( 03, false, false, true ) },
+            { 0x010B14, ( 03, true, false, true ) },
+
+            // 0,0 road sw+se+ne
+            { 0x000215, ( 03, false, false, true ) },
+            { 0x000B15, ( 00, false, false, true ) },
+            { 0x000E15, ( 00, false, false, true ) },
+            // 0,1 road sw+se+ne
+            { 0x010015, ( 03, false, false, true ) },
+            { 0x010215, ( 00, false, false, true ) },
+            { 0x010E15, ( 00, false, false, true ) },
+
+            // 0,0 road s+se+ne
+            { 0x000216, ( 03, false, false, true ) },
+            { 0x000B16, ( 00, false, false, true ) },
+            // 0,1 road s+se+ne
+            { 0x010016, ( 03, false, false, true ) },
+
+            // sw+s+se+ne
+            // 0,0 road
+            { 0x000217, ( 03, false, false, true ) },
+            { 0x000B17, ( 00, false, false, true ) },
+            // 0,1 road
+            { 0x010016, ( 03, false, false, true ) },
+
+            // 0,0 road sw+e+ne
+            { 0x000119, ( 03, false, false, true ) },
+
+            // s+e+ne
+            // 0,0 road 
+            { 0x00011A, ( 03, false, false, true ) },
+            { 0x00021A, ( 03, true, false, true ) },
+            // 0,1 road
+            { 0x01001A, ( 03, false, false, true ) },
+
+            // sw+s+e+ne
+            // 0,0 road
+            { 0x00011B, ( 03, false, false, true ) },
+            { 0x00021B, ( 03, true, false, true ) },
+            // 0,1 road
+            { 0x01001B, ( 03, false, false, true ) },
+
+            // 0,0 road se+e+ne
+            { 0x00011C, ( 03, false, false, true ) },
+
+            // sw+se+e+ne
+            // 0,0 road
+            { 0x00011D, ( 03, false, false, true ) },
+            { 0x000E1D, ( 00, false, false, true ) },
+            // 0,1 road
+            { 0x010E1D, ( 00, false, false, true ) },
+
+            // 0,0 road s+se+e+ne
+            { 0x00011E, ( 03, false, false, true ) },
+            { 0x00021E, ( 03, false, false, true ) },
+
+            // 0,0 road sw+s+se+e+ne
+            { 0x00011F, ( 03, false, false, true ) },
+            { 0x00021F, ( 03, false, false, true ) },
+
+            // 0,0 road sw+n
+            { 0x000D21, ( 00, false, false, true ) },
+
+            // 0,0 road se+n
+            { 0x000224, ( 03, true, false, true ) },
+
+            // 0,0 road sw+se+n
+            { 0x000225, ( 00, false, false, true ) },
+            { 0x000E25, ( 00, false, false, true ) },
+
+            // 0,0 road e+n
+            { 0x000228, ( 03, true, false, false ) },
+
+            // 0,0 road sw+e+n
+            { 0x000229, ( 00, false, false, true ) },
+
+            // 0,0 road sw+se+e+n
+            { 0x00022D, ( 00, false, false, true ) },
+            { 0x000E2D, ( 00, false, false, true ) },
+
+            // 0,0 road ne+n
+            { 0x000230, ( 03, true, false, true ) },
+
+            // 0,0 road sw+ne+n
+            { 0x000231, ( 00, false, false, true ) },
+
+            // 0,0 road se+ne+n
+            { 0x000234, ( 03, true, false, true ) },
+            { 0x000B34, ( 00, false, false, true ) },
+
+            // 0,0 road sw+se+ne+n
+            { 0x000235, ( 03, true, false, true ) },
+            { 0x000B35, ( 00, false, false, true ) },
+            { 0x000E35, ( 00, false, false, true ) },
+
+            // 0,0 road s+se+ne+n
+            { 0x000B36, ( 00, false, false, true ) },
+
+            // 0,0 road sw+s+se+ne+n
+            { 0x000B37, ( 00, false, false, true ) },
+
+            // 0,0 road e+ne+n
+            { 0x000238, ( 03, true, false, true ) },
+
+            // 0,0 road sw+e+ne+n
+            { 0x000238, ( 00, false, false, true ) },
+
+            // 0,0 road se+e+ne+n
+            { 0x00023C, ( 03, true, false, true ) },
+
+            // 0,0 road sw+se+e+ne+n
+            { 0x00023D, ( 00, false, false, true ) },
+            { 0x000E3D, ( 00, false, false, true ) },
+
+            // 0,0 road sw+nw
+            { 0x000141, ( 03, true, true, true ) },
+            { 0x000241, ( 00, false, false, true ) },
+
+            // 0,0 road s+nw
+            { 0x000142, ( 03, true, true, true ) },
+
+            // 0,0 road sw+s+nw
+            { 0x000143, ( 03, true, true, true ) },
+
+            // 0,0 road se+nw
+            { 0x000144, ( 03, true, true, true ) },
+            { 0x000244, ( 03, true, false, true ) },
+
+            // 0,0 road sw+se+nw
+            { 0x000145, ( 03, true, true, true ) },
+            { 0x000245, ( 00, false, false, true ) },
+            { 0x000E45, ( 00, false, false, true ) },
+
+            // 0,0 road s+se+nw
+            { 0x000146, ( 03, true, true, true ) },
+
+            // 0,0 road sw+s+se+nw
+            { 0x000147, ( 03, true, true, true ) },
+
+            // 0,0 road e+nw
+            { 0x000248, ( 03, true, false, true ) },
+
+            // 0,0 road sw+e+nw
+            { 0x000249, ( 00, false, false, true ) },
+
+            // 0,0 road se+e+nw
+            { 0x00024C, ( 03, true, false, true ) },
+
+            // 0,0 road sw+se+e+nw
+            { 0x00024D, ( 00, false, false, true ) },
+            { 0x000E4D, ( 00, false, false, true ) },
+
+            // 0,0 road ne+nw
+            { 0x000150, ( 00, false, false, true ) },
+            { 0x000250, ( 03, true, false, true ) },
+
+            // 0,0 road sw+ne+nw
+            { 0x000151, ( 00, false, false, true ) },
+            { 0x000251, ( 00, false, false, true ) },
+
+            // 0,0 road s+ne+nw
+            { 0x000152, ( 00, false, false, true ) },
+
+            // 0,0 road sw+s+ne+nw
+            { 0x000153, ( 00, false, false, true ) },
+
+            // 0,0 road se+ne+nw
+            { 0x000154, ( 00, false, false, true ) },
+            { 0x000254, ( 03, true, false, true ) },
+            { 0x000B54, ( 00, false, false, true ) },
+
+            // 0,0 road sw+se+ne+nw
+            { 0x000155, ( 00, false, false, true ) },
+            { 0x000255, ( 00, false, false, true ) },
+            { 0x000B55, ( 00, false, false, true ) },
+            { 0x000E55, ( 00, false, false, true ) },
+
+            // 0,0 road s+se+ne+nw
+            { 0x000156, ( 00, false, false, true ) },
+            { 0x000B56, ( 00, false, false, true ) },
+
+            // 0,0 road sw+s+se+ne+nw
+            { 0x000157, ( 00, false, false, true ) },
+            { 0x000B57, ( 00, false, false, true ) },
+
+            // 0,0 road e+ne+nw
+            { 0x000258, ( 03, true, false, true ) },
+
+            // 0,0 road sw+e+ne+nw
+            { 0x000259, ( 00, false, false, true ) },
+
+            // 0,0 road se+e+ne+nw
+            { 0x00025C, ( 03, true, false, true ) },
+
+            // 0,0 road sw+se+e+ne+nw
+            { 0x00025D, ( 00, false, false, true ) },
+            { 0x000E5D, ( 00, false, false, true ) },
+
+            // 0,0 road sw+n+nw
+            { 0x000261, ( 00, false, false, true ) },
+
+            // 0,0 road se+n+nw
+            { 0x000264, ( 03, true, false, true ) },
+
+            // 0,0 road sw+se+n+nw
+            { 0x000265, ( 00, false, false, true ) },
+            { 0x000E65, ( 00, false, false, true ) },
+
+            // 0,0 road e+n+nw
+            { 0x000268, ( 03, true, false, true ) },
+
+            // 0,0 road sw+e+n+nw
+            { 0x000269, ( 00, false, false, true ) },
+
+            // 0,0 road se+e+n+nw
+            { 0x00026C, ( 03, true, false, true ) },
+
+            // 0,0 road sw+se+e+n+nw
+            { 0x00026D, ( 00, false, false, true ) },
+            { 0x000E6D, ( 00, false, false, true ) },
+
+            // 0,0 road e+ne+nw
+            { 0x000270, ( 03, true, false, true ) },
+
+            // 0,0 road sw+e+ne+nw
+            { 0x000271, ( 00, false, false, true ) },
+
+            // 0,0 road se+ne+n+nw
+            { 0x000274, ( 03, true, false, true ) },
+            { 0x000B74, ( 00, false, false, true ) },
+
+            // 0,0 road sw+se+ne+n+nw
+            { 0x000275, ( 00, false, false, true ) },
+            { 0x000B75, ( 00, false, false, true ) },
+            { 0x000E75, ( 00, false, false, true ) },
+
+            // 0,0 road s+se+ne+n+nw
+            { 0x000B76, ( 00, false, false, true ) },
+
+            // 0,0 road sw+s+se+ne+n+nw
+            { 0x000B77, ( 00, false, false, true ) },
+
+            // 0,0 road e+ne+n+nw
+            { 0x000278, ( 03, true, false, true ) },
+
+            // 0,0 road sw+e+ne+n+nw
+            { 0x000279, ( 00, false, false, true ) },
+
+            // 0,0 road se+e+ne+n+nw
+            { 0x00027C, ( 03, true, false, true ) },
+            { 0x000B7C, ( 00, false, false, true ) },
+
+            // 0,0 road sw+se+e+ne+n+nw
+            { 0x00027D, ( 00, false, false, true ) },
+            { 0x000B7D, ( 00, false, false, true ) },
+
+            // 0,0 road s+se+e+ne+n+nw
+            { 0x000B7E, ( 00, false, false, true ) },
+
+            // 0,0 road sw+s+se+e+ne+n+nw
+            { 0x000B7F, ( 00, false, false, true ) },
+
+            // 0,0 road sw+w
+            { 0x000181, ( 03, true, true, true ) },
+
+            // 0,0 road s+w
+            { 0x000182, ( 03, true, true, true ) },
+
+            // 0,0 road sw+s+w
+            { 0x000183, ( 03, true, true, true ) },
+
+            // 0,0 road se+w
+            { 0x000184, ( 03, true, true, true ) },
+
+            // 0,0 road sw+se+w
+            { 0x000185, ( 03, true, true, true ) },
+            { 0x000E85, ( 00, false, false, true ) },
+
+            // 0,0 road s+se+w
+            { 0x000186, ( 03, true, true, true ) },
+
+            // 0,0 road sw+s+se+w
+            { 0x000187, ( 03, true, true, true ) },
+
+            // 0,0 road sw+se+e+w
+            { 0x000E8D, ( 00, false, false, true ) },
+
+            // 0,0 road ne+w
+            { 0x000190, ( 00, false, false, true ) },
+
+            // 0,0 road sw+ne+w
+            { 0x000191, ( 00, false, false, true ) },
+
+            // 0,0 road s+ne+w
+            { 0x000192, ( 00, false, false, true ) },
+
+            // 0,0 road sw+s+ne+w
+            { 0x000193, ( 00, false, false, true ) },
+
+            // 0,0 road se+ne+w
+            { 0x000194, ( 00, false, false, true ) },
+            { 0x000B94, ( 00, false, false, true ) },
+
+            // 0,0 road sw+se+ne+w
+            { 0x000195, ( 00, false, false, true ) },
+            { 0x000B95, ( 00, false, false, true ) },
+            { 0x000E95, ( 00, false, false, true ) },
+
+            // 0,0 road s+se+ne+w
+            { 0x000196, ( 00, false, false, true ) },
+            { 0x000B96, ( 00, false, false, true ) },
+
+            // 0,0 road sw+s+se+ne+w
+            { 0x000197, ( 00, false, false, true ) },
+            { 0x000B97, ( 00, false, false, true ) },
+
+            // 0,0 road sw+se+e+ne+w
+            { 0x000E9D, ( 00, false, false, true ) },
+
+            // 0,0 road n+w
+            { 0x0003A0, ( 03, false, true, true ) },
+
+            // 0,0 road sw+se+n+w
+            { 0x000EA5, ( 00, false, false, true ) },
+
+            // 0,0 road sw+se+e+n+w
+            { 0x000EAD, ( 00, false, false, true ) },
+
+            // 0,0 road se+ne+n+w
+            { 0x000BB4, ( 00, false, false, true ) },
+
+            // 0,0 road sw+se+ne+n+w
+            { 0x000BB5, ( 00, false, false, true ) },
+            { 0x000EB5, ( 00, false, false, true ) },
+
+            // 0,0 road s+se+ne+n+w
+            { 0x000BB6, ( 00, false, false, true ) },
+
+            // 0,0 road sw+s+se+ne+n+w
+            { 0x000BB7, ( 00, false, false, true ) },
+
+            // 0,0 road sw+se+e+ne+n+w
+            { 0x000EBD, ( 00, false, false, true ) },
+
+            // 0,0 road sw+nw+w
+            { 0x0001C1, ( 03, true, true, true ) },
+
+            // 0,0 road s+nw+w
+            { 0x0001C2, ( 03, true, true, true) },
+
+            // 0,0 road sw+s+nw+w
+            { 0x0001C3, ( 03, true, true, true ) },
+
+            // 0,0 road se+nw+w
+            { 0x0001C4, ( 03, true, true, true ) },
+
+            // 0,0 road sw+se+nw+w
+            { 0x0001C5, ( 03, true, true, true ) },
+            { 0x000EC5, ( 00, false, false, true ) },
+
+            // 0,0 road s+se+nw+w
+            { 0x0001C6, ( 03, true, true, true ) },
+
+            // 0,0 road sw+s+se+nw+w
+            { 0x0001C7, ( 03, true, true, true ) },
+
+            // 0,0 road sw+se+e+nw+w
+            { 0x000ECD, ( 00, false, false, true ) },
+
+            // 0,0 road ne+nw+w
+            { 0x0001D0, ( 00, false, false, true ) },
+
+            // 0,0 road sw+ne+nw+w
+            { 0x0001D1, ( 00, false, false, true ) },
+
+            // 0,0 road s+ne+nw+w
+            { 0x0001D2, ( 00, false, false, true ) },
+
+            // 0,0 road sw+s+ne+nw+w
+            { 0x0001D3, ( 00, false, false, true ) },
+
+            // 0,0 road se+ne+nw+w
+            { 0x0001D4, ( 00, false, false, true ) },
+            { 0x000BD4, ( 00, false, false, true ) },
+
+            // 0,0 road sw+se+ne+nw+w
+            { 0x0001D5, ( 00, false, false, true ) },
+            { 0x000BD5, ( 00, false, false, true ) },
+            { 0x000ED5, ( 00, false, false, true ) },
+
+            // 0,0 road s+se+ne+nw+w
+            { 0x0001D6, ( 00, false, false, true ) },
+            { 0x000BD6, ( 00, false, false, true ) },
+
+            // 0,0 road sw+s+se+ne+nw+w
+            { 0x0001D7, ( 00, false, false, true ) },
+            { 0x000BD7, ( 00, false, false, true ) },
+
+            // 0,0 road sw+se+e+ne+nw+w
+            { 0x000EDD, ( 00, false, false, true ) },
+
+            // 0,0 road n+nw+w
+            { 0x0003E0, ( 03, false, true, true ) },
+
+            // 0,0 road sw+se+n+nw+w
+            { 0x000EE5, ( 00, false, false, true ) },
+
+            // 0,0 road sw+se+e+n+nw+w
+            { 0x000EED, ( 00, false, false, true ) },
+
+            // 0,0 road se+ne+n+nw+w
+            { 0x000BF4, ( 00, false, false, true ) },
+
+            // 0,0 road sw+se+ne+n+nw+w
+            { 0x000BF5, ( 00, false, false, true ) },
+            { 0x000EF5, ( 00, false, false, true ) },
+
+            // 0,0 road s+se+ne+n+nw+w
+            { 0x000BF6, ( 00, false, false, true ) },
+
+            // 0,0 road sw+s+se+ne+n+nw+w
+            { 0x000BF7, ( 00, false, false, true ) },
+
+            // 0,0 road sw+se+e+ne+n+nw+w
+            { 0x000EFD, ( 00, false, false, true ) },
         };
     }
 }
