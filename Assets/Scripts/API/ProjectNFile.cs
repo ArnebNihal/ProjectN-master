@@ -250,6 +250,28 @@ namespace DaggerfallConnect.Arena2
         }
 
         /// <summary>
+        /// Refreshes a location's climate settings from the current climate
+        /// tile at its map pixel.  Location JSON files store the climate that
+        /// existed when they were generated; terrain and climate edits made
+        /// later would otherwise leave building/nature textures stale.
+        /// </summary>
+        static void RefreshLocationClimate(ref DFLocation dfLocation)
+        {
+            if (!dfLocation.Loaded)
+                return;
+
+            ulong mapId = dfLocation.Exterior.ExteriorData.MapId;
+            if (mapId == 0)
+                mapId = dfLocation.MapTableData.MapId;
+            if (mapId == 0)
+                return;
+
+            DFPosition pos = MapsFile.GetPixelFromPixelID(mapId);
+            int worldClimate = ClimateData.GetClimateValue(pos.X, pos.Y, true);
+            dfLocation.Climate = MapsFile.GetWorldClimateSettings(worldClimate);
+        }
+
+        /// <summary>
         /// Does everything that's needed to get the absolute tile index given a location. I'm lazy.
         /// </summary>
         public static int ConvertLocationToAbsTile(DFLocation location)
@@ -285,6 +307,7 @@ namespace DaggerfallConnect.Arena2
             dfLocation.RelTileIndex = relTile;
             dfLocation.AbsTileIndex = MapsFile.MapPixelToTile(MapsFile.GetPixelFromPixelID(dfLocation.Exterior.ExteriorData.MapId));
             dfLocation.LocationIndex = location;
+            RefreshLocationClimate(ref dfLocation);
 
             // Generate smaller dungeon when possible
             // if (UseSmallerDungeon(dfLocation))
@@ -372,6 +395,7 @@ namespace DaggerfallConnect.Arena2
             // dfLocation.RelTileIndex = relTile;
             dfLocation.AbsTileIndex = MapsFile.MapPixelToTile(MapsFile.GetPixelFromPixelID(dfLocation.Exterior.ExteriorData.MapId));
             dfLocation.LocationIndex = location;
+            RefreshLocationClimate(ref dfLocation);
 
             return dfLocation;
         }
@@ -404,6 +428,7 @@ namespace DaggerfallConnect.Arena2
             // dfLocation.RelTileIndex = relTile;
             dfLocation.AbsTileIndex = MapsFile.MapPixelToTile(MapsFile.GetPixelFromPixelID(dfLocation.Exterior.ExteriorData.MapId));
             dfLocation.LocationIndex = locationIndex;
+            RefreshLocationClimate(ref dfLocation);
 
             return dfLocation;
         }
