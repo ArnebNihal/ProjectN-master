@@ -84,8 +84,10 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected const int travelMapWidth = 320;
         protected const int travelMapHeight = 200;
         protected const int mapViewHeight = 200;
-        protected const int tileCacheCapacity = 320;
+        protected const int tileCacheCapacity = 1152;
         protected const int regionTileCacheCapacity = 16;
+        protected const int tilePrefetchMargin = 3;
+        protected const int tilePrefetchBudgetPerFrame = 8;
         // At this zoom individual regions are too small to read as borders, so
         // the border pass groups them by province instead.
         protected const float provinceBorderScale = 12f;
@@ -113,6 +115,11 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         protected long tileAccessCounter;
         protected long regionTileAccessCounter;
         protected Texture2D tileDecodeTexture;
+        protected readonly Queue<int> tilePrefetchQueue = new Queue<int>();
+        protected int prefetchViewMinX = int.MinValue;
+        protected int prefetchViewMaxX = int.MinValue;
+        protected int prefetchViewMinY = int.MinValue;
+        protected int prefetchViewMaxY = int.MinValue;
 
         // Per-frame viewport sampling grid reused by the base map and overlays.
         protected readonly int[] renderWorldX = new int[travelMapWidth];
@@ -532,6 +539,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             distance = null;
             globalSearchDictionaryBuilt = false;
             lastPickerSummaries.Clear();
+            tilePrefetchQueue.Clear();
+            prefetchViewMinX = prefetchViewMaxX = prefetchViewMinY = prefetchViewMaxY = int.MinValue;
         }
 
         public override void Update()
@@ -558,6 +567,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             HandleMapInput(currentMousePos);
             viewChanged |= mapDirty;
             RenderMapIfDirty();
+            ProcessTilePrefetch();
 
             if (viewChanged || currentMousePos != lastMousePos)
             {
@@ -840,7 +850,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         {
             get
             {
-                float threshold = Mathf.Clamp(DaggerfallUnity.Settings.WorldMapDetailThreshold, 0.25f, 4f);
+                float threshold = Mathf.Clamp(DaggerfallUnity.Settings.WorldMapDetailThreshold, 0.25f, 8f);
                 return overviewAvailable && mapScale >= threshold;
             }
         }
@@ -1137,6 +1147,63 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             return HasLocation(mapPixelX, mapPixelY, out summary);
         }
 
+        protected virtual void EnsureTileClimate(int tileX, int tileY, TravelMapTileData tile)
+        {
+            if (tile == null || tile.ClimateLoaded)
+                return;
+            tile.Climate = LoadTileMatrix("climate", tileX, tileY, out tile.HasClimate);
+            tile.ClimateLoaded = true;
+        }
+
+        void QueueTilePrefetch(int minTileX, int maxTileX, int minTileY, int maxTileY)
+        {
+            tilePrefetchQueue.Clear();
+            for (int ring = 1; ring <= tilePrefetchMargin; ring++)
+            {
+                int left = Mathf.Max(0, minTileX - ring);
+                int right = Mathf.Min(MapsFile.TileX - 1, maxTileX + ring);
+                int top = minTileY - ring;
+                int bottom = maxTileY + ring;
+                for (int x = left; x <= right; x++)
+                {
+                    EnqueuePrefetchTile(x, top);
+                    EnqueuePrefetchTile(x, bottom);
+                }
+                for (int y = top + 1; y < bottom; y++)
+                {
+                    EnqueuePrefetchTile(left, y);
+                    EnqueuePrefetchTile(right, y);
+                }
+            }
+        }
+
+        void EnqueuePrefetchTile(int tileX, int tileY)
+        {
+            if (tileX < 0 || tileY < 0 || tileX >= MapsFile.TileX || tileY >= MapsFile.TileY)
+                return;
+            int key = tileX + tileY * MapsFile.TileX;
+            if (tileCache.ContainsKey(key))
+                return;
+            tilePrefetchQueue.Enqueue(key);
+        }
+
+        void ProcessTilePrefetch()
+        {
+            if (UseOverview || tilePrefetchQueue.Count == 0)
+                return;
+
+            int budget = tilePrefetchBudgetPerFrame;
+            while (budget-- > 0 && tilePrefetchQueue.Count > 0)
+            {
+                int key = tilePrefetchQueue.Dequeue();
+                if (tileCache.ContainsKey(key))
+                    continue;
+                int tileX = key % MapsFile.TileX;
+                int tileY = key / MapsFile.TileX;
+                GetTileData(tileX, tileY);
+            }
+        }
+
         protected virtual TravelMapTileData GetTileData(int tileX, int tileY)
         {
             if (tileX < 0 || tileY < 0 || tileX >= MapsFile.TileX || tileY >= MapsFile.TileY)
@@ -1251,8 +1318,8 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 tileDecodeTexture = new Texture2D(MapsFile.TileDim, MapsFile.TileDim, TextureFormat.ARGB32, false);
 
             tile.Politic = LoadTileMatrix("politic", tileX, tileY, out tile.HasPolitic);
-            tile.Climate = LoadTileMatrix("climate", tileX, tileY, out tile.HasClimate);
             tile.Height = LoadTileHeight(tileX, tileY, out tile.HasHeight);
+            tile.ClimateLoaded = false;
             return tile;
         }
 
@@ -1524,7 +1591,24 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     {
                         TravelMapTileData[] tileRow = renderTileRows[rowOffset];
                         for (int colOffset = 0; colOffset < colCount; colOffset++)
-                            tileRow[colOffset] = GetTileData(minTileX + colOffset, minTileY + rowOffset);
+                        {
+                            int tileX = minTileX + colOffset;
+                            int tileY = minTileY + rowOffset;
+                            TravelMapTileData tile = GetTileData(tileX, tileY);
+                            tileRow[colOffset] = tile;
+                            if (climateToggle)
+                                EnsureTileClimate(tileX, tileY, tile);
+                        }
+                    }
+
+                    if (minTileX != prefetchViewMinX || maxTileX != prefetchViewMaxX ||
+                        minTileY != prefetchViewMinY || maxTileY != prefetchViewMaxY)
+                    {
+                        prefetchViewMinX = minTileX;
+                        prefetchViewMaxX = maxTileX;
+                        prefetchViewMinY = minTileY;
+                        prefetchViewMaxY = maxTileY;
+                        QueueTilePrefetch(minTileX, maxTileX, minTileY, maxTileY);
                     }
 
                     for (int x = 0; x < travelMapWidth; x++)
@@ -1584,6 +1668,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             int tileX = x / MapsFile.TileDim;
             int tileY = y / MapsFile.TileDim;
             TravelMapTileData tile = GetTileData(tileX, tileY);
+            EnsureTileClimate(tileX, tileY, tile);
             return tile.HasClimate ? tile.Climate[x % MapsFile.TileDim, y % MapsFile.TileDim] : 223;
         }
 
@@ -2244,6 +2329,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
 
             climatePanel.Enabled = climateToggle;
             regionPanel.Enabled = regionToggle;
+            renderSamplesValid = false;
             MarkMapDirty();
             RenderMapIfDirty();
         }
@@ -3956,6 +4042,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
         public byte[,] Height;
         public bool HasPolitic;
         public bool HasClimate;
+        public bool ClimateLoaded;
         public bool HasHeight;
         public long LastAccess;
 
@@ -3966,7 +4053,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                 TileX = tileX,
                 TileY = tileY,
                 Politic = new int[MapsFile.TileDim, MapsFile.TileDim],
-                Climate = new int[MapsFile.TileDim, MapsFile.TileDim],
+                Climate = null,
                 Height = new byte[MapsFile.TileDim, MapsFile.TileDim],
             };
         }

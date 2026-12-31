@@ -315,7 +315,7 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             if (performanceDetail != null)
             {
                 DaggerfallUnity.Settings.WorldMapDetailThreshold = performanceDetail.IsChecked ? 0.75f :
-                    highDetail.IsChecked ? 2f : 1f;
+                    highDetail.IsChecked ? 6f : 1f;
             }
             if (showBorders != null)
                 DaggerfallUnity.Settings.WorldMapShowBorders = showBorders.IsChecked;

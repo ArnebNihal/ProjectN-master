@@ -506,9 +506,13 @@ namespace DaggerfallWorkshop
             ShowThankYouScreen = GetBool(sectionGUI, "ShowThankYouScreen", true);
             WorldMapShowBorders = GetBool(sectionGUI, "WorldMapShowBorders", true);
             string detailThreshold = GetData(sectionGUI, "WorldMapDetailThreshold");
-            WorldMapDetailThreshold = string.IsNullOrEmpty(detailThreshold)
+            float detailThresholdValue = string.IsNullOrEmpty(detailThreshold)
                 ? 1f
-                : GetFloat(sectionGUI, "WorldMapDetailThreshold", 0.25f, 4f);
+                : GetFloat(sectionGUI, "WorldMapDetailThreshold", 0.25f, 8f);
+            // Migrate the old High preset (2x) to the new 6x tile-detail cutoff.
+            if (detailThresholdValue >= 1.5f && detailThresholdValue <= 2f)
+                detailThresholdValue = 6f;
+            WorldMapDetailThreshold = detailThresholdValue;
             WorldMapShowCoordinates = GetBool(sectionGUI, "WorldMapShowCoordinates", false);
             IllegalRestWarning = GetBool(sectionGUI, "IllegalRestWarning");
             LargeHUD = GetBool(sectionGUI, "LargeHUD");
