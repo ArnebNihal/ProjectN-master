@@ -121,7 +121,7 @@ namespace DaggerfallWorkshop.Game
             string climateTxt = "";
             string suitabilityTxt = " is suitable for you.";
 
-            int climate = MapsFile.GetBaseClimate(playerGPS.CurrentClimateIndex);
+            int climate = playerGPS.CurrentClimateIndex;
 
             bool isRaining = GameManager.Instance.WeatherManager.IsRaining;
             bool isOvercast = GameManager.Instance.WeatherManager.IsOvercast;
@@ -241,7 +241,20 @@ namespace DaggerfallWorkshop.Game
                         break;
                     case (int)MapsFile.Climates.MountainWoods:
                     case (int)MapsFile.Climates.Mountain:
+                    case (int)MapsFile.Climates.MountainHF:
+                    case (int)MapsFile.Climates.DryMountain:
                         climateTxt = "mountain dungeon";
+                        break;
+                    case (int)MapsFile.Climates.Maquis:
+                    case (int)MapsFile.Climates.MaquisHR:
+                    case (int)MapsFile.Climates.MaquisHF:
+                        climateTxt = "maquis dungeon";
+                        break;
+                    case (int)MapsFile.Climates.SteppesHF:
+                        climateTxt = "steppe dungeon";
+                        break;
+                    case (int)MapsFile.Climates.SwampHR:
+                        climateTxt = "swampy dungeon";
                         break;
                 }
             }
@@ -264,11 +277,22 @@ namespace DaggerfallWorkshop.Game
                         climateTxt = "the woodlands";
                         break;
                     case (int)MapsFile.Climates.Steppes:
-                        climateTxt = "the steppes";
+                    case (int)MapsFile.Climates.SteppesHF:
+                        climateTxt = "the steppe";
                         break;
                     case (int)MapsFile.Climates.MountainWoods:
                     case (int)MapsFile.Climates.Mountain:
+                    case (int)MapsFile.Climates.MountainHF:
+                    case (int)MapsFile.Climates.DryMountain:
                         climateTxt = "the mountains";
+                        break;
+                    case (int)MapsFile.Climates.Maquis:
+                    case (int)MapsFile.Climates.MaquisHR:
+                    case (int)MapsFile.Climates.MaquisHF:
+                        climateTxt = "the maquis";
+                        break;
+                    case (int)MapsFile.Climates.SwampHR:
+                        climateTxt = "the swamp";
                         break;
                 }
             }
