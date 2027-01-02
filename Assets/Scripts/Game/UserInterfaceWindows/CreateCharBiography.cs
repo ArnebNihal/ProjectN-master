@@ -235,16 +235,16 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     break;
 
                 case 1:
-                    for (int i = 0; i < Enum.GetNames(typeof(ProvinceNames)).Length; i++)
+                    List<int> availableProvinces = GetAvailableProvinces();
+                    for (int i = 0; i < buttonCount; i++)
                     {
-                        if (i >= Enum.GetNames(typeof(ProvinceNames)).Length)
-                            answerLabels[i].Text = string.Empty;
-                        else if (i == 0)
+                        answerLabelsBis[i].Text = string.Empty;
+                        if (i == 0)
                             answerLabels[i].Text = sLQuestions.Answers[0];
-                        else{
-                            answerLabels[i].Text = Enum.GetName(typeof(ProvinceNames), i);
-                            answerLabelsBis[i].Text = string.Empty;
-                        }
+                        else if (i - 1 < availableProvinces.Count)
+                            answerLabels[i].Text = Enum.GetName(typeof(ProvinceNames), availableProvinces[i - 1]);
+                        else
+                            answerLabels[i].Text = string.Empty;
                     }
                     break;
 
@@ -494,6 +494,14 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                     else
                         answerIndex = PickRandomGeneralAnswer(generalQuestionIndex);
                 }
+                else if (generalQuestionIndex == 1)
+                {
+                    List<int> availableProvinces = GetAvailableProvinces();
+                    int provinceButtonIndex = answerIndex - 1;
+                    if (provinceButtonIndex < 0 || provinceButtonIndex >= availableProvinces.Count)
+                        return;
+                    answerIndex = availableProvinces[provinceButtonIndex];
+                }
 
                 if (answerIndex < 0)
                     return;
@@ -534,22 +542,28 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
             return WorldData.WorldSetting.regionInProvince[provinceAnswer].Length;
         }
 
-        int PickRandomProvinceAnswer()
+        List<int> GetAvailableProvinces()
         {
-            if (WorldData.WorldSetting == null || WorldData.WorldSetting.regionInProvince == null)
-                return 1;
-
-            int provinceCount = Math.Min(Enum.GetNames(typeof(ProvinceNames)).Length, WorldData.WorldSetting.regionInProvince.Length);
-            List<int> candidates = new List<int>();
-            for (int province = 1; province < provinceCount; province++)
+            List<int> provinces = new List<int>();
+            if (WorldData.WorldSetting != null && WorldData.WorldSetting.regionInProvince != null)
             {
-                int[] regions = WorldData.WorldSetting.regionInProvince[province];
-                if (regions != null && regions.Length > 0)
-                    candidates.Add(province);
+                int provinceCount = Math.Min(Enum.GetNames(typeof(ProvinceNames)).Length, WorldData.WorldSetting.regionInProvince.Length);
+                for (int province = 1; province < provinceCount; province++)
+                {
+                    int[] regions = WorldData.WorldSetting.regionInProvince[province];
+                    if (regions != null && regions.Length > 0)
+                        provinces.Add(province);
+                }
             }
 
-            if (candidates.Count == 0)
-                return 1;
+            if (provinces.Count == 0)
+                provinces.Add((int)ProvinceNames.HighRock);
+            return provinces;
+        }
+
+        int PickRandomProvinceAnswer()
+        {
+            List<int> candidates = GetAvailableProvinces();
             return candidates[UnityEngine.Random.Range(0, candidates.Count)];
         }
 
@@ -708,9 +722,17 @@ namespace DaggerfallWorkshop.Game.UserInterfaceWindows
                         break;
 
                     case 1:
-                        regions.AddRange(WorldData.WorldSetting.regionInProvince[givenAnswers[i] + provinceOffset].ToList());
-                        dataForBiog.HomeprovinceName = dataForBiog.MovedprovinceName = ((ProvinceNames)(givenAnswers[i] + provinceOffset)).ToString();
-                        Debug.Log("givenAnswers[i]: " + (ProvinceNames)(givenAnswers[i] + provinceOffset));
+                        int province = givenAnswers[i] + provinceOffset;
+                        int[][] regionInProvince = WorldData.WorldSetting != null ? WorldData.WorldSetting.regionInProvince : null;
+                        if (regionInProvince == null || province < 0 || province >= regionInProvince.Length ||
+                            regionInProvince[province] == null || regionInProvince[province].Length == 0)
+                        {
+                            province = GetAvailableProvinces()[0];
+                            givenAnswers[i] = province;
+                        }
+                        regions.AddRange(regionInProvince[province].ToList());
+                        dataForBiog.HomeprovinceName = dataForBiog.MovedprovinceName = ((ProvinceNames)province).ToString();
+                        Debug.Log("givenAnswers[i]: " + (ProvinceNames)province);
                         break;
 
                     case 2:
